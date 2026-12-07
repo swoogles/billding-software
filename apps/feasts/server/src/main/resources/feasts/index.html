@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-palette="forest">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="theme-color" content="#f6f4ee" />
+    <!-- Light or dark before anything is drawn, so a saved choice never flashes the other one. -->
+    <script>
+      (function () {
+        var choice = null
+        try { choice = localStorage.getItem('ff-theme') } catch (e) {}
+        var dark = choice === 'dark' ||
+          (choice !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      })()
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Feasts" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Family Feasts</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app.css" />
+    <style>
+      .splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 14px; background: #2f4a3a; color: #f4ead8;
+        font: 600 20px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+      .splash > * { opacity: 0; animation: splash-in 0.25s ease-out 0.25s forwards; }
+      .splash img { width: 160px; height: 160px; }
+      @keyframes splash-in { to { opacity: 1; } }
+    </style>
+    <script defer src="https://embed.listonic.com/v1/listonic-button.min.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <div class="splash" role="status" aria-label="Loading Family Feasts">
+        <img src="/icon.svg" alt="" />
+        <span>Family Feasts</span>
+      </div>
+    </div>
+    <script type="module" src="/client.js"></script>
+  </body>
+</html>

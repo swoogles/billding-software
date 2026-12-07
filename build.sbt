@@ -267,12 +267,48 @@ lazy val sayingsServer = (project in file("apps/sayings/server"))
   )
 
 // ---------------------------------------------------------------------------------------------
+// Family Feasts (apps/feasts): the family's recipes and grocery list
+// ---------------------------------------------------------------------------------------------
+
+// The recipe model and cookbook logic (amounts, units, ingredient lines, search), shared by the
+// server and the browser.
+lazy val feastsShared =
+  crossProject(JSPlatform, JVMPlatform).in(file("apps/feasts/shared"))
+    .settings(commonSettings)
+    .settings(name := "feasts-shared")
+    .jsSettings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)))
+
+lazy val feastsClient = (project in file("apps/feasts/client"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(feastsShared.js)
+  .settings(commonSettings)
+  .settings(
+    name := "feasts-client",
+    Compile / fastOptJS / artifactPath := Def.setting {
+      fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "feasts" / "client.js").toPath)
+    }.value,
+    Compile / fullOptJS / artifactPath := (Compile / fastOptJS / artifactPath).value,
+    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    scalaJSUseMainModuleInitializer := true,
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
+    libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
+  )
+
+lazy val feastsServer = (project in file("apps/feasts/server"))
+  .dependsOn(feastsShared.jvm, platformHosting, platformDb)
+  .settings(commonSettings)
+  .settings(
+    name := "feasts-server",
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test),
+  )
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(JavaAppPackaging, AshScriptPlugin)
-  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer)
+  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer)
   .settings(commonSettings)
   .settings(
     name                := "host",
@@ -289,6 +325,7 @@ lazy val host = (project in file("host"))
     },
     // Production packaging uses full optimized frontend artifacts
     stage := (stage
+      .dependsOn(feastsClient / Compile / fullOptJS)
       .dependsOn(sayingsClient / Compile / fullOptJS)
       .dependsOn(distributeddiscussionClient / Compile / fullOptJS)
       .dependsOn(distributeddiscussionServiceworker / Compile / fullOptJS)
@@ -297,6 +334,7 @@ lazy val host = (project in file("host"))
       .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
     // Development run keeps fast frontend artifacts up to date
     Compile / runReload := ((Compile / runReload)
+      .dependsOn(feastsClient / Compile / fastOptJS)
       .dependsOn(sayingsClient / Compile / fastOptJS)
       .dependsOn(distributeddiscussionClient / Compile / fastOptJS)
       .dependsOn(distributeddiscussionServiceworker / Compile / fastOptJS)
@@ -324,6 +362,10 @@ lazy val root = (project in file("."))
     distributeddiscussionServer,
     sayingsClient,
     sayingsServer,
+    feastsShared.js,
+    feastsShared.jvm,
+    feastsClient,
+    feastsServer,
     host,
   )
   .settings(

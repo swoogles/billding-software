@@ -1,0 +1,1324 @@
+/* Color palettes. Every color in the app comes from these tokens, so a
+   palette is one block here. To switch, change data-palette on <html> in
+   index.html (and, if you like, the static fallback theme_color in
+   public/manifest.webmanifest). Each palette needs a light set and a dark
+   set. data-theme on <html> picks between them; src/lib/theme.ts sets it
+   from the phone's setting or the choice made in the app's menu.
+
+   --bg       page background
+   --surface  cards, inputs and banners, a step up from the page
+   --fg       body text
+   --muted    secondary text
+   --line     borders and dividers
+   --accent   buttons, tags, links and focus rings
+   --on-accent  text and icons drawn on top of --accent
+   --danger   destructive actions and errors */
+
+:root[data-palette='forest'] {
+  --bg: #f6f4ee;
+  --surface: #ffffff;
+  --fg: #1b2620;
+  --muted: #5d6a61;
+  --line: #dfe3da;
+  --accent: #2f4a3a;
+  --on-accent: #f4ead8;
+  --danger: #b3261e;
+}
+
+:root[data-palette='forest'][data-theme='dark'] {
+  --bg: #111814;
+  --surface: #18221c;
+  --fg: #e9eee8;
+  --muted: #8fa096;
+  --line: #26332b;
+  --accent: #8cc4a0;
+  --on-accent: #10241a;
+  --danger: #f2b8b5;
+}
+
+/* The original palette, kept as a ready alternative. */
+:root[data-palette='terracotta'] {
+  --bg: #fdfcfa;
+  --surface: #ffffff;
+  --fg: #1c1a17;
+  --muted: #6b655c;
+  --line: #e3ded6;
+  --accent: #b4521f;
+  --on-accent: #ffffff;
+  --danger: #b3261e;
+}
+
+:root[data-palette='terracotta'][data-theme='dark'] {
+  --bg: #171512;
+  --surface: #211e1a;
+  --fg: #f2efe9;
+  --muted: #9a9289;
+  --line: #35302a;
+  --accent: #e8915c;
+  --on-accent: #1c1a17;
+  --danger: #f2b8b5;
+}
+/* Phone first. Every size, target and offset here assumes a thumb on a
+   small screen held one-handed; wider screens just get more margin. */
+
+:root {
+  /* Colors live in palettes.css. */
+  color-scheme: light;
+  --tap: 44px; /* smallest comfortable touch target */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 17px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Built-in controls and scrollbars follow the app's theme, not the phone's. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* Header ------------------------------------------------------------- */
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: calc(var(--safe-top) + 0.6rem) 1rem 0.6rem;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+
+.wordmark {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: inherit;
+  text-decoration: none;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  /* Bottom room so the floating button never covers the last card. */
+  padding: 1rem 1rem calc(6rem + var(--safe-bottom));
+}
+
+/* Type ---------------------------------------------------------------- */
+
+h1 {
+  font-size: 1.6rem;
+  line-height: 1.2;
+  margin: 0.2rem 0 0.4rem;
+  letter-spacing: -0.015em;
+}
+
+h2 {
+  font-size: 1.05rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 1.8rem 0 0.5rem;
+}
+
+p {
+  margin: 0 0 0.75rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.hint {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.error {
+  color: var(--danger);
+}
+
+.byline {
+  font-size: 0.85rem;
+  margin-top: 2rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* Recipe cards -------------------------------------------------------- */
+
+.cards,
+.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cards li + li {
+  margin-top: 0.6rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  min-height: var(--tap);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.card:active {
+  transform: scale(0.99);
+}
+
+/* The card is a list item holding two kinds of link, which cannot nest. The
+   recipe link's ::after covers the whole card; tags are lifted above it. */
+.card {
+  position: relative;
+}
+
+.card-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.card .tags {
+  position: relative;
+  z-index: 1;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  color: var(--muted);
+}
+
+.filter-links {
+  display: flex;
+  gap: 1rem;
+  flex: none;
+}
+
+.tag-index {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tag-index .tag {
+  gap: 0.4rem;
+  min-height: var(--tap);
+  padding: 0.3rem 0.9rem;
+  font-size: 0.95rem;
+}
+
+.filter-bar h1 {
+  margin: 0;
+  color: var(--fg);
+}
+
+.filter-bar > :first-child {
+  white-space: nowrap;
+}
+
+.tag-count {
+  color: var(--muted);
+}
+
+.card-title {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.card-meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+}
+
+.tag {
+  font-size: 0.78rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+/* A tag that is a link gets a thumb-sized target without looking bigger. */
+a.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 0.7rem;
+  text-decoration: none;
+}
+
+/* The current tag in the filter bar: tap it to drop the filter. */
+button.tag-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0 0.7rem;
+  border: 0;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.no-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 1rem;
+  row-gap: 0.4rem;
+}
+
+.tag[aria-current='page'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.plain li {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.off-list {
+  color: var(--muted);
+}
+
+.steps {
+  margin: 0;
+  padding-left: 1.3rem;
+}
+
+.steps li {
+  margin-bottom: 0.8rem;
+}
+
+.notes {
+  white-space: pre-wrap;
+}
+
+/* Controls ------------------------------------------------------------ */
+
+.button,
+button {
+  font: inherit;
+  min-height: var(--tap);
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  flex: 1;
+}
+
+.button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+button:disabled {
+  opacity: 0.55;
+}
+
+.link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 0 0.2rem;
+  min-height: var(--tap);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+
+/* Floating "add" button, thumb-reachable, clear of the home indicator. */
+.fab {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(1rem + var(--safe-bottom));
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 2rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+
+/* Form ---------------------------------------------------------------- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+input,
+textarea {
+  font: inherit;
+  /* 16px or larger, or iOS zooms the page on focus. */
+  font-size: 17px;
+  font-weight: 400;
+  padding: 0.7rem 0.8rem;
+  min-height: var(--tap);
+  width: 100%;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.preview ul {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+
+.preview li {
+  padding: 0.15rem 0;
+}
+
+.preview {
+  font-size: 0.9rem;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  margin: -0.4rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* Save stays in reach no matter how long the form gets. */
+.sticky-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 0 calc(0.75rem + var(--safe-bottom));
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+}
+
+/* Sign-in / private screens ------------------------------------------- */
+
+.centered {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 70vh;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+/* An inline link inside a sentence cannot be 44px tall without wrecking the
+   line, so grow its hit area instead and leave the layout alone. */
+.inline-tap {
+  padding: 0.7rem 0.3rem;
+  margin: -0.7rem -0.3rem;
+}
+
+/* Ingredient editor --------------------------------------------------- */
+
+.ingredients {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ing-head h2 {
+  margin: 0;
+}
+
+.paste-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.recipe-import {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.import-label {
+  font-weight: 600;
+}
+
+.photo-pick {
+  flex-direction: column;
+  gap: 0.15rem;
+  min-height: 5.5rem;
+  border-style: dashed;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.photo-pick .hint {
+  font-weight: 400;
+}
+
+.photo-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.import-wait {
+  margin: 0;
+  text-align: center;
+}
+
+.import-fallbacks {
+  display: flex;
+  flex-direction: column;
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.text-button {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--accent);
+}
+
+.import-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.preview.import-result {
+  margin: 0;
+}
+
+.photo-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 0.5rem;
+}
+
+.photo-strip li {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.photo-strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  display: block;
+}
+
+.photo-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-bottom-left-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.link-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.link-row .button {
+  flex: none;
+}
+
+.import-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.import-or::before,
+.import-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+.import-manual {
+  border-top: 1px solid var(--line);
+}
+
+.import-manual summary {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.import-manual[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.paste-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.paste-preview li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ing-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* Two rows, with the remove control tucked into the corner so it costs no
+   vertical space of its own. */
+.ing-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 2.2rem 0.6rem 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.ing-remove {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.15rem;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  font-size: 0.8rem;
+  line-height: 1;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  border-radius: 8px;
+}
+
+.ing-remove:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.ing-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ing-line input,
+.ing-line select {
+  min-height: 40px;
+  padding: 0.4rem 0.5rem;
+  font-size: 16px;
+}
+
+.amount {
+  width: 4rem;
+  flex: none;
+  text-align: center;
+}
+
+.unit {
+  width: 6.2rem;
+  flex: none;
+  font: inherit;
+  font-size: 16px;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.name,
+.prep {
+  flex: 1;
+  min-width: 0;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 40px;
+  padding: 0 0.2rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+}
+
+.toggle input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.toggle-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* The main way to grow the list, so it should not read as another row. */
+.add-ingredient {
+  align-self: stretch;
+  border: 1px dashed var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* Listonic ------------------------------------------------------------- */
+
+.listonic-wrap {
+  margin: 1.25rem 0 0.5rem;
+  min-height: 48px;
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+/* Listonic renders its own button at 32px tall, which is too small for the
+   app's most-used control. The .listonic-button div is itself the tap
+   target, so it can be grown directly. */
+.listonic-wrap .listonic-button {
+  min-height: 48px;
+  width: 100%;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  box-sizing: border-box;
+  justify-content: center;
+  font-size: 1rem;
+}
+
+/* Install and update banners ------------------------------------------ */
+
+.banner {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0.6rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.install-bar {
+  position: sticky;
+  bottom: 0;
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+  padding-bottom: calc(0.6rem + var(--safe-bottom));
+}
+
+.install-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.install-row span {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+.install-row .close {
+  flex: none;
+  min-width: var(--tap);
+  color: var(--muted);
+}
+
+/* Per-step ingredient claims ------------------------------------------- */
+
+.claims {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.claims h2 {
+  margin: 0;
+}
+
+.claim-step {
+  padding: 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.claim-text {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+.claim-number {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.claim-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.chip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 36px;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chip-toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.chip-toggle input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Cook mode ------------------------------------------------------------ */
+
+.cook {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: var(--safe-top) 1rem calc(0.75rem + var(--safe-bottom));
+  overscroll-behavior: contain;
+}
+
+.cook-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  flex: none;
+}
+
+.cook-slide {
+  flex: 1;
+  /* Without this the slide grows past the screen instead of scrolling. */
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  max-width: 40rem;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0.5rem 0;
+}
+
+/* Short slides sit in the middle; a long one starts at the top and scrolls.
+   (Centering with justify-content would push the top of a long one out of
+   reach.) */
+.cook-slide > :first-child {
+  margin-top: auto;
+}
+
+.cook-slide > :last-child {
+  margin-bottom: auto;
+}
+
+/* Big enough to read at arm's length with wet hands. */
+.cook-step {
+  font-size: 1.5rem;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.cook-uses {
+  list-style: none;
+  margin: 1.5rem 0 0;
+  padding: 0.75rem 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.cook-uses li {
+  padding: 0.3rem 0;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cook-done {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.cook-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex: none;
+  padding-top: 0.6rem;
+}
+
+.cook-nav .button {
+  min-width: 6rem;
+}
+
+.cook-dots {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* `.form label` sets a column direction for field labels, which also caught
+   these two inline toggles. Out-specify it rather than loosen that rule. */
+.ing-line .toggle,
+.claim-chips .chip-toggle {
+  flex-direction: row;
+  align-items: center;
+}
+
+.claim-chips .chip-toggle {
+  font-weight: 400;
+  font-size: 0.82rem;
+  gap: 0.35rem;
+}
+
+/* Install page ----------------------------------------------------------- */
+
+.install-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: calc(var(--safe-top) + 2rem);
+}
+
+.install-page h1 {
+  margin: 0;
+}
+
+.install-page p {
+  margin: 0;
+}
+
+.install-logo {
+  width: 88px;
+  height: 88px;
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--surface);
+}
+
+.segmented button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.segmented button[aria-selected='true'],
+.segmented button[aria-checked='true'] {
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  font-size: 1.05rem;
+}
+
+div.install-steps {
+  padding-left: 0;
+  gap: 0.5rem;
+}
+
+.install-steps li::marker {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.button.big {
+  width: 100%;
+  min-height: 56px;
+  font-size: 1.1rem;
+  flex: none;
+}
+
+.inline-icon {
+  width: 1.3em;
+  height: 1.3em;
+  vertical-align: -0.25em;
+  color: #0a84ff;
+}
+
+.install-done {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.install-done img {
+  flex: none;
+  border-radius: 11px;
+}
+
+/* Offline notice ----------------------------------------------------------- */
+
+.offline-note {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.wordmark img {
+  margin-right: 0.5rem;
+  border-radius: 7px;
+}
+
+.bar-links {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* Account menu ------------------------------------------------------------ */
+
+.account {
+  position: relative;
+}
+
+.account-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.4rem);
+  z-index: 20;
+  width: min(17rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+
+.account-menu p {
+  margin: 0;
+}
+
+.account-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.bar-links .link {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The cooking bar wraps onto its own row under the header. */
+.bar {
+  flex-wrap: wrap;
+  row-gap: 0.4rem;
+}
+
+/* Cooking now -------------------------------------------------------------- */
+
+.cooking-bar {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.cooking-label {
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cooking-bar ul {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0 0 2px;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.cooking-chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: 14rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.cooking-chip a {
+  /* A block, not flex, so a long title ends in an ellipsis. */
+  display: block;
+  min-width: 0;
+  line-height: 36px;
+  padding: 0 0.4rem 0 0.8rem;
+  color: inherit;
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cooking-chip button {
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.8rem;
+}
+
+.cook-bar .cooking-chip a {
+  padding-right: 0.8rem;
+}
+
+.cooking-chip[aria-current='page'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.cook-bar {
+  flex-wrap: wrap;
+  row-gap: 0.4rem;
+}
+
+/* In cook mode the dishes get their own row under Close and the step count. */
+.cook-bar .cooking-bar {
+  order: 3;
+}
+
+/* Search ------------------------------------------------------------------- */
+
+.search {
+  width: 100%;
+  margin-bottom: 0.75rem;
+}
+
+.search input {
+  width: 100%;
+}
+
+/* Dishes share the row, each cut short with an ellipsis, before it scrolls. */
+.cooking-chip {
+  flex: 0 1 auto;
+  min-width: 6.5rem;
+  max-width: none;
+}

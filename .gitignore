@@ -20,6 +20,7 @@ apps/*/server/src/main/resources/public/sw.js.map
 apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/client-fastopt.js*
 apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/sw.js*
 apps/sayings/server/src/main/resources/sayings/client.js*
+apps/feasts/server/src/main/resources/feasts/client.js*
 
 # Editors and tooling
 .bsp/
