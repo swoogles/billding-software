@@ -1,0 +1,341 @@
+package co.wtf.openspaces.components.hackathon
+
+import com.raquo.laminar.api.L.{*, given}
+import neotype.*
+import org.scalajs.dom
+
+import co.wtf.openspaces.*
+import co.wtf.openspaces.components.{ConfirmationModal, EntityCard, InterestedPartyAvatars, SwipeableCard}
+import co.wtf.openspaces.hackathon.*
+
+/** Hackathon Projects view for Wednesday hackday.
+  * 
+  * Shows the user's current project (if any) at the top,
+  * followed by a list of other projects they can join.
+  * Supports creating new projects and seamless transitions between them.
+  */
+object HackathonProjectsView:
+
+  def apply(
+    hackathonProjectState: Var[HackathonProjectState],
+    name: StrictSignal[Person],
+    sendHackathonAction: HackathonProjectAction => Unit,
+    setErrorMsg: Observer[Option[String]],
+    connectionStatus: ConnectionStatusUI,
+  ): HtmlElement =
+    // User's current project
+    val $myProject: Signal[Option[HackathonProject]] = Signal
+      .combine(hackathonProjectState.signal, name)
+      .map { case (state, user) =>
+        state.personCurrentProject(user)
+      }
+
+    // All other projects (sorted by member count, then creation time)
+    val $otherProjects: Signal[List[HackathonProject]] = Signal
+      .combine(hackathonProjectState.signal, name)
+      .map { case (state, user) =>
+        state.projectsExcludingPerson(user).sortBy(p => (-p.memberCount, p.createdAtEpochMs))
+      }
+
+    // Total project count (for showing "no projects" message only when truly empty)
+    val $hasNoProjects: Signal[Boolean] = hackathonProjectState.signal.map(_.projects.isEmpty)
+
+    // State for project creation form
+    val newProjectTitle: Var[String] = Var("")
+    val showCreateForm: Var[Boolean] = Var(false)
+    
+    // State for confirmation modals
+    val pendingJoin: Var[Option[(HackathonProject, HackathonProject)]] = Var(None) // (leaving, joining)
+    val pendingCreate: Var[Option[(HackathonProject, ProjectTitle)]] = Var(None) // (leaving, newTitle)
+    val pendingLeave: Var[Option[HackathonProject]] = Var(None)
+
+    def handleCreateProject(): Unit =
+      val title = newProjectTitle.now().trim
+      ProjectTitle.make(title) match
+        case Right(validTitle) =>
+          val currentUser = name.now()
+          val currentProject = hackathonProjectState.now().personCurrentProject(currentUser)
+          
+          currentProject match
+            case Some(existing) =>
+              // Show confirmation modal
+              pendingCreate.set(Some((existing, validTitle)))
+            case None =>
+              // Direct create
+              if !connectionStatus.checkReady() then
+                setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
+              else
+                sendHackathonAction(HackathonProjectAction.Create(validTitle, currentUser))
+                newProjectTitle.set("")
+                showCreateForm.set(false)
+        case Left(error) =>
+          setErrorMsg.onNext(Some(error))
+    
+    def confirmCreate(): Unit =
+      pendingCreate.now().foreach { case (leaving, newTitle) =>
+        if !connectionStatus.checkReady() then
+          setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
+        else
+          val currentUser = name.now()
+          // Leave current project first, then create new one
+          sendHackathonAction(HackathonProjectAction.Leave(leaving.id, currentUser))
+          sendHackathonAction(HackathonProjectAction.Create(newTitle, currentUser))
+          newProjectTitle.set("")
+          showCreateForm.set(false)
+      }
+      pendingCreate.set(None)
+    
+    def cancelCreate(): Unit =
+      pendingCreate.set(None)
+
+    def handleJoinProject(project: HackathonProject): Unit =
+      val currentUser = name.now()
+      val currentProject = hackathonProjectState.now().personCurrentProject(currentUser)
+      
+      currentProject match
+        case Some(existing) =>
+          // Show confirmation modal
+          pendingJoin.set(Some((existing, project)))
+        case None =>
+          // Direct join
+          if !connectionStatus.checkReady() then
+            setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
+          else
+            sendHackathonAction(HackathonProjectAction.Join(project.id, currentUser))
+
+    def confirmJoin(): Unit =
+      pendingJoin.now().foreach { case (_, joining) =>
+        if !connectionStatus.checkReady() then
+          setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
+        else
+          sendHackathonAction(HackathonProjectAction.Join(joining.id, name.now()))
+      }
+      pendingJoin.set(None)
+
+    def cancelJoin(): Unit =
+      pendingJoin.set(None)
+
+    def handleLeaveProject(project: HackathonProject): Unit =
+      pendingLeave.set(Some(project))
+
+    def confirmLeave(): Unit =
+      pendingLeave.now().foreach { project =>
+        if !connectionStatus.checkReady() then
+          setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
+        else
+          sendHackathonAction(HackathonProjectAction.Leave(project.id, name.now()))
+      }
+      pendingLeave.set(None)
+
+    def cancelLeave(): Unit =
+      pendingLeave.set(None)
+
+    div(
+      cls := "HackathonProjects",
+      
+      // Confirmation modal for joining
+      child <-- pendingJoin.signal.map {
+        case Some((leaving, joining)) =>
+          val currentUser = name.now()
+          val isOwner = leaving.isOwner(currentUser)
+          val wouldDelete = leaving.wouldBeDeletedIfLeaves(currentUser)
+          
+          val warningText = 
+            if wouldDelete then
+              s"Your project '${leaving.titleText}' will be deleted since no one else has joined."
+            else if isOwner then
+              val nextOwner = leaving.nextOwner.map(_.unwrap).getOrElse("someone else")
+              s"You'll hand ownership of '${leaving.titleText}' to $nextOwner."
+            else
+              s"You'll leave '${leaving.titleText}'."
+          ConfirmationModal(
+            titleText = s"Join '${joining.titleText}'?",
+            messageText = warningText,
+            cancelText = "Cancel",
+            confirmText = "Switch Project",
+            onCancel = () => cancelJoin(),
+            onConfirm = () => confirmJoin(),
+          )
+        case None =>
+          div()
+      },
+      
+      // Confirmation modal for creating
+      child <-- pendingCreate.signal.map {
+        case Some((leaving, newTitle)) =>
+          val currentUser = name.now()
+          val isOwner = leaving.isOwner(currentUser)
+          val wouldDelete = leaving.wouldBeDeletedIfLeaves(currentUser)
+          
+          val warningText = 
+            if wouldDelete then
+              s"Your project '${leaving.titleText}' will be deleted since no one else has joined."
+            else if isOwner then
+              val nextOwner = leaving.nextOwner.map(_.unwrap).getOrElse("someone else")
+              s"You'll hand ownership of '${leaving.titleText}' to $nextOwner."
+            else
+              s"You'll leave '${leaving.titleText}'."
+          ConfirmationModal(
+            titleText = s"Create '${newTitle.unwrap}'?",
+            messageText = warningText,
+            cancelText = "Cancel",
+            confirmText = "Leave & Create",
+            onCancel = () => cancelCreate(),
+            onConfirm = () => confirmCreate(),
+          )
+        case None =>
+          div()
+      },
+
+      // Confirmation modal for leaving/deleting
+      child <-- pendingLeave.signal.map {
+        case Some(project) =>
+          val currentUser = name.now()
+          val wouldDelete = project.wouldBeDeletedIfLeaves(currentUser)
+          val nextOwner = project.nextOwner.map(_.unwrap).getOrElse("someone else")
+          val title = if wouldDelete then s"Delete '${project.titleText}'?" else s"Leave '${project.titleText}'?"
+          val warningText =
+            if wouldDelete then
+              "This project will be deleted since no one else has joined."
+            else if project.isOwner(currentUser) then
+              s"You'll hand ownership to $nextOwner."
+            else
+              "You'll leave this project."
+          val confirmText = if wouldDelete then "Delete Project" else "Leave Project"
+          ConfirmationModal(
+            titleText = title,
+            messageText = warningText,
+            cancelText = "Cancel",
+            confirmText = confirmText,
+            onCancel = () => cancelLeave(),
+            onConfirm = () => confirmLeave(),
+          )
+        case None =>
+          div()
+      },
+      
+      // My current project section
+      child <-- $myProject.map {
+        case Some(project) =>
+          div(
+            cls := "HackathonProjects-myProject",
+            h3(cls := "HackathonProjects-sectionTitle", "Your Project"),
+            HackathonProjectCard(
+              project = project,
+              currentUser = name.now(),
+              isInterested = true,
+              onLeave = Some(() => handleLeaveProject(project)),
+              onJoin = None,
+            ),
+          )
+        case None =>
+          div(
+            cls := "HackathonProjects-noProject",
+            h3(cls := "HackathonProjects-sectionTitle", "You haven't joined a project yet"),
+            p(cls := "HackathonProjects-subtitle", "Create your own or join one below!"),
+          )
+      },
+      
+      // Other projects section (only show "no projects" message when there are truly zero projects)
+      child <-- Signal.combine($hasNoProjects, $otherProjects).map { case (hasNoProjects, otherProjects) =>
+        if hasNoProjects then
+          // No projects exist at all - show call to action
+          div(
+            cls := "HackathonProjects-list",
+            h3(cls := "HackathonProjects-sectionTitle", "All Projects"),
+            div(cls := "HackathonProjects-empty", "No projects yet. Be the first to propose one!"),
+          )
+        else if otherProjects.isEmpty then
+          // User is in the only project - don't show the "All Projects" section at all
+          div()
+        else
+          // Show other projects
+          div(
+            cls := "HackathonProjects-list",
+            h3(cls := "HackathonProjects-sectionTitle", "All Projects"),
+            div(
+              otherProjects.map { project =>
+                HackathonProjectCard(
+                  project = project,
+                  currentUser = name.now(),
+                  isInterested = false,
+                  onLeave = None,
+                  onJoin = Some(() => handleJoinProject(project)),
+                )
+              },
+            ),
+          )
+      },
+    )
+
+/** Card component for displaying a hackathon project */
+object HackathonProjectCard:
+  def apply(
+    project: HackathonProject,
+    currentUser: Person,
+    isInterested: Boolean,
+    onLeave: Option[() => Unit],
+    onJoin: Option[() => Unit],
+  ): HtmlElement =
+    val memberCount = project.memberCount
+    val isLarge = project.isLargeGroup
+
+    // Content slot: title + member count + large group warning
+    val contentSlot = div(
+      div(
+        cls := "MainActive",
+        h4(cls := "EntityCard-title", project.titleText),
+      ),
+      span(
+        cls := "RoomSlot",
+        if memberCount == 1 then "1 person"
+        else s"$memberCount people",
+      ),
+      // Large group warning
+      if isLarge && !isInterested then
+        div(
+          cls := "EntityCard-warning",
+          "⚠️ This group is getting big!",
+        )
+      else
+        emptyNode,
+    )
+
+    // Actions slot: slack link
+    val actionsSlot = div(
+      project.slackThreadUrl match
+        case Some(url) =>
+          a(
+            href := url,
+            target := "_blank",
+            cls := "SlackThreadLink",
+            title := "Discuss in Slack",
+            img(src := "/icons/slack.svg", cls := "SlackIcon"),
+            child <-- AppState.slackReplyCounts.signal.map { counts =>
+              counts.hackathonProjects.get(project.id.unwrap.toString) match {
+                case Some(count) if count > 0 =>
+                  span(cls := "SlackReplyCount", count.toString)
+                case _ => emptyNode
+              }
+            },
+          )
+        case None => emptyNode,
+    )
+
+    val config = EntityCard.Config(
+      entityKey = s"hackathon-${project.id.unwrap}",
+      isInterested = isInterested,
+      memberCount = memberCount,
+      members = project.members.map(_.person),
+      extraClass = if isLarge then Some("TopicCard--warning") else None,
+    )
+
+    EntityCard(
+      config = config,
+      contentSlot = contentSlot,
+      actionsSlot = actionsSlot,
+      onSwipeLeft = onLeave,
+      onSwipeRight = onJoin,
+      leftIcon = "👋",
+      rightIcon = "🤝",
+    )

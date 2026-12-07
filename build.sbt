@@ -1,0 +1,209 @@
+// One build for every app. Library versions live in project/Deps.scala.
+// Each app's subprojects live under apps/<app>/ and their ids carry the app's name as a prefix.
+
+import org.scalajs.linker.interface.ModuleSplitStyle
+
+ThisBuild / scalaVersion     := Deps.scala
+ThisBuild / version          := "0.1.0-SNAPSHOT"
+ThisBuild / organization     := "com.billding"
+ThisBuild / organizationName := "billding"
+ThisBuild / testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework")
+
+Global / onChangedBuildSource := ReloadOnSourceChanges
+
+// Declared per project (not at ThisBuild): %% resolves Scala.js artifacts only inside a project
+// that has the Scala.js plugin enabled (sbt 2's %% follows the project's `platform`, which replaced
+// sbt 1's %%%). At ThisBuild level it picked the JVM jars, which broke the shared module's JS tests.
+lazy val commonSettings = Seq(
+  // neotype-zio-json 0.7.2 (the latest) is built against zio-json 0.10, while zio-schema-json
+  // needs 1.1. The codec API it uses is unchanged between them, and the test suites cover the
+  // neotype JSON round trips.
+  libraryDependencySchemes ++= Seq(
+    "dev.zio" % "zio-json_3"      % VersionScheme.Always,
+    "dev.zio" % "zio-json_sjs1_3" % VersionScheme.Always,
+  ),
+  libraryDependencies ++= Seq(Deps.zioTest % Test, Deps.zioTestSbt % Test, Deps.zioJson),
+  // Nobody reads the Scaladoc, and `stage` would otherwise build it on every deploy (~10 s).
+  Compile / doc / sources                := Seq.empty,
+  Compile / packageDoc / publishArtifact := false,
+)
+
+// Scala.js only: keep ZIO at Deps.V.zioJs (2.1.23). From 2.1.24 through 2.1.27, zio-http's browser
+// client (used for /ticket and the admin API) gets its fiber interrupted before the request is
+// sent ("Interrupted by fibers"), so the first state sync fails and the UI stays in
+// "Reconnecting...". The OpenSpaces E2E test "user can create activity" catches it. 2.1.24's stream
+// ChannelExecutor rework is the likely cause. JVM projects use the current ZIO. Retry newer
+// versions with `sbt -DjsZio=<version>` and the E2E suite.
+// The artifact names are spelled out (zio_sjs1_3): under sbt 2, dependencyOverrides built with %%
+// don't get the platform suffix, so the pin silently matched nothing and ZIO 2.1.27 came back.
+// `show openspacesClient/Compile/dependencyClasspath | grep zio_sjs1` should list 2.1.23.
+lazy val jsZioPin = dependencyOverrides ++= Seq("zio", "zio-streams", "zio-stacktracer", "zio-internal-macros", "zio-test", "zio-test-sbt")
+  .map(a => "dev.zio" % s"${a}_sjs1_${scalaBinaryVersion.value}" % Deps.V.zioJs)
+
+// Where an app's JS bundles go: its server serves them from its resources. Scala.js's artifactPath
+// is a VirtualFileRef under sbt 2.
+def publicJs(name: String) = Def.setting {
+  fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "public" / name).toPath)
+}
+
+// zio-http 3.12.0's JS artifact reuses a local variable name in ZClient (11 "Duplicate local
+// variable name" errors), which only the IR checker rejects. The OpenSpaces E2E suite runs against
+// the optimized bundle to confirm it works. Re-enable once zio-http publishes a fixed build.
+lazy val skipZioHttpIrCheck =
+  Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false).withCheckIR(false))
+
+// ---------------------------------------------------------------------------------------------
+// OpenSpaces (apps/openspaces)
+// ---------------------------------------------------------------------------------------------
+
+lazy val openspacesShared =
+  crossProject(JSPlatform, JVMPlatform).in(file("apps/openspaces/shared_code"))
+    .settings(commonSettings)
+    .settings(
+      name := "openspaces-shared",
+      libraryDependencies ++= Seq(
+        Deps.zioHttp,
+        Deps.zioSchema,
+        Deps.zioSchemaJson,
+        Deps.zioSchemaDerivation,
+        Deps.neotype,
+        Deps.neotypeZioJson,
+        Deps.neotypeZioSchema,
+      ),
+    )
+    .jsSettings(
+      jsZioPin,
+      scalaJSLinkerConfig ~= {
+        _.withModuleKind(ModuleKind.ESModule)
+          .withModuleSplitStyle(ModuleSplitStyle.SmallModulesFor(List("livechart")))
+      },
+    )
+
+lazy val openspacesClient = (project in file("apps/openspaces/client"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(openspacesShared.js)
+  .settings(commonSettings)
+  .settings(
+    jsZioPin,
+    skipZioHttpIrCheck,
+    name := "openspaces-client",
+    Compile / fastOptJS / artifactPath := publicJs("client-fastopt.js").value,
+    Compile / fullOptJS / artifactPath := publicJs("client-fastopt.js").value,
+    scalaJSUseMainModuleInitializer := true,
+    scalaJSLinkerConfig ~= {
+      _.withModuleKind(ModuleKind.ESModule)
+        .withModuleSplitStyle(ModuleSplitStyle.SmallModulesFor(List("livechart")))
+    },
+    libraryDependencies ++= Seq(Deps.scalajsDom, Deps.animus, Deps.laminar, Deps.laminextWs),
+  )
+
+// The schedule as an MCP Apps view: a small entry point that renders the web app's own
+// components (it depends on the client for them) from state fetched through the MCP host.
+// A classic script, not an ES module, so a sandboxed view can load it without CORS.
+lazy val openspacesAgentview = (project in file("apps/openspaces/agentview"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(openspacesClient)
+  .settings(commonSettings)
+  .settings(
+    jsZioPin,
+    skipZioHttpIrCheck,
+    name := "openspaces-agentview",
+    scalaJSUseMainModuleInitializer := true,
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)),
+    Compile / fastOptJS / artifactPath := publicJs("agentview.js").value,
+    Compile / fullOptJS / artifactPath := publicJs("agentview.js").value,
+  )
+
+lazy val openspacesServiceworker = (project in file("apps/openspaces/serviceworker"))
+  .enablePlugins(ScalaJSPlugin)
+  .settings(
+    name := "openspaces-serviceworker",
+    Compile / fastOptJS / artifactPath := publicJs("sw.js").value,
+    Compile / fullOptJS / artifactPath := publicJs("sw.js").value,
+    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    scalaJSUseMainModuleInitializer := true,
+    libraryDependencies += Deps.scalajsDom,
+  )
+
+lazy val openspacesServer = (project in file("apps/openspaces/server"))
+  .enablePlugins(JavaAppPackaging, AshScriptPlugin)
+  .dependsOn(openspacesShared.jvm)
+  .settings(commonSettings)
+  .settings(
+    name := "openspaces-server",
+    dockerExposedPorts ++= Seq(8080, 9000, 9001),
+    dockerBaseImage    := "eclipse-temurin:21",
+    Compile / mainClass := Some("co.wtf.openspaces.Backend"),
+
+    // Load env vars from apps/openspaces/.env for forked runs (sbt-reload's `runReload` forks a JVM
+    // and passes it `run / envVars`). Also starts Caddy for local HTTPS and checks for ngrok.
+    run / envVars := {
+      val log     = streams.value.log
+      val port    = 8080
+      val appDir  = baseDirectory.value.getParentFile
+      val baseEnv = Dotenv.load(appDir / ".env", log)
+
+      // Start Caddy for local HTTPS (https://localhost:8443 -> http://localhost:8080)
+      Caddy.ensureRunning(appDir / "Caddyfile.dev", log)
+
+      Ngrok.ensureTunnel(port, log) match {
+        case Some(_) =>
+          baseEnv
+          // Was causing trouble
+          // Ngrok.overrideBaseUrl(baseEnv, ngrokUrl)
+        case None =>
+          log.warn("ngrok not available - using .env APP_BASE_URL")
+          baseEnv
+      }
+    },
+
+    // Production packaging uses full optimized frontend artifacts
+    stage := (stage
+      .dependsOn(openspacesClient / Compile / fullOptJS)
+      .dependsOn(openspacesServiceworker / Compile / fullOptJS)
+      .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
+    // The E2E and WebSocket suites load the JS bundles from the server's resources, which git
+    // doesn't track, so every test run (test, testOnly, testQuick) builds them first.
+    Test / compile := ((Test / compile)
+      .dependsOn(openspacesClient / Compile / fastOptJS)
+      .dependsOn(openspacesServiceworker / Compile / fastOptJS)
+      .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,
+    // Development run keeps fast frontend artifacts up to date
+    Compile / runReload := ((Compile / runReload)
+      .dependsOn(openspacesClient / Compile / fastOptJS)
+      .dependsOn(openspacesServiceworker / Compile / fastOptJS)
+      .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,
+
+    libraryDependencies ++= Seq(
+      Deps.zio,
+      Deps.zioDirect,
+      Deps.zioHttpTestkit,
+      Deps.zioLogging,
+      Deps.zioHttpMcp,
+      Deps.magnum,
+      Deps.postgres,
+      Deps.hikari,
+      Deps.flyway,
+      Deps.flywayPostgres,
+      // E2E testing with Playwright
+      Deps.playwright % Test,
+    ),
+  )
+
+// ---------------------------------------------------------------------------------------------
+
+lazy val root = (project in file("."))
+  .aggregate(
+    openspacesShared.js,
+    openspacesShared.jvm,
+    openspacesClient,
+    openspacesAgentview,
+    openspacesServiceworker,
+    openspacesServer,
+  )
+  .settings(
+    name := "billding-software",
+    // The one deployable. Today that is the OpenSpaces server; later, the host that serves every
+    // app by subdomain.
+    stage := (openspacesServer / stage).value,
+  )

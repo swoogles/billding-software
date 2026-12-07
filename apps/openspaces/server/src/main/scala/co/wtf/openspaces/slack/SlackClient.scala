@@ -1,0 +1,188 @@
+package co.wtf.openspaces.slack
+
+import zio.*
+import zio.http.*
+import zio.json.*
+import zio.json.ast.Json
+
+case class SlackMessageRef(channel: String, ts: String)
+
+/** Result of fetching reply count - distinguishes between "0 replies" and "couldn't fetch" */
+enum ReplyCountResult:
+  case Count(n: Int)
+  case MissingScope   // Need channels:history permission
+  case NotFound       // Thread doesn't exist
+  case Error(msg: String)
+
+trait SlackClient:
+  def postMessage(channel: String, blocks: Json): Task[SlackMessageRef]
+  def updateMessage(channel: String, ts: String, blocks: Json): Task[Unit]
+  def deleteMessage(channel: String, ts: String): Task[Unit]
+  def postReply(channel: String, threadTs: String, text: String): Task[Unit]
+  /** Post a reply and return the message timestamp (for future updates) */
+  def postReplyWithTs(channel: String, threadTs: String, text: String): Task[String]
+  /** Update an existing text message */
+  def updateReply(channel: String, ts: String, text: String): Task[Unit]
+  def getPermalink(channel: String, messageTs: String): Task[String]
+  def findChannelByName(name: String): Task[Option[String]]
+  def createChannel(name: String): Task[String]
+  def getReplyCount(channel: String, threadTs: String): Task[ReplyCountResult]
+
+class SlackClientLive(client: Client, config: SlackConfig) extends SlackClient:
+
+  private val slackApiUrl = URL.decode("https://slack.com/api").getOrElse(throw new Exception("Bad Slack API URL"))
+
+  private def slackRequest: Client =
+    client
+      .addHeader(Header.Authorization.Bearer(config.botToken))
+      .addHeader(Header.ContentType(MediaType.application.json))
+      .url(slackApiUrl)
+
+  private def parseSlackResponse(body: String): Task[zio.json.ast.Json] =
+    for
+      json <- ZIO.fromEither(body.fromJson[zio.json.ast.Json]).mapError(e => new Exception(s"Failed to parse Slack response: $e"))
+      ok = json match
+        case zio.json.ast.Json.Obj(fields) => fields.collectFirst { case ("ok", zio.json.ast.Json.Bool(v)) => v }.getOrElse(false)
+        case _ => false
+      _ <- ZIO.when(!ok)(ZIO.fail(new Exception(s"Slack API error: $body")))
+    yield json
+
+  /** POST a JSON payload to a Slack Web API method and return the parsed, `ok`-checked response. */
+  private def post(method: String, fields: (String, Json)*): Task[Json] =
+    ZIO.scoped:
+      for
+        res  <- slackRequest.post(method)(Body.fromString(Json.Obj(fields*).toJson))
+        body <- res.body.asString
+        json <- parseSlackResponse(body)
+      yield json
+
+  def postMessage(channel: String, blocks: Json): Task[SlackMessageRef] =
+    post("/chat.postMessage", "channel" -> Json.Str(channel), "blocks" -> blocks)
+      .flatMap(extractMessageRef)
+
+  def updateMessage(channel: String, ts: String, blocks: Json): Task[Unit] =
+    post("/chat.update", "channel" -> Json.Str(channel), "ts" -> Json.Str(ts), "blocks" -> blocks).unit
+
+  def deleteMessage(channel: String, ts: String): Task[Unit] =
+    post("/chat.delete", "channel" -> Json.Str(channel), "ts" -> Json.Str(ts)).unit
+
+  def postReply(channel: String, threadTs: String, text: String): Task[Unit] =
+    postReplyWithTs(channel, threadTs, text).unit
+
+  def postReplyWithTs(channel: String, threadTs: String, text: String): Task[String] =
+    post("/chat.postMessage", "channel" -> Json.Str(channel), "thread_ts" -> Json.Str(threadTs), "text" -> Json.Str(text))
+      .flatMap(extractMessageRef)
+      .map(_.ts)
+
+  def updateReply(channel: String, ts: String, text: String): Task[Unit] =
+    post("/chat.update", "channel" -> Json.Str(channel), "ts" -> Json.Str(ts), "text" -> Json.Str(text)).unit
+
+  def getPermalink(channel: String, messageTs: String): Task[String] =
+    ZIO.scoped:
+      for
+        res  <- slackRequest
+                  .addQueryParam("channel", channel)
+                  .addQueryParam("message_ts", messageTs)
+                  .get("/chat.getPermalink")
+        body <- res.body.asString
+        json <- parseSlackResponse(body)
+        permalink <- extractPermalink(json)
+        // Append thread params so the link opens the thread expanded in reply mode
+        threadUrl = s"$permalink?thread_ts=$messageTs&cid=$channel"
+      yield threadUrl
+
+  private def extractMessageRef(json: zio.json.ast.Json): Task[SlackMessageRef] =
+    json match
+      case zio.json.ast.Json.Obj(fields) =>
+        val channel = fields.collectFirst { case ("channel", zio.json.ast.Json.Str(v)) => v }
+        val ts = fields.collectFirst { case ("ts", zio.json.ast.Json.Str(v)) => v }
+        (channel, ts) match
+          case (Some(c), Some(t)) => ZIO.succeed(SlackMessageRef(c, t))
+          case _ => ZIO.fail(new Exception(s"Missing channel/ts in Slack response: $json"))
+      case _ => ZIO.fail(new Exception(s"Unexpected Slack response format: $json"))
+
+  private def extractPermalink(json: zio.json.ast.Json): Task[String] =
+    json match
+      case zio.json.ast.Json.Obj(fields) =>
+        fields.collectFirst { case ("permalink", zio.json.ast.Json.Str(v)) => v } match
+          case Some(p) => ZIO.succeed(p)
+          case None    => ZIO.fail(new Exception(s"Missing permalink in Slack response: $json"))
+      case _ => ZIO.fail(new Exception(s"Unexpected Slack response format: $json"))
+
+  def findChannelByName(name: String): Task[Option[String]] =
+    ZIO.scoped:
+      for
+        res  <- slackRequest
+                  .addQueryParam("types", "public_channel")
+                  .addQueryParam("limit", "1000")
+                  .get("/conversations.list")
+        body <- res.body.asString
+        json <- parseSlackResponse(body)
+        channelId = extractChannelIdByName(json, name)
+      yield channelId
+
+  def createChannel(name: String): Task[String] =
+    post("/conversations.create", "name" -> Json.Str(name)).flatMap(extractCreatedChannelId)
+
+  private def extractChannelIdByName(json: zio.json.ast.Json, targetName: String): Option[String] =
+    json match
+      case zio.json.ast.Json.Obj(fields) =>
+        fields.collectFirst { case ("channels", zio.json.ast.Json.Arr(channels)) => channels }.flatMap { channels =>
+          channels.collectFirst {
+            case zio.json.ast.Json.Obj(chFields) 
+              if chFields.collectFirst { case ("name", zio.json.ast.Json.Str(n)) => n }.contains(targetName) =>
+              chFields.collectFirst { case ("id", zio.json.ast.Json.Str(id)) => id }
+          }.flatten
+        }
+      case _ => None
+
+  private def extractCreatedChannelId(json: zio.json.ast.Json): Task[String] =
+    json match
+      case zio.json.ast.Json.Obj(fields) =>
+        fields.collectFirst { case ("channel", zio.json.ast.Json.Obj(chFields)) => chFields }.flatMap { chFields =>
+          chFields.collectFirst { case ("id", zio.json.ast.Json.Str(id)) => id }
+        } match
+          case Some(id) => ZIO.succeed(id)
+          case None     => ZIO.fail(new Exception(s"Missing channel.id in Slack response: $json"))
+      case _ => ZIO.fail(new Exception(s"Unexpected Slack response format: $json"))
+
+  def getReplyCount(channel: String, threadTs: String): Task[ReplyCountResult] =
+    ZIO.scoped:
+      for
+        res  <- slackRequest
+                  .addQueryParam("channel", channel)
+                  .addQueryParam("ts", threadTs)
+                  .addQueryParam("limit", "1") // We only need metadata, not actual messages
+                  .get("/conversations.replies")
+        body <- res.body.asString
+        result <- parseReplyCountResponse(body)
+      yield result
+
+  private def parseReplyCountResponse(body: String): Task[ReplyCountResult] =
+    ZIO.fromEither(body.fromJson[zio.json.ast.Json])
+      .mapError(e => new Exception(s"Failed to parse Slack response: $e"))
+      .map { json =>
+        json match
+          case zio.json.ast.Json.Obj(fields) =>
+            val ok = fields.collectFirst { case ("ok", zio.json.ast.Json.Bool(v)) => v }.getOrElse(false)
+            if ok then
+              // Reply count is in the first message's reply_count field
+              // The API returns messages array where first element is the parent
+              val replyCount = for
+                messages <- fields.collectFirst { case ("messages", zio.json.ast.Json.Arr(msgs)) => msgs }
+                firstMsg <- messages.headOption
+                count <- firstMsg match
+                  case zio.json.ast.Json.Obj(msgFields) =>
+                    msgFields.collectFirst { case ("reply_count", zio.json.ast.Json.Num(n)) => n.intValue }
+                  case _ => None
+              yield count
+              ReplyCountResult.Count(replyCount.getOrElse(0))
+            else
+              // Check error type
+              val error = fields.collectFirst { case ("error", zio.json.ast.Json.Str(e)) => e }.getOrElse("unknown")
+              error match
+                case "missing_scope" => ReplyCountResult.MissingScope
+                case "thread_not_found" | "message_not_found" => ReplyCountResult.NotFound
+                case other => ReplyCountResult.Error(other)
+          case _ => ReplyCountResult.Error("Unexpected response format")
+      }

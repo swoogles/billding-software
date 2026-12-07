@@ -1,0 +1,34 @@
+# Secrets: never commit these. Each app reads its local secrets from apps/<app>/.env.
+.env
+.env.*
+!.env.example
+deploy.env
+.neon
+
+# Build output
+target/
+project/project/
+test-output/
+
+# Generated Scala.js bundles that the servers serve from their resources
+apps/*/server/src/main/resources/public/client-fastopt.js
+apps/*/server/src/main/resources/public/client-fastopt.js.map
+apps/*/server/src/main/resources/public/agentview.js
+apps/*/server/src/main/resources/public/agentview.js.map
+apps/*/server/src/main/resources/public/sw.js
+apps/*/server/src/main/resources/public/sw.js.map
+
+# Editors and tooling
+.bsp/
+.bloop/
+.metals/
+metals.sbt
+.idea/
+*.iml
+.vscode/
+.claude/settings.local.json
+.jj/
+.DS_Store
+node_modules/
+coursier
+.sbtopts
