@@ -27,6 +27,14 @@ Each app declares `access`: `Access.Public` (it handles sign-in itself, or needs
 - Access is checked on every request against the `auth.grants` table: `all`, `group:<group>` (e.g. `group:family`) or `app:<name>`. Admins (`AUTH_ADMIN_EMAILS`) can use everything and manage grants at `auth.<domain>/admin`.
 - A members-only app reads who is signed in with `SignedInUser.email(request)`.
 
+### MCP
+
+A members-only app can serve an MCP server at `/mcp` by setting `servesMcp = true` (see `apps/familyhello/.../FamilyHelloMcp.scala`). The app's MCP code has no auth of its own:
+
+- MCP clients (Claude and the like) discover `auth.<domain>` from the app's `/.well-known/oauth-protected-resource`, register or use a client metadata document, and send the person through sign-in and a consent page.
+- Tokens are bound to that one app's `/mcp`: the gate rejects them anywhere else. It also checks the person's grants on every call and every refresh, so revoking access cuts off their assistants too.
+- `/mcp` accepts only bearer tokens, never the browser's cookie.
+
 Settings are listed in `.env.example`.
 
 ## Adding an app

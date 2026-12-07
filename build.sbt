@@ -226,7 +226,10 @@ lazy val openspacesServer = (project in file("apps/openspaces/server"))
 lazy val familyhelloServer = (project in file("apps/familyhello/server"))
   .dependsOn(platformHosting)
   .settings(commonSettings)
-  .settings(name := "familyhello-server")
+  .settings(
+    name := "familyhello-server",
+    libraryDependencies += Deps.zioHttpMcp,
+  )
 
 // ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain

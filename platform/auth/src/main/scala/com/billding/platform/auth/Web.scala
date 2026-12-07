@@ -49,6 +49,34 @@ private[auth] object Web:
       ),
     ).addHeader(Header.ContentType(MediaType.text.html, charset = Some(Charsets.Utf8)))
       .addHeader(Header.Custom("Cache-Control", "no-store"))
+      // Sign-in and consent pages must never be framed by another site (clickjacking).
+      .addHeader(Header.Custom("X-Frame-Options", "DENY"))
+      .addHeader(Header.Custom("Content-Security-Policy", "frame-ancestors 'none'"))
+
+  /** For endpoints MCP clients call from a browser: bearer tokens, no cookies, so any origin. */
+  def cors(response: Response): Response =
+    response.addHeaders(Headers(
+      Header.Custom("Access-Control-Allow-Origin", "*"),
+      Header.Custom("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS"),
+      Header.Custom("Access-Control-Allow-Headers", "Content-Type, Authorization, MCP-Protocol-Version, Mcp-Session-Id"),
+      Header.Custom("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id"),
+    ))
+
+  def json(body: String, status: Status = Status.Ok): Response =
+    Response(status = status, body = Body.fromString(body))
+      .addHeader(Header.ContentType(MediaType.application.json))
+      .addHeader(Header.Custom("Cache-Control", "no-store"))
+
+  def jsonError(status: Status, error: String, description: String): Response =
+    import zio.json.*
+    json(Map("error" -> error, "error_description" -> description).toJson, status)
+
+  /** A redirect that always continues with GET, even after a form POST (unlike 307). */
+  def seeOther(location: String): Response =
+    Response(status = Status.SeeOther, headers = Headers(Header.Custom("Location", location), Header.Custom("Cache-Control", "no-store")))
+
+  def withQuery(uri: String, params: List[(String, String)]): String =
+    uri + (if uri.contains("?") then "&" else "?") + params.map((k, v) => s"${encode(k)}=${encode(v)}").mkString("&")
 
   def redirect(location: String): Response =
     Response(status = Status.Found, headers = Headers(Header.Custom("Location", location), Header.Custom("Cache-Control", "no-store")))

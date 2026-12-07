@@ -24,6 +24,16 @@ enum Purpose(val label: String, val prefix: String):
   case State extends Purpose("state", "bsst_")
   /** Proves a form on the auth server's admin page was rendered for this admin. */
   case Csrf extends Purpose("csrf", "bscs_")
+  /** An MCP client registered through Dynamic Client Registration: its client_id. */
+  case Client extends Purpose("client", "bscl_")
+  /** An MCP authorization waiting on the consent page. */
+  case McpRequest extends Purpose("mcp-request", "bsmr_")
+  /** A one-time code for an MCP client. */
+  case McpCode extends Purpose("mcp-code", "bsmc_")
+  /** An MCP access token, bound to one app's /mcp. */
+  case Access extends Purpose("access", "bsat_")
+  /** An MCP refresh token, bound to the same app. */
+  case Refresh extends Purpose("refresh", "bsrt_")
 
 /** Compact signed values: `<prefix><base64url(json)>.<base64url(HMAC-SHA256)>`.
   *
@@ -61,6 +71,16 @@ final class Signer(key: Array[Byte]):
 object Signer:
   private val random = SecureRandom()
 
+  /** RFC 7636 S256: `BASE64URL(SHA256(ASCII(verifier)))`. */
+  def pkceChallenge(verifier: String): String =
+    Base64.getUrlEncoder.withoutPadding.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(UTF_8)))
+
+  private val VerifierPattern = "^[A-Za-z0-9._~-]{43,128}$".r
+
+  def pkceMatches(verifier: String, challenge: String): Boolean =
+    VerifierPattern.matches(verifier) &&
+      MessageDigest.isEqual(pkceChallenge(verifier).getBytes(UTF_8), challenge.getBytes(UTF_8))
+
   def randomNonce(): String =
     val bytes = new Array[Byte](16)
     random.nextBytes(bytes)
@@ -73,7 +93,13 @@ final case class CentralSession(email: String, expiresAt: Long) derives JsonCode
   * `browserNonce` is also set as a cookie on the auth server: finishing the sign-in needs both,
   * so a link made elsewhere can't sign someone into an account of the link maker's (login CSRF).
   */
-final case class PendingLogin(app: Option[AppReturn], expiresAt: Long, browserNonce: String) derives JsonCodec
+final case class PendingLogin(
+  app: Option[AppReturn],
+  expiresAt: Long,
+  browserNonce: String,
+  /** An MCP authorization (a path on the auth server, `/oauth/authorize?...`) to resume after. */
+  resume: Option[String] = None,
+) derives JsonCodec
 
 /** Where to send someone once they are signed in: an app's callback, with the app's own state. */
 final case class AppReturn(app: String, redirectUri: String, state: String) derives JsonCodec
@@ -88,3 +114,36 @@ final case class AppSession(email: String, app: String, expiresAt: Long) derives
 final case class AppState(returnTo: String, nonce: String, expiresAt: Long) derives JsonCodec
 
 final case class CsrfToken(email: String, expiresAt: Long) derives JsonCodec
+
+/** A client registered with Dynamic Client Registration (RFC 7591): its client_id is this, signed. */
+final case class RegisteredClient(redirectUris: List[String], clientName: Option[String]) derives JsonCodec
+
+/** An MCP authorization on the consent page. `resource` is one app's MCP URL. */
+final case class McpConsentRequest(
+  email: String,
+  clientId: String,
+  clientName: String,
+  redirectUri: String,
+  codeChallenge: String,
+  resource: String,
+  app: String,
+  scope: Option[String],
+  state: Option[String],
+  expiresAt: Long,
+  /** Also set as a cookie on the consent page, so only the browser shown it can approve. */
+  browserNonce: String,
+) derives JsonCodec
+
+final case class McpCode(
+  email: String,
+  clientId: String,
+  redirectUri: String,
+  codeChallenge: String,
+  resource: String,
+  scope: Option[String],
+  expiresAt: Long,
+  nonce: String,
+) derives JsonCodec
+
+/** What an MCP access or refresh token says: who, through which client, for which app's MCP. */
+final case class McpGrant(email: String, clientId: String, resource: String, scope: Option[String], expiresAt: Long) derives JsonCodec

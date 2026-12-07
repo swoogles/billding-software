@@ -28,7 +28,8 @@ object CentralAuth:
       _        <- Database.migrate(pool, "auth")
       client   <- Client.default.build.map(_.get[Client])
       core     <- make(host, config, GrantStore.Postgres(pool), client, apps)
-    yield CentralAuth(AuthApp(core), AuthGate(core), core)
+      clients  <- clients(core, client)
+    yield CentralAuth(AuthApp(core, clients), AuthGate(core), core)
 
   /** Central sign-in with the given grants: also what tests use. */
   def make(host: HostConfig, config: AuthConfig, grants: GrantStore, client: Client, apps: List[HostedApp]): UIO[AuthCore] =
@@ -39,9 +40,16 @@ object CentralAuth:
       val groups = app.access match
         case Access.Members(groups) => groups
         case Access.Public          => Set.empty[String]
-      RegisteredApp(app.name, groups, s"${host.publicUrl(app.subdomain)}${AuthCore.CallbackPath}")
+      val base = host.publicUrl(app.subdomain)
+      RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp)(s"$base${AuthCore.McpPath}"))
     }
     ZIO.logInfo(
       s"Central sign-in: ${(providers.map(_.label) ++ Option.when(config.devLogin)("dev login")).mkString(", ")}; " +
-        s"members-only apps: ${registered.map(_.name).mkString(", ")}"
+        s"members-only apps: ${registered.map(a => a.name + a.mcpResource.fold("")(_ => " (with MCP)")).mkString(", ")}"
     ) *> AuthCore.make(config, grants, providers, host.publicUrl(Subdomain), secureCookies = !host.isLocal, registered)
+
+  /** The MCP authorization server half of the auth app: client lookup, and (tests) loopback
+    * metadata documents.
+    */
+  def clients(core: AuthCore, client: Client, allowLoopbackMetadata: Boolean = false): UIO[ClientResolver] =
+    ClientResolver.make(core.signer, client, allowLoopbackMetadata)

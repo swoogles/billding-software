@@ -12,6 +12,8 @@ object FamilyHelloApp extends HostedApp:
   val subdomain = "hello.family"
   // Anyone granted `group:family` (or this app, or everything) gets in; nobody else does.
   val access    = Access.Members(Set("family"))
+  // An MCP server at /mcp: assistants get tokens for this app alone, through auth.<domain>.
+  override val servesMcp = true
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     ZIO.succeed(
@@ -22,7 +24,7 @@ object FamilyHelloApp extends HostedApp:
             .addHeader(Header.ContentType(MediaType.text.html, charset = Some(Charsets.Utf8)))
         ),
         Method.GET / "api" / "health" -> handler(Response.json("""{"app":"familyhello","status":"ok"}""")),
-      )
+      ) ++ FamilyHelloMcp.routes
     )
 
   private def escape(s: String) =

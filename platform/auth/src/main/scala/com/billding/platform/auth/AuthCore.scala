@@ -5,7 +5,13 @@ import zio.*
 /** A members-only app the auth server may sign people in to: codes for it only ever go to its
   * exact callback URL.
   */
-final case class RegisteredApp(name: String, groups: Set[String], callbackUrl: String)
+final case class RegisteredApp(
+  name: String,
+  groups: Set[String],
+  callbackUrl: String,
+  /** The app's MCP URL, e.g. https://hello.family.billdingsoftware.com/mcp, when it serves MCP. */
+  mcpResource: Option[String] = None,
+)
 
 /** What the auth server and every app's gate share. One per host process. */
 final class AuthCore(
@@ -22,6 +28,19 @@ final class AuthCore(
   import AuthCore.*
 
   def app(name: String): Option[RegisteredApp] = apps.get(name)
+
+  /** The app whose MCP URL this is. A trailing slash is ignored, nothing else. */
+  def appForResource(resource: String): Option[RegisteredApp] =
+    apps.values.find(_.mcpResource.exists(_ == resource.stripSuffix("/")))
+
+  /** Marks a one-time value (a code's nonce) used. False if it already was. */
+  def firstUse(nonce: String, expiresAt: Long): UIO[Boolean] =
+    now.flatMap(t =>
+      usedCodes.modify { used =>
+        val live = used.filter((_, e) => e >= t)
+        if live.contains(nonce) then (false, live) else (true, live.updated(nonce, expiresAt))
+      }
+    )
 
   def provider(id: String): Option[LoginProvider] = providers.find(_.id == id)
 
@@ -52,10 +71,7 @@ final class AuthCore(
       _       <- ZIO.fail("the code is for another app").unless(grant.app == app.name)
       _       <- ZIO.fail("the code is for another address").unless(grant.redirectUri == app.callbackUrl)
       _       <- ZIO.fail("the code has expired").unless(grant.expiresAt >= t)
-      fresh   <- usedCodes.modify { used =>
-                   val live = used.filter((_, expiresAt) => expiresAt >= t)
-                   if live.contains(grant.nonce) then (false, live) else (true, live.updated(grant.nonce, grant.expiresAt))
-                 }
+      fresh   <- firstUse(grant.nonce, grant.expiresAt)
       _       <- ZIO.fail("the code was already used").unless(fresh)
     yield grant.email
 
@@ -63,10 +79,13 @@ object AuthCore:
   val CodeSeconds: Long    = 60
   val PendingSeconds: Long = 10 * 60
   val SessionSeconds: Long = 30L * 24 * 60 * 60
+  val AccessSeconds: Long  = 60 * 60
+  val RefreshSeconds: Long = 30L * 24 * 60 * 60
 
   /** Cookies on the auth server. */
   val CentralCookie = "bs_auth"
   val LoginCookie   = "bs_login"
+  val ConsentCookie = "bs_mcp_consent"
 
   /** Cookies on each app: host-only, so no app ever sees another's. */
   val SessionCookie = "bs_session"
@@ -75,6 +94,10 @@ object AuthCore:
   /** Where an app receives its sign-in code, and where it signs out. */
   val CallbackPath = "/auth/callback"
   val LogoutPath   = "/auth/logout"
+
+  /** Where a members-only app serves MCP, and its protected resource metadata (RFC 9728). */
+  val McpPath         = "/mcp"
+  val ResourceMetaPath = "/.well-known/oauth-protected-resource"
 
   def make(
     config: AuthConfig,

@@ -7,7 +7,7 @@ import zio.http.*
 /** The auth server, at auth.<domain>. It proves who people are and hands members-only apps
   * one-time codes. It never decides access: each app's gate checks grants on every request.
   */
-final class AuthApp(core: AuthCore) extends HostedApp:
+final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
   import AuthCore.*
 
   val name      = "auth"
@@ -15,9 +15,11 @@ final class AuthApp(core: AuthCore) extends HostedApp:
   // Its own pages check the admin themselves; everyone must be able to reach the sign-in page.
   val access    = Access.Public
 
+  private val mcp = McpAuthorization(core, clients, centralEmail, resume => loginPage(None, Some(resume)))
+
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     ZIO.succeed(
-      Routes(
+      mcp.routes ++ Routes(
         Method.GET / ""                        -> handler((r: Request) => home(r)),
         Method.GET / "authorize"               -> handler((r: Request) => authorize(r)),
         Method.GET / "login" / string("id")    -> handler((id: String, r: Request) => startLogin(id, r)),
@@ -51,7 +53,7 @@ final class AuthApp(core: AuthCore) extends HostedApp:
         val adminLink = if core.isAdmin(email) then """<a class="button" href="/admin">Manage who can use what</a>""" else ""
         ZIO.succeed(Web.page("Signed in",
           s"""<p>You're signed in as <strong>${Web.escape(email)}</strong>.</p>$adminLink<a class="button" href="/logout">Sign out</a>"""))
-      case None => loginPage(None)
+      case None => loginPage(None, None)
     }
 
   /** An app asks to sign someone in. Codes only ever go to a registered app's own callback. */
@@ -71,13 +73,13 @@ final class AuthApp(core: AuthCore) extends HostedApp:
       case Some((app, state)) =>
         centralEmail(request).flatMap {
           case Some(email) => sendToApp(email, AppReturn(app.name, app.callbackUrl, state))
-          case None        => loginPage(Some(AppReturn(app.name, app.callbackUrl, state)))
+          case None        => loginPage(Some(AppReturn(app.name, app.callbackUrl, state)), None)
         }
 
-  private def loginPage(returnTo: Option[AppReturn]): UIO[Response] =
+  private def loginPage(returnTo: Option[AppReturn], resume: Option[String]): UIO[Response] =
     core.now.map { t =>
       val nonce   = Signer.randomNonce()
-      val pending = core.signer.sign(Purpose.Pending, PendingLogin(returnTo, t + PendingSeconds, nonce))
+      val pending = core.signer.sign(Purpose.Pending, PendingLogin(returnTo, t + PendingSeconds, nonce, resume))
       val buttons = core.providers.map(p =>
         s"""<a class="button" href="/login/${p.id}?pending=${Web.encode(pending)}">Continue with ${Web.escape(p.label)}</a>"""
       ).mkString
@@ -149,9 +151,11 @@ final class AuthApp(core: AuthCore) extends HostedApp:
         for
           t        <- core.now
           _        <- ZIO.logInfo("Signed in") @@ ZIOAspect.annotated("stage", stage)
-          response <- pending.app match
-                        case Some(returnTo) => sendToApp(email, returnTo)
-                        case None           => ZIO.succeed(Web.redirect("/"))
+          response <- (pending.app, pending.resume) match
+                        case (Some(returnTo), _) => sendToApp(email, returnTo)
+                        // Back to the MCP authorization that needed a sign-in: only ever that path.
+                        case (None, Some(resume)) if resume.startsWith("/oauth/authorize?") => ZIO.succeed(Web.redirect(resume))
+                        case _                   => ZIO.succeed(Web.redirect("/"))
         yield response.addCookie(centralCookie(email, t)).addCookie(Web.clearCookie(LoginCookie, core.secureCookies)),
     )
 

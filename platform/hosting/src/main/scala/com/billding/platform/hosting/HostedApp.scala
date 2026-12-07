@@ -23,6 +23,11 @@ trait HostedApp:
     */
   def access: Access
 
+  /** Whether a members-only app serves an MCP server at `/mcp`. If so, the auth server issues
+    * MCP clients tokens for it, bound to it alone, and the gate checks them on every call.
+    */
+  def servesMcp: Boolean = false
+
   /** Acquires the app's resources and starts its background jobs, then returns its routes.
     *
     * Anything acquired here should be tied to the given Scope, which closes when the host shuts

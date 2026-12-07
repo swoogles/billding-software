@@ -23,15 +23,63 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
     val appRoutes = routes.toHandler
     Routes(
       RoutePattern.any -> Handler.fromFunctionHandler[Request] { request =>
-        request.path.encode match
-          case CallbackPath => Handler.fromZIO(callback(request, registered))
-          case LogoutPath   => Handler.succeed(logout)
-          case _            => Handler.fromFunctionZIO[Request](check(_, registered)).flatMap {
-                                 case Right(email) => appRoutes.contramap[Request](_.addHeader(SignedInUser.HeaderName, email))
-                                 case Left(denied) => Handler.succeed(denied)
-                               }
+        val path = request.path.encode
+        def forwardAs(result: UIO[Either[Response, String]]) =
+          Handler.fromZIO(result).flatMap {
+            case Right(email) => appRoutes.contramap[Request](_.addHeader(SignedInUser.HeaderName, email))
+            case Left(denied) => Handler.succeed(denied)
+          }
+        registered.mcpResource match
+          // MCP: bearer tokens only, never the browser's cookie.
+          case Some(resource) if path == ResourceMetaPath || path == s"$ResourceMetaPath$McpPath" =>
+            Handler.succeed(resourceMetadata(resource))
+          case Some(resource) if path == McpPath || path.startsWith(s"$McpPath/") =>
+            if request.method == Method.OPTIONS then Handler.succeed(Web.cors(Response.status(Status.NoContent)))
+            else forwardAs(checkBearer(request, registered, resource)).map(Web.cors)
+          case _ =>
+            path match
+              case CallbackPath => Handler.fromZIO(callback(request, registered))
+              case LogoutPath   => Handler.succeed(logout)
+              case _            => forwardAs(check(request, registered))
       }
     )
+
+  /** RFC 9728: where this app's MCP server gets its tokens. */
+  private def resourceMetadata(resource: String): Response =
+    import zio.json.*
+    import zio.json.ast.Json
+    Web.cors(Web.json(Json.Obj(
+      "resource"                 -> Json.Str(resource),
+      "authorization_servers"    -> Json.Arr(Json.Str(core.authUrl)),
+      "bearer_methods_supported" -> Json.Arr(Json.Str("header")),
+    ).toJson))
+
+  /** An MCP call: a bearer token issued for exactly this app's MCP URL, unexpired, from someone
+    * who (still) has a grant for the app.
+    */
+  private def checkBearer(request: Request, app: RegisteredApp, resource: String): UIO[Either[Response, String]] =
+    val metadataUrl = resource.stripSuffix(McpPath) + ResourceMetaPath + McpPath
+    def unauthorized(error: Option[String]) =
+      Response.status(Status.Unauthorized).addHeader(Header.Custom(
+        "WWW-Authenticate",
+        s"""Bearer resource_metadata="$metadataUrl"""" + error.fold("")(e => s""", error="invalid_token", error_description="$e""""),
+      ))
+    val bearer = request.headers.get("Authorization").filter(_.regionMatches(true, 0, "Bearer ", 0, 7)).map(_.drop(7).trim)
+    bearer match
+      case None => ZIO.succeed(Left(unauthorized(None)))
+      case Some(token) =>
+        core.now.flatMap { t =>
+          core.signer.verify[McpGrant](Purpose.Access, token) match
+            case Left(_) => ZIO.succeed(Left(unauthorized(Some("unrecognized token"))))
+            case Right(grant) if grant.resource != resource =>
+              ZIO.logWarning("MCP token for another app") @@ ZIOAspect.annotated("app", app.name) @@ ZIOAspect.annotated("stage", "mcp-audience") as
+                Left(unauthorized(Some("this token is for another app")))
+            case Right(grant) if grant.expiresAt < t => ZIO.succeed(Left(unauthorized(Some("the token expired"))))
+            case Right(grant) =>
+              core.allows(grant.email, app.name, app.groups)
+                .map(allowed => if allowed then Right(grant.email) else Left(Web.jsonError(Status.Forbidden, "insufficient_scope", "access was revoked")))
+                .catchAll(_ => ZIO.succeed(Left(Web.jsonError(Status.ServiceUnavailable, "temporarily_unavailable", "couldn't check access"))))
+        }
 
   /** The signed-in email if this request may go through, else the response to send instead. */
   private def check(request: Request, app: RegisteredApp): UIO[Either[Response, String]] =
