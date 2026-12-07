@@ -43,6 +43,50 @@ final class RecipeStore(ds: DataSource):
       b.result()
     }
 
+  /** A new recipe, with an id like the original app's Firestore ones (20 letters and digits). */
+  def create(draft: RecipeDraft, by: String): Task[String] =
+    val id = scala.util.Random.alphanumeric.take(20).mkString
+    withConnection("create") { c =>
+      val s = c.prepareStatement(
+        """INSERT INTO recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by)
+          |VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)""".stripMargin
+      )
+      fill(c, s, draft, 2)
+      s.setString(1, id); s.setString(9, by); s.setString(10, by)
+      s.executeUpdate()
+      id
+    }
+
+  /** False when there's no such recipe. */
+  def update(id: String, draft: RecipeDraft, by: String): Task[Boolean] =
+    withConnection("update") { c =>
+      val s = c.prepareStatement(
+        """UPDATE recipes SET title = ?, servings = ?, ingredients = ?::jsonb, steps = ?::jsonb, notes = ?, source_url = ?, tags = ?,
+          |  updated_by = ?, updated_at = now() WHERE id = ?""".stripMargin
+      )
+      fill(c, s, draft, 1)
+      s.setString(8, by); s.setString(9, id)
+      s.executeUpdate() == 1
+    }
+
+  def delete(id: String): Task[Unit] =
+    withConnection("delete") { c =>
+      val s = c.prepareStatement("DELETE FROM recipes WHERE id = ?")
+      s.setString(1, id)
+      s.executeUpdate()
+      ()
+    }
+
+  /** Sets a draft's seven columns, starting at parameter `from`. */
+  private def fill(c: Connection, s: java.sql.PreparedStatement, d: RecipeDraft, from: Int): Unit =
+    s.setString(from, d.title)
+    d.servings.fold(s.setNull(from + 1, java.sql.Types.INTEGER))(n => s.setInt(from + 1, n))
+    s.setString(from + 2, d.ingredients.toJson)
+    s.setString(from + 3, d.steps.toJson)
+    s.setString(from + 4, d.notes.orNull)
+    s.setString(from + 5, d.sourceUrl.orNull)
+    s.setArray(from + 6, c.createArrayOf("text", d.tags.toArray[AnyRef]))
+
   def find(id: String): Task[Option[Recipe]] =
     withConnection("find") { c =>
       val s = c.prepareStatement(s"SELECT $Columns FROM recipes WHERE id = ?")

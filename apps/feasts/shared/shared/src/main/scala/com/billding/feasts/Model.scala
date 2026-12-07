@@ -36,3 +36,23 @@ final case class Recipe(
     * point at ingredients by id, so moving them breaks nothing.
     */
   def groceriesFirst: Recipe = copy(ingredients = ingredients.filter(_.onList) ++ ingredients.filterNot(_.onList))
+
+/** What the form sends: a recipe without its id and who/when, which the server sets. */
+final case class RecipeDraft(
+  title: String,
+  servings: Option[Int] = None,
+  ingredients: List[Ingredient] = Nil,
+  steps: List[Step] = Nil,
+  notes: Option[String] = None,
+  sourceUrl: Option[String] = None,
+  tags: List[String] = Nil,
+) derives JsonCodec:
+  /** Blank leftovers from the editor (rows with no name, empty text) don't get saved. */
+  def tidy: RecipeDraft = copy(
+    title = title.trim,
+    servings = servings.filter(_ > 0),
+    ingredients = ingredients.filter(_.name.trim.nonEmpty).map(i => i.copy(name = i.name.trim, prep = i.prep.map(_.trim).filter(_.nonEmpty))),
+    notes = notes.map(_.trim).filter(_.nonEmpty),
+    sourceUrl = sourceUrl.map(_.trim).filter(_.nonEmpty),
+    tags = tags.map(_.trim.toLowerCase).filter(_.nonEmpty).distinct,
+  )

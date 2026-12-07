@@ -160,3 +160,21 @@ object Search:
         Option.when(words.forall(startsAWord(searched, _)))((r, words.forall(startsAWord(title, _))))
       }
       matched.filter(_._2).map(_._1) ++ matched.filterNot(_._2).map(_._1)
+
+/** Turning the form's text boxes into recipe parts and back. */
+object Forms:
+  def ingredientLines(block: String, newId: () => String): List[Ingredient] =
+    block.split("\n").toList.map(_.trim).filter(_.nonEmpty).map(Ingredients.parseLine(_, newId()))
+
+  /** Steps are separated by a blank line (or by "2." numbering). Each step keeps its id and its
+    * ticked ingredients when its text is edited in place, so fixing a typo doesn't undo ticks.
+    */
+  def steps(block: String, existing: List[Step], newId: () => String): List[Step] =
+    val texts = block.split("""\n\s*\n|\n(?=\s*\d+[.)]\s)""").toList
+      .map(_.replaceFirst("""^\s*\d+[.)]\s*""", "").trim)
+      .filter(_.nonEmpty)
+    texts.zipWithIndex.map((text, i) => existing.lift(i).fold(Step(newId(), text))(prev => prev.copy(text = text)))
+
+  def stepsText(steps: List[Step]): String = steps.map(_.text).mkString("\n\n")
+
+  def tags(value: String): List[String] = value.split(",").toList.map(_.trim.toLowerCase).filter(_.nonEmpty)

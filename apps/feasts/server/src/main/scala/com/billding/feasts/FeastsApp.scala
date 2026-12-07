@@ -37,6 +37,37 @@ final class Api(store: RecipeStore):
 
   private val page = handler(resource("index.html", MediaType.text.html))
 
+  private def json(status: Status, error: String) = Response.json(Map("error" -> error).toJson).status(status)
+
+  /** The saved recipe, or why not: no title, or a body that isn't a recipe. */
+  private def draftOf(request: Request): Task[Either[Response, RecipeDraft]] =
+    request.body.asString.map(_.fromJson[RecipeDraft].map(_.tidy) match
+      case Left(_)                       => Left(json(Status.BadRequest, "that isn't a recipe"))
+      case Right(d) if d.title.isEmpty   => Left(json(Status.BadRequest, "a recipe needs a title"))
+      case Right(d)                      => Right(d)
+    )
+
+  private def who(request: Request) = SignedInUser.email(request).getOrElse("")
+
+  private def create(request: Request): Task[Response] =
+    draftOf(request).flatMap {
+      case Left(refused) => ZIO.succeed(refused)
+      case Right(draft)  =>
+        store.create(draft, who(request)).flatMap(store.find).map(_.fold(json(Status.InternalServerError, "not saved"))(r =>
+          Response.json(r.toJson).status(Status.Created)
+        )) <* (ZIO.logInfo("Recipe added") @@ ZIOAspect.annotated("stage", "feasts-create"))
+    }
+
+  private def update(id: String, request: Request): Task[Response] =
+    draftOf(request).flatMap {
+      case Left(refused) => ZIO.succeed(refused)
+      case Right(draft)  =>
+        store.update(id, draft, who(request)).flatMap {
+          case false => ZIO.succeed(json(Status.NotFound, "no such recipe"))
+          case true  => store.find(id).map(_.fold(json(Status.NotFound, "no such recipe"))(r => Response.json(r.toJson)))
+        }
+    }
+
   private def handle(stage: String)(effect: Task[Response]): UIO[Response] =
     effect.catchAllCause(cause =>
       (ZIO.logErrorCause("Feasts request failed", cause) @@ ZIOAspect.annotated("stage", stage))
@@ -57,6 +88,11 @@ final class Api(store: RecipeStore):
       Response.json(Map("email" -> SignedInUser.email(r).getOrElse("")).toJson)
     ),
     Method.GET / "api" / "recipes"                 -> handler((_: Request) => handle("feasts-list")(store.all.map(rs => Response.json(rs.toJson)))),
+    Method.POST / "api" / "recipes"                -> handler((r: Request) => handle("feasts-create")(create(r))),
+    Method.PUT / "api" / "recipes" / string("id")  -> handler((id: String, r: Request) => handle("feasts-update")(update(id, r))),
+    Method.DELETE / "api" / "recipes" / string("id") -> handler((id: String, _: Request) =>
+      handle("feasts-delete")(store.delete(id).as(Response.status(Status.NoContent)))
+    ),
     Method.GET / "api" / "recipes" / string("id")  -> handler((id: String, _: Request) =>
       handle("feasts-get")(store.find(id).map(_.fold(Response.json("""{"error":"no such recipe"}""").status(Status.NotFound))(r => Response.json(r.toJson))))
     ),

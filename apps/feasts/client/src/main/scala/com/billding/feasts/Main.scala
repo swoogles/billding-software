@@ -20,18 +20,32 @@ object Main:
     case Home(tag: Option[String], query: String)
     case Tags
     case RecipePage(id: String)
+    case NewRecipe
+    case EditRecipe(id: String)
+    case Cook(id: String)
+
+  /** Which page is showing, ignoring what's typed in search, so typing doesn't rebuild it. */
+  private def pageOf(r: Route): Route = r match
+    case Route.Home(_, _) => Route.Home(None, "")
+    case other            => other
 
   private def parseRoute(): Route =
     val path   = dom.window.location.pathname
     val params = new dom.URLSearchParams(dom.window.location.search)
     path.split("/").toList.filter(_.nonEmpty) match
       case List("tags")          => Route.Tags
+      case List("recipes", "new") => Route.NewRecipe
+      case List("recipes", id, "edit") => Route.EditRecipe(js.URIUtils.decodeURIComponent(id))
+      case List("recipes", id, "cook") => Route.Cook(js.URIUtils.decodeURIComponent(id))
       case "recipes" :: id :: _  => Route.RecipePage(js.URIUtils.decodeURIComponent(id))
       case _                     => Route.Home(Option(params.get("tag")).filter(_.nonEmpty), Option(params.get("q")).getOrElse(""))
 
-  private def urlOf(route: Route): String = route match
+  private[feasts] def urlOf(route: Route): String = route match
     case Route.Tags          => "/tags"
     case Route.RecipePage(id) => s"/recipes/${js.URIUtils.encodeURIComponent(id)}"
+    case Route.NewRecipe      => "/recipes/new"
+    case Route.EditRecipe(id) => s"/recipes/${js.URIUtils.encodeURIComponent(id)}/edit"
+    case Route.Cook(id)       => s"/recipes/${js.URIUtils.encodeURIComponent(id)}/cook"
     case Route.Home(tag, q) =>
       val ps = List(tag.map(t => s"tag=${js.URIUtils.encodeURIComponent(t)}"), Option.when(q.nonEmpty)(s"q=${js.URIUtils.encodeURIComponent(q)}")).flatten
       if ps.isEmpty then "/" else ps.mkString("/?", "&", "")
@@ -39,7 +53,7 @@ object Main:
   private val route = Var(parseRoute())
 
   /** Moves to a page. `replace` for typing in search, so Back isn't one letter at a time. */
-  private def go(next: Route, replace: Boolean = false): Unit =
+  private[feasts] def go(next: Route, replace: Boolean = false): Unit =
     if replace then dom.window.history.replaceState(null, "", urlOf(next))
     else
       dom.window.history.pushState(null, "", urlOf(next))
@@ -47,7 +61,7 @@ object Main:
     route.set(next)
 
   /** An in-app link: a real href (so long-press and new tabs work) that navigates without a reload. */
-  private def link(to: Route, mods: Modifier[HtmlElement]*): HtmlElement =
+  private[feasts] def link(to: Route, mods: Modifier[HtmlElement]*): HtmlElement =
     a(
       href := urlOf(to),
       onClick.filter(e => !(e.metaKey || e.ctrlKey || e.shiftKey)).preventDefault --> (_ => go(to)),
@@ -65,6 +79,44 @@ object Main:
     Try(Option(dom.window.localStorage.getItem(CacheKey))).toOption.flatten
       .flatMap(_.fromJson[List[Recipe]].toOption)
       .foreach(list => recipes.set(Some(list)))
+
+  /** Keeps the list, and the copy on the phone, in step with a change just saved. */
+  private def setRecipes(list: List[Recipe]): Unit =
+    recipes.set(Some(list))
+    Try(dom.window.localStorage.setItem(CacheKey, list.toJson))
+
+  private def errorFrom(r: dom.Response): scala.concurrent.Future[String] =
+    r.text().toFuture.map(t => t.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).fold(s"error ${r.status}")(e => e.capitalize + "."))
+
+  private def saveRecipe(id: Option[String], draft: RecipeDraft, done: Option[String] => Unit): Unit =
+    val init = new dom.RequestInit {}
+    init.method = if id.isDefined then dom.HttpMethod.PUT else dom.HttpMethod.POST
+    init.headers = js.Dictionary("Content-Type" -> "application/json")
+    init.body = draft.toJson
+    dom.fetch(id.fold("/api/recipes")(i => s"/api/recipes/${js.URIUtils.encodeURIComponent(i)}"), init).toFuture
+      .flatMap(r => if r.ok then r.text().toFuture.map(Right(_)) else errorFrom(r).map(Left(_)))
+      .onComplete {
+        case scala.util.Success(Right(text)) =>
+          text.fromJson[Recipe] match
+            case Right(saved) =>
+              val rest = recipes.now().getOrElse(Nil).filterNot(_.id == saved.id)
+              setRecipes((saved :: rest).sortBy(_.title.toLowerCase))
+              go(Route.RecipePage(saved.id), replace = id.isDefined)
+            case Left(_) => done(Some("Saved, but the reply was odd. Reload to see it."))
+        case scala.util.Success(Left(problem)) => done(Some(s"Could not save: $problem"))
+        case scala.util.Failure(_)             => done(Some("Could not save. Check your connection and try again."))
+      }
+
+  private def deleteRecipe(id: String, failed: String => Unit): Unit =
+    val init = new dom.RequestInit {}
+    init.method = dom.HttpMethod.DELETE
+    dom.fetch(s"/api/recipes/${js.URIUtils.encodeURIComponent(id)}", init).toFuture.onComplete {
+      case scala.util.Success(r) if r.ok =>
+        Cooking.stop(id)
+        setRecipes(recipes.now().getOrElse(Nil).filterNot(_.id == id))
+        go(Route.Home(None, ""), replace = true)
+      case _ => failed("Could not delete that. Deleting needs a connection.")
+    }
 
   private def refresh(): Unit =
     dom.fetch("/api/recipes").toFuture
@@ -94,20 +146,47 @@ object Main:
 
   private def app: HtmlElement =
     div(
+      child <-- route.signal.map { case Route.Cook(id) => Some(id); case _ => None }.distinct.map {
+        case Some(id) => withRecipe(id)(r => CookMode(id, r))
+        case None     => shell
+      }
+    )
+
+  /** A page about one recipe, once the list is here. Built once, so a background refresh
+    * doesn't wipe what's being typed.
+    */
+  private def withRecipe(id: String)(page: Recipe => HtmlElement): HtmlElement =
+    div(
+      child <-- recipes.signal.map(_.isDefined).distinct.map {
+        case false => p(cls := "muted", "Loading…")
+        case true =>
+          recipes.now().getOrElse(Nil).find(_.id == id) match
+            case None    => div(p(cls := "muted", "That recipe is gone."), link(Route.Home(None, ""), cls := "link", "All recipes"))
+            case Some(r) => page(r)
+      }
+    )
+
+  private def shell: HtmlElement =
+    div(
       headerTag(
         cls := "bar",
         link(Route.Home(None, ""), cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 28, heightAttr := 28), " Family Feasts"),
         span(cls := "bar-links", a(href := "/auth/logout", cls := "link", "Sign out")),
+        CookMode.cookingBar(inCookMode = false),
       ),
       mainTag(
         child.maybe <-- online.signal.map(on =>
           Option.unless(on)(p(cls := "offline-note", role := "status", "No signal. Your saved recipes still work; editing needs a connection."))
         ),
         child.maybe <-- error.signal.map(_.map(e => p(cls := "error", e))),
-        child <-- route.signal.map {
-          case Route.Home(tag, q)   => homePage(tag, q)
+        child <-- route.signal.map(pageOf).distinct.map {
+          case Route.Home(_, _)     => homePage
           case Route.Tags           => tagsPage
           case Route.RecipePage(id) => recipePage(id)
+          case Route.NewRecipe      => RecipeForm(None, online.signal, saveRecipe(None, _, _), () => go(Route.Home(None, "")))
+          case Route.EditRecipe(id) =>
+            withRecipe(id)(r => RecipeForm(Some(r), online.signal, saveRecipe(Some(id), _, _), () => go(Route.RecipePage(id))))
+          case Route.Cook(_)        => div()
         },
       ),
     )
@@ -120,19 +199,26 @@ object Main:
 
   // ---- Pages ----
 
-  private def homePage(tag: Option[String], query: String): HtmlElement =
+  private val homeQuery = route.signal.map { case Route.Home(t, q) => Some((t, q)); case _ => None }.changes.collect { case Some(tq) => tq }
+
+  private def homePage: HtmlElement =
+    val (tag0, q0) = route.now() match
+      case Route.Home(t, q) => (t, q)
+      case _                => (None, "")
+    val state = homeQuery.toSignal((tag0, q0))
     div(
       div(
         cls := "search", role := "search",
         input(
           typ := "search", placeholder := "Search recipes and ingredients", aria.label := "Search recipes",
-          defaultValue := query, autoCapitalize := "none", autoComplete := "off", spellCheck := false,
-          onInput.mapToValue --> (q => go(Route.Home(tag, q), replace = true)),
+          autoCapitalize := "none", autoComplete := "off", spellCheck := false,
+          value <-- state.map(_._2),
+          onInput.mapToValue --> (q => go(Route.Home(route.now() match { case Route.Home(t, _) => t; case _ => None }, q), replace = true)),
         ),
       ),
-      child <-- recipes.signal.map {
-        case None => p(cls := "muted", "Loading…")
-        case Some(list) =>
+      child <-- recipes.signal.combineWith(state).map {
+        case (None, _, _) => p(cls := "muted", "Loading…")
+        case (Some(list), tag, query) =>
           val tagged = tag.fold(list)(t => list.filter(_.tags.contains(t)))
           val shown  = Search.recipes(tagged, query)
           div(
@@ -171,6 +257,7 @@ object Main:
             ),
           )
       },
+      link(Route.NewRecipe, cls := "fab", aria.label := "Add a recipe", "+"),
     )
 
   private def tagsPage: HtmlElement =
@@ -186,6 +273,29 @@ object Main:
               li(link(Route.Home(Some(t), ""), cls := "tag", t, span(cls := "tag-count", aria.label := s"$n ${if n == 1 then "recipe" else "recipes"}", n.toString)))
             ))
       },
+    )
+
+  private def recipeActions(r: Recipe): HtmlElement =
+    val confirming = Var(false)
+    val problem    = Var(Option.empty[String])
+    div(
+      div(
+        cls := "actions",
+        if r.steps.nonEmpty then link(Route.Cook(r.id), cls := "button primary", "Cook") else emptyNode,
+        child <-- Cooking.now.signal.map(_.exists(_.id == r.id)).distinct.map(on =>
+          button(typ := "button", cls := "button", aria.pressed := on.toString, if on then "✓ Cooking now" else "Add to cooking now",
+            onClick --> (_ => if on then Cooking.stop(r.id) else Cooking.start(r.id, r.title)))
+        ),
+        link(Route.EditRecipe(r.id), cls := "button", "Edit"),
+        children <-- confirming.signal.map {
+          case true => List(
+              button(typ := "button", cls := "button danger", "Really delete", onClick --> (_ => deleteRecipe(r.id, e => problem.set(Some(e))))),
+              button(typ := "button", cls := "button", "Keep", onClick --> (_ => confirming.set(false))),
+            )
+          case false => List(button(typ := "button", cls := "button", "Delete", onClick --> (_ => confirming.set(true))))
+        },
+      ),
+      child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", role := "alert", e))),
     )
 
   private def recipePage(id: String): HtmlElement =
@@ -214,6 +324,7 @@ object Main:
                   s"Added by ${r.createdBy.takeWhile(_ != '@')}",
                   if r.updatedBy != r.createdBy then s", last edited by ${r.updatedBy.takeWhile(_ != '@')}" else "",
                 ),
+                recipeActions(r),
               )
       },
     )
@@ -228,7 +339,7 @@ object Main:
   /** Listonic's script (loaded in index.html) turns a .listonic-button div into its own button.
     * It may arrive after the page, so each button waits for it, then is set up by hand.
     */
-  private def listonicButton(ingredients: List[Ingredient]): HtmlElement =
+  private[feasts] def listonicButton(ingredients: List[Ingredient]): HtmlElement =
     val items = Ingredients.toListonicItems(ingredients)
     if items.isEmpty then div()
     else
