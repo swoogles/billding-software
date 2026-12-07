@@ -7,7 +7,8 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 | OpenSpaces | `apps/openspaces` | `openspaces.<domain>`, anyone signed in (GitHub preferred, Google as fallback), then its own approval list. Moved in from swoogles/OpenSpaces; its own docs live in that folder and still describe its old standalone deploy |
 | DistributedDiscussion | `apps/distributeddiscussion` | `discuss.<domain>`, asynchronous podcasting. Anyone signed in can join a discussion through an invite link; only people granted the app start discussions. Recordings live in `DD_AUDIO_DIR` (a Fly volume in production) and ffmpeg cleans them up. Moved in from swoogles/DistributedDiscussion |
 | Sayings | `apps/sayings` | `sayings.family.<domain>`, family only. The family's notebook of things our daughter says (her name and birthday are secrets, not code), with photos (on the volume, `SAYINGS_DIR`). Replaced an email thread; the old entries were imported, never committed |
-| Family Feasts | `apps/feasts` | `feasts.family.<domain>`, family only. The family's recipes and the Listonic grocery button. Moving in from its own Firebase/React app (swoogles/familyfeasts) in stages: read-only for now |
+| Family Feasts | `apps/feasts` | `feasts.family.<domain>`, family only. The family's recipes, cook mode, the Listonic grocery button, and recipe import from photos or links (read by Claude). Moved in from its own Firebase/React app (swoogles/familyfeasts), which now only redirects here |
+| School | `apps/school` | `school.family.<domain>`, family only. Our daughter's school: the coming lunches, read by Claude from the district's monthly menu PDF (shared or pasted in, since the school's page blocks servers). More school things to come |
 | Family hello | `apps/familyhello` | `hello.family.<domain>`, family only. A placeholder, and the smallest example of an app |
 | Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 
@@ -19,6 +20,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 - `platform/hosting`: the `HostedApp` contract and the host that picks an app by the request's `Host` header.
 - `platform/auth`: central sign-in (the auth server, grants, and the gate in front of members-only apps).
 - `platform/db`: the shared Postgres pool; each app migrates its own schema from `classpath:db/<schema>`. An app whose SQL doesn't name its schema opens its pool with `DbSettings.inSchema(schema)`.
+- `platform/claude`: Claude for any app (`Claude.fromEnv`, `ask`): the official SDK on `ANTHROPIC_API_KEY`, Haiku by default, with errors in plain words and each call's tokens logged.
 - Static files: every app's resources share one classpath in the host, so an app other than OpenSpaces keeps its files under its own resource folder (e.g. `resources/distributeddiscussion/`), not `public/`.
 - `host/`: the one deployable (`com.billding.host.Main`), listing every app. `Dockerfile` and `fly.toml` build and run it.
 - `wiremap/`: the architecture model, checked on every pull request.

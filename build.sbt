@@ -72,6 +72,14 @@ lazy val platformDb = (project in file("platform/db"))
     libraryDependencies ++= Seq(Deps.zio, Deps.postgres, Deps.hikari, Deps.flyway, Deps.flywayPostgres),
   )
 
+// Claude for any app: the official SDK, configured from ANTHROPIC_API_KEY, with logging.
+lazy val platformClaude = (project in file("platform/claude"))
+  .settings(commonSettings)
+  .settings(
+    name := "platform-claude",
+    libraryDependencies ++= Seq(Deps.zio, Deps.anthropic),
+  )
+
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
   .dependsOn(platformHosting, platformDb)
@@ -295,11 +303,45 @@ lazy val feastsClient = (project in file("apps/feasts/client"))
   )
 
 lazy val feastsServer = (project in file("apps/feasts/server"))
-  .dependsOn(feastsShared.jvm, platformHosting, platformDb)
+  .dependsOn(feastsShared.jvm, platformHosting, platformDb, platformClaude)
   .settings(commonSettings)
   .settings(
     name := "feasts-server",
-    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.anthropic, Deps.jsoup, Deps.zioHttpTestkit % Test),
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.jsoup, Deps.zioHttpTestkit % Test),
+  )
+
+// ---------------------------------------------------------------------------------------------
+// School (apps/school): what's for lunch, read from the district's monthly menu PDF
+// ---------------------------------------------------------------------------------------------
+
+lazy val schoolShared =
+  crossProject(JSPlatform, JVMPlatform).in(file("apps/school/shared"))
+    .settings(commonSettings)
+    .settings(name := "school-shared")
+    .jsSettings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)))
+
+lazy val schoolClient = (project in file("apps/school/client"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(schoolShared.js)
+  .settings(commonSettings)
+  .settings(
+    name := "school-client",
+    Compile / fastOptJS / artifactPath := Def.setting {
+      fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "school" / "client.js").toPath)
+    }.value,
+    Compile / fullOptJS / artifactPath := (Compile / fastOptJS / artifactPath).value,
+    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    scalaJSUseMainModuleInitializer := true,
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
+    libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
+  )
+
+lazy val schoolServer = (project in file("apps/school/server"))
+  .dependsOn(schoolShared.jvm, platformHosting, platformDb, platformClaude)
+  .settings(commonSettings)
+  .settings(
+    name := "school-server",
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test),
   )
 
 // ---------------------------------------------------------------------------------------------
@@ -308,7 +350,7 @@ lazy val feastsServer = (project in file("apps/feasts/server"))
 
 lazy val host = (project in file("host"))
   .enablePlugins(JavaAppPackaging, AshScriptPlugin)
-  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer)
+  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer)
   .settings(commonSettings)
   .settings(
     name                := "host",
@@ -325,6 +367,7 @@ lazy val host = (project in file("host"))
     },
     // Production packaging uses full optimized frontend artifacts
     stage := (stage
+      .dependsOn(schoolClient / Compile / fullOptJS)
       .dependsOn(feastsClient / Compile / fullOptJS)
       .dependsOn(sayingsClient / Compile / fullOptJS)
       .dependsOn(distributeddiscussionClient / Compile / fullOptJS)
@@ -334,6 +377,7 @@ lazy val host = (project in file("host"))
       .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
     // Development run keeps fast frontend artifacts up to date
     Compile / runReload := ((Compile / runReload)
+      .dependsOn(schoolClient / Compile / fastOptJS)
       .dependsOn(feastsClient / Compile / fastOptJS)
       .dependsOn(sayingsClient / Compile / fastOptJS)
       .dependsOn(distributeddiscussionClient / Compile / fastOptJS)
@@ -349,6 +393,7 @@ lazy val root = (project in file("."))
   .aggregate(
     platformHosting,
     platformDb,
+    platformClaude,
     platformAuth,
     openspacesShared.js,
     openspacesShared.jvm,
@@ -366,6 +411,10 @@ lazy val root = (project in file("."))
     feastsShared.jvm,
     feastsClient,
     feastsServer,
+    schoolShared.js,
+    schoolShared.jvm,
+    schoolClient,
+    schoolServer,
     host,
   )
   .settings(
