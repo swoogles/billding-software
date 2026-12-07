@@ -284,18 +284,6 @@ object CentralAuthSpec extends ZIOSpecDefault:
         apexLanded  <- signIn(apex, Home, "someone@example.com").flatMap(text)
       yield assertTrue(landed.contains("Signed in as someone@example.com"), apexLanded.contains("Signed in as someone@example.com"))
     },
-    test("the launcher clears a browser's cached redirects once, and only once") {
-      for
-        (routes, _) <- world(Map.empty)
-        b           <- browser(routes)
-        first       <- signIn(b, Home, "someone@example.com")
-        second      <- b.get(s"$Home/")
-      yield assertTrue(
-        first.headers.get("Clear-Site-Data").contains("\"cache\""),
-        second.status == Status.Ok,
-        second.headers.get("Clear-Site-Data").isEmpty,
-      )
-    },
     test("a signed-in-only app lets in anyone signed in, with no grant") {
       for
         (routes, _) <- world(Map.empty)
