@@ -34,6 +34,8 @@ enum Purpose(val label: String, val prefix: String):
   case Access extends Purpose("access", "bsat_")
   /** An MCP refresh token, bound to the same app. */
   case Refresh extends Purpose("refresh", "bsrt_")
+  /** A sign-in link sent by email. */
+  case EmailLink extends Purpose("email-link", "bsel_")
 
 /** Compact signed values: `<prefix><base64url(json)>.<base64url(HMAC-SHA256)>`.
   *
@@ -147,3 +149,16 @@ final case class McpCode(
 
 /** What an MCP access or refresh token says: who, through which client, for which app's MCP. */
 final case class McpGrant(email: String, clientId: String, resource: String, scope: Option[String], expiresAt: Long) derives JsonCodec
+
+/** A sign-in link sent to `email`: finishes the sign-in it was asked for (an app, or an MCP
+  * authorization to resume), once, before it expires. `browserNonce` is the asking browser's
+  * sign-in cookie, to tell whether the link was opened there or somewhere else.
+  */
+final case class EmailLink(
+  email: String,
+  app: Option[AppReturn],
+  resume: Option[String],
+  expiresAt: Long,
+  nonce: String,
+  browserNonce: String,
+) derives JsonCodec

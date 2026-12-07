@@ -25,6 +25,9 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         Method.GET / "login" / string("id")    -> handler((id: String, r: Request) => startLogin(id, r)),
         Method.GET / "callback" / string("id") -> handler((id: String, r: Request) => providerCallback(id, r)),
         Method.POST / "dev-login"              -> handler((r: Request) => devLogin(r)),
+        Method.POST / "email" / "send"         -> handler((r: Request) => sendEmailLink(r)),
+        Method.GET / "email" / "sign-in"       -> handler((r: Request) => emailLinkPage(r)),
+        Method.POST / "email" / "sign-in"      -> handler((r: Request) => emailLinkSignIn(r)),
         Method.GET / "logout"                  -> handler((r: Request) => logout),
         Method.GET / "admin"                   -> handler((r: Request) => admin(r, notice = None)),
         Method.POST / "admin" / "grants"       -> handler((r: Request) => changeGrant(r)),
@@ -96,7 +99,16 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
              |  <input type="hidden" name="pending" value="${Web.escape(pending)}">
              |  <button type="submit">Sign in</button>
              |</form>""".stripMargin
-      Web.page("Sign in", buttons + dev)
+      val email =
+        if core.mailer.isEmpty then ""
+        else
+          s"""<form method="post" action="/email/send">
+             |  <p class="muted">${if buttons.isEmpty then "Sign in" else "Or sign in"} with a link sent to your email:</p>
+             |  <input type="email" name="email" placeholder="you@example.com" autocomplete="email" required>
+             |  <input type="hidden" name="pending" value="${Web.escape(pending)}">
+             |  <button type="submit">Email me a sign-in link</button>
+             |</form>""".stripMargin
+      Web.page("Sign in", buttons + email + dev)
         .addCookie(Web.cookie(LoginCookie, nonce, PendingSeconds.seconds, core.secureCookies))
     }
 
@@ -140,6 +152,130 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         finishLogin(result, stage = "dev-login")
       }
 
+  // ---- Email sign-in links ----
+
+  private val EmailPattern = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$".r
+
+  /** Sends a sign-in link, if the address may use what it is signing in to. The reply is the same
+    * whether or not a link went out, so the form can't be used to learn who has access.
+    */
+  private def sendEmailLink(request: Request): UIO[Response] =
+    core.mailer match
+      case None => ZIO.succeed(Response.status(Status.NotFound))
+      case Some(mailer) =>
+        Web.form(request).flatMap { field =>
+          val checked =
+            for
+              email   <- ZIO.fromOption(field("email").map(Grant.normalizeEmail).filter(e => e.length <= 254 && EmailPattern.matches(e)))
+                           .orElseFail("that doesn't look like an email address")
+              pending <- verifiedPending(request, field("pending"))
+            yield (email, pending)
+          checked.foldZIO(
+            reason =>
+              ZIO.logWarning(s"Email sign-in refused: $reason") @@ ZIOAspect.annotated("stage", "email-send") as
+                Web.page("Couldn't send a link", s"""<p>${Web.escape(reason.capitalize)}.</p><a class="button" href="/">Start over</a>""",
+                  Status.BadRequest),
+            (email, pending) =>
+              for
+                t       <- core.now
+                allowed <- mayUse(email, pending)
+                limit   <- if allowed then core.emailLimits.tryTake(email, t) else ZIO.succeed(Left("no access"))
+                sent    <- limit match
+                             case Left(reason) =>
+                               ZIO.logInfo(s"Not sending a sign-in link: $reason") @@ ZIOAspect.annotated("stage", "email-send") as true
+                             case Right(()) =>
+                               val token = core.signer.sign(Purpose.EmailLink,
+                                 EmailLink(email, pending.app, pending.resume, t + EmailLinkSeconds, Signer.randomNonce(), pending.browserNonce))
+                               val what  = pending.app.fold("Billding Software")(_.app)
+                               mailer.send(email, s"Sign in to $what",
+                                 s"""Here's your link to sign in to $what as $email:
+                                    |
+                                    |${core.authUrl}/email/sign-in?token=${Web.encode(token)}
+                                    |
+                                    |It works once, for the next ${EmailLinkSeconds / 60} minutes. If you didn't ask for it, ignore
+                                    |this email: nobody can sign in as you without the link.
+                                    |""".stripMargin)
+                                 .as(true)
+                                 .catchAll(_ => ZIO.succeed(false))
+                                 .tap(ok => ZIO.when(ok)(ZIO.logInfo("Sent a sign-in link") @@ ZIOAspect.annotated("stage", "email-send")))
+              yield
+                if sent then
+                  Web.page("Check your email",
+                    s"""<p>If <strong>${Web.escape(email)}</strong> can use this, a sign-in link is on its way. It works for
+                       |${EmailLinkSeconds / 60} minutes, in any browser.</p>
+                       |<p class="muted">Nothing after a few minutes? Check your spam folder.</p>""".stripMargin)
+                else
+                  Web.page("Couldn't send a link",
+                    """<p>Sending email isn't working right now. Try another way to sign in, or try again in a few minutes.</p>
+                      |<a class="button" href="/">Start over</a>""".stripMargin, Status.ServiceUnavailable),
+          )
+        }
+
+  /** Whether `email` may use what this sign-in is for: the app, the app whose MCP access is being
+    * authorized, or, signing in to the auth server itself, anything at all.
+    */
+  private def mayUse(email: String, pending: PendingLogin): UIO[Boolean] =
+    val mcpApp = pending.resume.flatMap(r => URL.decode(r).toOption).flatMap(_.queryParam("resource")).flatMap(core.appForResource)
+    val check: Task[Boolean] = (pending.app, mcpApp) match
+      case (Some(returnTo), _) => core.app(returnTo.app).fold(ZIO.succeed(false))(core.allows(email, _))
+      case (None, Some(app))   => core.allows(email, app)
+      case (None, None)        => if core.isAdmin(email) then ZIO.succeed(true) else core.grants.targetsFor(email).map(_.nonEmpty)
+    check.catchAllCause(cause =>
+      ZIO.logErrorCause("Couldn't check access for an email sign-in", cause) @@ ZIOAspect.annotated("stage", "email-send") as false
+    )
+
+  private def emailLink(raw: Option[String]): IO[String, EmailLink] =
+    for
+      t    <- core.now
+      link <- ZIO.fromEither(raw.toRight("no link").flatMap(core.signer.verify[EmailLink](Purpose.EmailLink, _)))
+      _    <- ZIO.fail("the link has expired").unless(link.expiresAt >= t)
+    yield link
+
+  private val badLink =
+    Web.page("That link doesn't work",
+      """<p>It may have expired or already been used. Sign-in links work once, for a short time.</p>
+        |<a class="button" href="/">Get a new one</a>""".stripMargin, Status.BadRequest)
+
+  /** What the emailed link opens. Signing in takes a click, so a mail scanner that fetches links
+    * can't use the link up (or sign anyone in).
+    */
+  private def emailLinkPage(request: Request): UIO[Response] =
+    emailLink(Web.query(request, "token")).fold(
+      _ => badLink,
+      link =>
+        Web.page("Sign in",
+          s"""<p>Sign in as <strong>${Web.escape(link.email)}</strong>${link.app.fold("")(a => s" to ${Web.escape(a.app)}")}?</p>
+             |<form method="post" action="/email/sign-in">
+             |  <input type="hidden" name="token" value="${Web.escape(Web.query(request, "token").getOrElse(""))}">
+             |  <button type="submit">Sign in</button>
+             |</form>""".stripMargin),
+    )
+
+  /** Finishes an emailed sign-in, in whatever browser opened the link: reading email on a phone is
+    * the usual case. (Unlike the other methods, the browser that asked isn't required, so someone
+    * could send you a link to *their* account; the page names the account before you click.)
+    *
+    * In the browser that asked, it carries on to the app as any sign-in does. In another browser
+    * the app has no record of the sign-in (its state cookie is in the first browser), so it lands
+    * on the app's front page instead, whose own sign-in then completes at once.
+    */
+  private def emailLinkSignIn(request: Request): UIO[Response] =
+    Web.form(request).flatMap { field =>
+      emailLink(field("token")).either.flatMap {
+        case Left(reason) => finishLogin(ZIO.fail(reason), stage = "email-sign-in")
+        case Right(link) =>
+          val result =
+            for
+              fresh <- core.firstUse(link.nonce, link.expiresAt)
+              _     <- ZIO.fail("the link was already used").unless(fresh)
+              _     <- core.identities.record(VerifiedIdentity(link.email, "email", link.email, None))
+                         .orElseFail("couldn't save your sign-in. Try again in a minute")
+            yield (link.email, PendingLogin(link.app, link.expiresAt, link.browserNonce, link.resume))
+          finishLogin(result, stage = "email-sign-in",
+            otherBrowser = !Web.cookieValue(request, LoginCookie).contains(link.browserNonce))
+      }
+    }
+
   /** The sign-in this browser started here, unexpired. */
   private def verifiedPending(request: Request, raw: Option[String]): IO[String, PendingLogin] =
     for
@@ -150,7 +286,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
       _       <- ZIO.fail("the sign-in started in another browser").unless(Web.cookieValue(request, LoginCookie).contains(pending.browserNonce))
     yield pending
 
-  private def finishLogin(result: IO[String, (String, PendingLogin)], stage: String): UIO[Response] =
+  private def finishLogin(result: IO[String, (String, PendingLogin)], stage: String, otherBrowser: Boolean = false): UIO[Response] =
     result.foldZIO(
       reason =>
         ZIO.logWarning(s"Sign-in failed: $reason") @@ ZIOAspect.annotated("stage", stage) as
@@ -161,6 +297,8 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
           t        <- core.now
           _        <- ZIO.logInfo("Signed in") @@ ZIOAspect.annotated("stage", stage)
           response <- (pending.app, pending.resume) match
+                        case (Some(returnTo), _) if otherBrowser =>
+                          ZIO.succeed(Web.redirect(returnTo.redirectUri.stripSuffix(CallbackPath) + "/"))
                         case (Some(returnTo), _) => sendToApp(email, returnTo)
                         // Back to the MCP authorization that needed a sign-in: only ever that path.
                         case (None, Some(resume)) if resume.startsWith("/oauth/authorize?") => ZIO.succeed(Web.redirect(resume))

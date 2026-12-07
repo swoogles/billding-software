@@ -13,9 +13,13 @@ final case class AuthConfig(
   github: Option[OAuthClient],
   /** Lets anyone type an email and be signed in as it. Only ever on a localhost host. */
   devLogin: Boolean,
+  /** Email sign-in links are sent through this account. Without it, email sign-in is off
+    * (except locally with dev login, where the links go to the log).
+    */
+  smtp: Option[SmtpSettings] = None,
 ):
   override def toString =
-    s"AuthConfig(signingKey=<${signingKey.length} bytes>, admins=$admins, google=${google.isDefined}, github=${github.isDefined}, devLogin=$devLogin)"
+    s"AuthConfig(signingKey=<${signingKey.length} bytes>, admins=$admins, google=${google.isDefined}, github=${github.isDefined}, devLogin=$devLogin, smtp=$smtp)"
 
 final case class OAuthClient(clientId: String, clientSecret: String):
   override def toString = s"OAuthClient($clientId, <secret ${clientSecret.length} chars>)"
@@ -27,6 +31,9 @@ object AuthConfig:
     *   - AUTH_GOOGLE_CLIENT_ID and AUTH_GOOGLE_CLIENT_SECRET: Google sign-in, when both are set.
     *   - AUTH_GITHUB_CLIENT_ID and AUTH_GITHUB_CLIENT_SECRET: GitHub sign-in, when both are set.
     *   - AUTH_DEV_LOGIN=true: sign in by typing an email. Refused unless the host is local.
+    *   - AUTH_SMTP_USER and AUTH_SMTP_PASSWORD: email sign-in links, when both are set. Optional
+    *     with them: AUTH_SMTP_HOST (smtp.gmail.com), AUTH_SMTP_PORT (465), AUTH_EMAIL_FROM (the
+    *     user, or an alias it may send as) and AUTH_EMAIL_FROM_NAME.
     *
     * Returns every problem at once, each naming its variable, never its value.
     */
@@ -56,15 +63,36 @@ object AuthConfig:
         case Some("true")                  => Left("AUTH_DEV_LOGIN=true is only allowed when BASE_DOMAIN is localhost")
         case Some(other)                   => Left(s"AUTH_DEV_LOGIN must be true or false (got ${other.length} chars)")
 
+    val smtp: Either[String, Option[SmtpSettings]] =
+      (value("AUTH_SMTP_USER"), value("AUTH_SMTP_PASSWORD")) match
+        case (None, None)       => Right(None)
+        case (Some(_), None)    => Left("AUTH_SMTP_USER is set but AUTH_SMTP_PASSWORD is not")
+        case (None, Some(_))    => Left("AUTH_SMTP_PASSWORD is set but AUTH_SMTP_USER is not")
+        case (Some(user), Some(password)) =>
+          value("AUTH_SMTP_PORT").fold(Right(465))(raw => raw.toIntOption.filter(p => p > 0 && p < 65536).toRight(
+            s"AUTH_SMTP_PORT must be a port number (got ${raw.length} chars)"
+          )).map(port =>
+            Some(SmtpSettings(
+              host = value("AUTH_SMTP_HOST").getOrElse("smtp.gmail.com"),
+              port = port,
+              user = user,
+              // Google shows app passwords in groups of four ("abcd efgh ..."); the spaces aren't part of it.
+              password = password.replace(" ", ""),
+              from = value("AUTH_EMAIL_FROM").getOrElse(user),
+              fromName = value("AUTH_EMAIL_FROM_NAME").getOrElse("Billding Software"),
+            ))
+          )
+
     val admins = value("AUTH_ADMIN_EMAILS").toList.flatMap(_.split(',')).map(Grant.normalizeEmail).filter(_.nonEmpty).toSet
     val google = client("GOOGLE")
     val github = client("GITHUB")
 
-    val problems = List(key, google, github, devLogin).collect { case Left(problem) => problem }
+    val problems = List(key, google, github, devLogin, smtp).collect { case Left(problem) => problem }
     val noWayIn =
-      Option.when(google.contains(None) && github.contains(None) && devLogin.contains(false))(
-        "no sign-in method: set AUTH_GOOGLE_CLIENT_ID/SECRET, AUTH_GITHUB_CLIENT_ID/SECRET, or locally AUTH_DEV_LOGIN=true"
+      Option.when(google.contains(None) && github.contains(None) && smtp.contains(None) && devLogin.contains(false))(
+        "no sign-in method: set AUTH_GOOGLE_CLIENT_ID/SECRET, AUTH_GITHUB_CLIENT_ID/SECRET, AUTH_SMTP_USER/PASSWORD, or locally AUTH_DEV_LOGIN=true"
       )
     (problems ++ noWayIn) match
-      case Nil      => Right(AuthConfig(key.toOption.get, admins, google.toOption.flatten, github.toOption.flatten, devLogin.toOption.get))
+      case Nil      => Right(AuthConfig(key.toOption.get, admins, google.toOption.flatten, github.toOption.flatten, devLogin.toOption.get,
+                        smtp.toOption.flatten))
       case problems => Left(problems)

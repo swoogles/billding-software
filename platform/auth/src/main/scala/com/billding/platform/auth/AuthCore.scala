@@ -30,6 +30,9 @@ final class AuthCore(
   val secureCookies: Boolean,
   apps: Map[String, RegisteredApp],
   usedCodes: Ref[Map[String, Long]],
+  /** Sends sign-in links. None: email sign-in is off. */
+  val mailer: Option[Mailer],
+  val emailLimits: SendLimits,
 ):
   import AuthCore.*
 
@@ -87,6 +90,7 @@ object AuthCore:
   val SessionSeconds: Long = 30L * 24 * 60 * 60
   val AccessSeconds: Long  = 60 * 60
   val RefreshSeconds: Long = 30L * 24 * 60 * 60
+  val EmailLinkSeconds: Long = 15 * 60
 
   /** Cookies on the auth server. */
   val CentralCookie = "bs_auth"
@@ -113,8 +117,10 @@ object AuthCore:
     authUrl: String,
     secureCookies: Boolean,
     apps: List[RegisteredApp],
+    mailer: Option[Mailer] = None,
   ): UIO[AuthCore] =
-    Ref.make(Map.empty[String, Long]).map(used =>
-      AuthCore(config, Signer(config.signingKey), grants, identities, providers, authUrl.stripSuffix("/"), secureCookies,
-        apps.map(a => a.name -> a).toMap, used)
-    )
+    for
+      used   <- Ref.make(Map.empty[String, Long])
+      limits <- SendLimits.make
+    yield AuthCore(config, Signer(config.signingKey), grants, identities, providers, authUrl.stripSuffix("/"), secureCookies,
+      apps.map(a => a.name -> a).toMap, used, mailer, limits)

@@ -78,7 +78,7 @@ lazy val platformAuth = (project in file("platform/auth"))
   .settings(commonSettings)
   .settings(
     name := "platform-auth",
-    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test),
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.angusMail, Deps.zioHttpTestkit % Test),
   )
 
 // ---------------------------------------------------------------------------------------------

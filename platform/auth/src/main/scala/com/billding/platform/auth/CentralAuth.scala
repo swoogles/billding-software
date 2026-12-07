@@ -31,8 +31,18 @@ object CentralAuth:
       clients  <- clients(core, client)
     yield CentralAuth(AuthApp(core, clients), AuthGate(core), core)
 
-  /** Central sign-in with the given grants: also what tests use. */
-  def make(host: HostConfig, config: AuthConfig, grants: GrantStore, identities: IdentityStore, client: Client, apps: List[HostedApp]): UIO[AuthCore] =
+  /** Central sign-in with the given grants: also what tests use, with their own `mailer`. */
+  def make(
+    host: HostConfig,
+    config: AuthConfig,
+    grants: GrantStore,
+    identities: IdentityStore,
+    client: Client,
+    apps: List[HostedApp],
+    mailer: Option[Mailer] = None,
+  ): UIO[AuthCore] =
+    // Locally without SMTP, sign-in links go to the log, so email sign-in can still be tried.
+    val sender = mailer.orElse(config.smtp.map(Mailer.Smtp(_))).orElse(Option.when(config.devLogin)(Mailer.Log))
     val providers =
       config.google.map(LoginProvider.Google(_, client)).toList ++
         config.github.map(LoginProvider.GitHub(_, client)).toList
@@ -45,9 +55,10 @@ object CentralAuth:
         anyoneSignedIn = app.access == Access.SignedIn, preferredLogin = app.preferredLogin)
     }
     ZIO.logInfo(
-      s"Central sign-in: ${(providers.map(_.label) ++ Option.when(config.devLogin)("dev login")).mkString(", ")}; " +
+      s"Central sign-in: ${(providers.map(_.label) ++ sender.map(_ => "email links") ++ Option.when(config.devLogin)("dev login")).mkString(", ")}; " +
         s"members-only apps: ${registered.map(a => a.name + a.mcpResource.fold("")(_ => " (with MCP)")).mkString(", ")}"
-    ) *> AuthCore.make(config, grants, identities, providers, host.publicUrl(Subdomain), secureCookies = !host.isLocal, registered)
+    ) *> AuthCore.make(config, grants, identities, providers, host.publicUrl(Subdomain), secureCookies = !host.isLocal, registered,
+      sender)
 
   /** The MCP authorization server half of the auth app: client lookup, and (tests) loopback
     * metadata documents.

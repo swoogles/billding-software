@@ -6,6 +6,7 @@ service open-spaces on scala {
   call oauth2.googleapis.com
   call openidconnect.googleapis.com
   call slack.com
+  call smtp.gmail.com
   call webhook-url
   write database-url
 }
@@ -17,6 +18,7 @@ external github.com outside
 external oauth2.googleapis.com outside
 external openidconnect.googleapis.com outside
 external slack.com outside
+external smtp.gmail.com outside
 external webhook-url outside
 actor operator {
   call open-spaces

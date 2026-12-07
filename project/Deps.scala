@@ -31,6 +31,7 @@ object Deps {
     val hikari       = "6.2.1"
     val flyway       = "10.21.0"
     val playwright   = "1.49.0"
+    val angusMail    = "2.0.5"
   }
 
   val zio                 = "dev.zio" %% "zio"                   % V.zio
@@ -62,4 +63,7 @@ object Deps {
   val flywayPostgres = "org.flywaydb"     % "flyway-database-postgresql" % V.flyway
 
   val playwright = "com.microsoft.playwright" % "playwright" % V.playwright
+
+  /** Jakarta Mail (SMTP), for the auth server's sign-in emails. */
+  val angusMail = "org.eclipse.angus" % "angus-mail" % V.angusMail
 }

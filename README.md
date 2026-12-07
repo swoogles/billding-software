@@ -29,7 +29,8 @@ Each app declares `access`:
 
 The host puts every non-public app behind central sign-in, so an app can't forget to.
 
-- People sign in once at `auth.<domain>` (Google or GitHub; locally, any email with `AUTH_DEV_LOGIN=true`). Each app then gets its own host-only session cookie, so no app sees another's.
+- People sign in once at `auth.<domain>` (Google, GitHub, or a one-time link emailed to them; locally, any email with `AUTH_DEV_LOGIN=true`, and emailed links go to the log). Each app then gets its own host-only session cookie, so no app sees another's.
+- Email links are only sent to someone who may use the app they're signing in to (the page doesn't say which), at most one a minute per address. A link works once, for 15 minutes, in any browser: opened on another device, it signs that device in at the app's front page.
 - Access is checked on every request against the `auth.grants` table: `all`, `group:<group>` (e.g. `group:family`) or `app:<name>`. Admins (`AUTH_ADMIN_EMAILS`) can use everything and manage grants at `auth.<domain>/admin`.
 - An app reads who is signed in with `SignedInUser.email(request)`, and `SignedInUser.githubLogin(request)` when the person has ever signed in with GitHub (accounts are linked by verified email). An app can name a `preferredLogin` to offer first.
 
