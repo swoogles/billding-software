@@ -27,26 +27,27 @@ object CentralAuth:
       pool     <- Database.pool(settings)
       _        <- Database.migrate(pool, "auth")
       client   <- Client.default.build.map(_.get[Client])
-      core     <- make(host, config, GrantStore.Postgres(pool), client, apps)
+      core     <- make(host, config, GrantStore.Postgres(pool), IdentityStore.Postgres(pool), client, apps)
       clients  <- clients(core, client)
     yield CentralAuth(AuthApp(core, clients), AuthGate(core), core)
 
   /** Central sign-in with the given grants: also what tests use. */
-  def make(host: HostConfig, config: AuthConfig, grants: GrantStore, client: Client, apps: List[HostedApp]): UIO[AuthCore] =
+  def make(host: HostConfig, config: AuthConfig, grants: GrantStore, identities: IdentityStore, client: Client, apps: List[HostedApp]): UIO[AuthCore] =
     val providers =
       config.google.map(LoginProvider.Google(_, client)).toList ++
         config.github.map(LoginProvider.GitHub(_, client)).toList
     val registered = apps.collect { case app if app.access != Access.Public =>
       val groups = app.access match
         case Access.Members(groups) => groups
-        case Access.Public          => Set.empty[String]
+        case _                      => Set.empty[String]
       val base = host.publicUrl(app.subdomain)
-      RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp)(s"$base${AuthCore.McpPath}"))
+      RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp)(s"$base${AuthCore.McpPath}"),
+        anyoneSignedIn = app.access == Access.SignedIn, preferredLogin = app.preferredLogin)
     }
     ZIO.logInfo(
       s"Central sign-in: ${(providers.map(_.label) ++ Option.when(config.devLogin)("dev login")).mkString(", ")}; " +
         s"members-only apps: ${registered.map(a => a.name + a.mcpResource.fold("")(_ => " (with MCP)")).mkString(", ")}"
-    ) *> AuthCore.make(config, grants, providers, host.publicUrl(Subdomain), secureCookies = !host.isLocal, registered)
+    ) *> AuthCore.make(config, grants, identities, providers, host.publicUrl(Subdomain), secureCookies = !host.isLocal, registered)
 
   /** The MCP authorization server half of the auth app: client lookup, and (tests) loopback
     * metadata documents.

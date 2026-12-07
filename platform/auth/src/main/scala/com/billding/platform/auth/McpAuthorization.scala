@@ -19,8 +19,8 @@ final class McpAuthorization(
   core: AuthCore,
   clients: ClientResolver,
   centralEmail: Request => UIO[Option[String]],
-  /** The sign-in page, resuming the given `/oauth/authorize?...` path once signed in. */
-  loginPage: String => UIO[Response],
+  /** The sign-in page for the app, resuming the given `/oauth/authorize?...` path once signed in. */
+  loginPage: (String, RegisteredApp) => UIO[Response],
 ):
   import AuthCore.*
 
@@ -99,10 +99,10 @@ final class McpAuthorization(
                 back("invalid_target", "resource must be the MCP URL of an app served here"))
             else
               centralEmail(request).flatMap {
-                case None => loginPage(s"/oauth/authorize?${request.url.queryParams.encode.stripPrefix("?")}")
+                case None => loginPage(s"/oauth/authorize?${request.url.queryParams.encode.stripPrefix("?")}", app.get)
                 case Some(email) =>
                   val target = app.get
-                  core.allows(email, target.name, target.groups).orElseSucceed(false).flatMap { allowed =>
+                  core.allows(email, target).orElseSucceed(false).flatMap { allowed =>
                     if !allowed then
                       refuse("check-grant", "no grant for the app", "app" -> target.name)(
                         back("access_denied", s"$email doesn't have access to ${target.name}"))
@@ -207,7 +207,7 @@ final class McpAuthorization(
       _       <- ZIO.fail(("invalid_grant", "the refresh token expired")).when(grant.expiresAt < t)
       _       <- ZIO.fail(("invalid_grant", "the refresh token was issued to another client")).when(!field("client_id").contains(grant.clientId))
       app     <- ZIO.fromOption(core.appForResource(grant.resource)).orElseFail(("invalid_grant", "that app no longer serves MCP"))
-      allowed <- core.allows(grant.email, app.name, app.groups).orElseSucceed(false)
+      allowed <- core.allows(grant.email, app).orElseSucceed(false)
       _       <- ZIO.fail(("invalid_grant", "access was revoked")).unless(allowed)
     yield issue(grant, t)
 

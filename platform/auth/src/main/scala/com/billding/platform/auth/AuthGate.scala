@@ -16,7 +16,7 @@ import zio.http.*
 final class AuthGate(core: AuthCore) extends Gatekeeper:
   import AuthCore.*
 
-  def protect(app: HostedApp, groups: Set[String], publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response] =
+  def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response] =
     val registered = core.app(app.name).getOrElse(
       throw IllegalStateException(s"App ${app.name} is members-only but isn't registered with the auth server")
     )
@@ -25,9 +25,14 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
       RoutePattern.any -> Handler.fromFunctionHandler[Request] { request =>
         val path = request.path.encode
         def forwardAs(result: UIO[Either[Response, String]]) =
-          Handler.fromZIO(result).flatMap {
-            case Right(email) => appRoutes.contramap[Request](_.addHeader(SignedInUser.HeaderName, email))
-            case Left(denied) => Handler.succeed(denied)
+          Handler.fromZIO(result.flatMap {
+            case Right(email) =>
+              // The GitHub account linked to this person, if any, so apps can prefer it.
+              core.identities.githubLogin(email).option.map(login => Right((email, login.flatten)))
+            case Left(denied) => ZIO.succeed(Left(denied))
+          }).flatMap {
+            case Right((email, githubLogin)) => appRoutes.contramap[Request](SignedInUser.claim(_, email, githubLogin))
+            case Left(denied)                => Handler.succeed(denied)
           }
         registered.mcpResource match
           // MCP: bearer tokens only, never the browser's cookie.
@@ -76,7 +81,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
                 Left(unauthorized(Some("this token is for another app")))
             case Right(grant) if grant.expiresAt < t => ZIO.succeed(Left(unauthorized(Some("the token expired"))))
             case Right(grant) =>
-              core.allows(grant.email, app.name, app.groups)
+              core.allows(grant.email, app)
                 .map(allowed => if allowed then Right(grant.email) else Left(Web.jsonError(Status.Forbidden, "insufficient_scope", "access was revoked")))
                 .catchAll(_ => ZIO.succeed(Left(Web.jsonError(Status.ServiceUnavailable, "temporarily_unavailable", "couldn't check access"))))
         }
@@ -86,7 +91,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
     core.now.flatMap { t =>
       Web.cookieValue(request, SessionCookie).map(core.signer.verify[AppSession](Purpose.Session, _)) match
         case Some(Right(session)) if session.app == app.name && session.expiresAt >= t =>
-          core.allows(session.email, app.name, app.groups)
+          core.allows(session.email, app)
             .map(allowed => if allowed then Right(session.email) else Left(forbidden(session.email, app)))
             .catchAll(_ =>
               ZIO.succeed(Left(Web.page("Something went wrong", "<p>Couldn't check your access. Try again in a minute.</p>", Status.ServiceUnavailable)))

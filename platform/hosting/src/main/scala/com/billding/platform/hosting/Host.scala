@@ -21,8 +21,8 @@ object Host:
                      app.routes(AppContext(publicUrl))
                        .flatMap(routes =>
                          app.access match
-                           case Access.Public          => ZIO.succeed(routes)
-                           case Access.Members(groups) => ZIO.attempt(gatekeeper.protect(app, groups, publicUrl, routes))
+                           case Access.Public => ZIO.succeed(routes)
+                           case _             => ZIO.attempt(gatekeeper.protect(app, publicUrl, routes))
                        )
                        .map(Mounted(app.name, hostnames, _))
                        .tapErrorCause(cause =>
@@ -46,7 +46,7 @@ object Host:
         val hostname = hostnameOf(request)
         // Only the gate may say who is signed in: drop any claim the client sent.
         byHost.getOrElse(hostname, notFound(hostname))
-          .contramap[Request](_.removeHeader(SignedInUser.HeaderName))
+          .contramap[Request](SignedInUser.stripClaims)
       }
     )
 

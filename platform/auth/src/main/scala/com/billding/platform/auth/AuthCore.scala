@@ -7,10 +7,15 @@ import zio.*
   */
 final case class RegisteredApp(
   name: String,
+  /** Groups whose grants admit people. Ignored when `anyoneSignedIn`. */
   groups: Set[String],
   callbackUrl: String,
   /** The app's MCP URL, e.g. https://hello.family.billdingsoftware.com/mcp, when it serves MCP. */
   mcpResource: Option[String] = None,
+  /** Access.SignedIn: no grant needed, the app decides. */
+  anyoneSignedIn: Boolean = false,
+  /** The sign-in method its sign-in page offers first. */
+  preferredLogin: Option[String] = None,
 )
 
 /** What the auth server and every app's gate share. One per host process. */
@@ -18,6 +23,7 @@ final class AuthCore(
   val config: AuthConfig,
   val signer: Signer,
   val grants: GrantStore,
+  val identities: IdentityStore,
   val providers: List[LoginProvider],
   /** The auth server's own origin, e.g. https://auth.billdingsoftware.com. */
   val authUrl: String,
@@ -51,10 +57,10 @@ final class AuthCore(
   /** Whether `email` may use the app: an admin, or a grant of everything, the app, or one of its
     * groups.
     */
-  def allows(email: String, app: String, groups: Set[String]): Task[Boolean] =
-    if isAdmin(email) then ZIO.succeed(true)
+  def allows(email: String, app: RegisteredApp): Task[Boolean] =
+    if isAdmin(email) || app.anyoneSignedIn then ZIO.succeed(true)
     else
-      val accepted = Set("all", s"app:$app") ++ groups.map(g => s"group:$g")
+      val accepted = Set("all", s"app:${app.name}") ++ app.groups.map(g => s"group:$g")
       grants.targetsFor(email).map(_.exists(accepted.contains))
 
   /** A one-time code saying `email` signed in, for `app` only, valid for a minute. */
@@ -102,12 +108,13 @@ object AuthCore:
   def make(
     config: AuthConfig,
     grants: GrantStore,
+    identities: IdentityStore,
     providers: List[LoginProvider],
     authUrl: String,
     secureCookies: Boolean,
     apps: List[RegisteredApp],
   ): UIO[AuthCore] =
     Ref.make(Map.empty[String, Long]).map(used =>
-      AuthCore(config, Signer(config.signingKey), grants, providers, authUrl.stripSuffix("/"), secureCookies,
+      AuthCore(config, Signer(config.signingKey), grants, identities, providers, authUrl.stripSuffix("/"), secureCookies,
         apps.map(a => a.name -> a).toMap, used)
     )

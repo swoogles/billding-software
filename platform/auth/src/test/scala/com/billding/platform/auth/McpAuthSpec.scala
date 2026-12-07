@@ -42,8 +42,9 @@ object McpAuthSpec extends ZIOSpecDefault:
   private def world(grants: Map[String, Set[String]]) =
     for
       store   <- GrantStore.inMemory(grants)
+      ids     <- IdentityStore.inMemory()
       client  <- Client.default.build.map(_.get[Client])
-      core    <- CentralAuth.make(host, config, store, client, List(family, club))
+      core    <- CentralAuth.make(host, config, store, ids, client, List(family, club))
       clients <- CentralAuth.clients(core, client)
       routes  <- Host.build(host, List(AuthApp(core, clients), family, club), AuthGate(core))
     yield (routes, store)

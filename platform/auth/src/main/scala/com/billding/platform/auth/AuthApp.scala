@@ -15,7 +15,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
   // Its own pages check the admin themselves; everyone must be able to reach the sign-in page.
   val access    = Access.Public
 
-  private val mcp = McpAuthorization(core, clients, centralEmail, resume => loginPage(None, Some(resume)))
+  private val mcp = McpAuthorization(core, clients, centralEmail, (resume, app) => loginPage(None, Some(resume), app.preferredLogin))
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     ZIO.succeed(
@@ -53,7 +53,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         val adminLink = if core.isAdmin(email) then """<a class="button" href="/admin">Manage who can use what</a>""" else ""
         ZIO.succeed(Web.page("Signed in",
           s"""<p>You're signed in as <strong>${Web.escape(email)}</strong>.</p>$adminLink<a class="button" href="/logout">Sign out</a>"""))
-      case None => loginPage(None, None)
+      case None => loginPage(None, None, None)
     }
 
   /** An app asks to sign someone in. Codes only ever go to a registered app's own callback. */
@@ -73,22 +73,26 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
       case Some((app, state)) =>
         centralEmail(request).flatMap {
           case Some(email) => sendToApp(email, AppReturn(app.name, app.callbackUrl, state))
-          case None        => loginPage(Some(AppReturn(app.name, app.callbackUrl, state)), None)
+          case None        => loginPage(Some(AppReturn(app.name, app.callbackUrl, state)), None, app.preferredLogin)
         }
 
-  private def loginPage(returnTo: Option[AppReturn], resume: Option[String]): UIO[Response] =
+  private def loginPage(returnTo: Option[AppReturn], resume: Option[String], preferred: Option[String]): UIO[Response] =
     core.now.map { t =>
       val nonce   = Signer.randomNonce()
       val pending = core.signer.sign(Purpose.Pending, PendingLogin(returnTo, t + PendingSeconds, nonce, resume))
-      val buttons = core.providers.map(p =>
-        s"""<a class="button" href="/login/${p.id}?pending=${Web.encode(pending)}">Continue with ${Web.escape(p.label)}</a>"""
+      // The app's preferred method first, marked; the rest below it.
+      val (first, rest) = core.providers.partition(p => preferred.contains(p.id))
+      val buttons = (first ++ rest).map(p =>
+        val hint = if preferred.contains(p.id) then " (recommended)" else ""
+        s"""<a class="button" href="/login/${p.id}?pending=${Web.encode(pending)}">Continue with ${Web.escape(p.label)}$hint</a>"""
       ).mkString
       val dev =
         if !core.config.devLogin then ""
         else
           s"""<form method="post" action="/dev-login">
-             |  <p class="muted">Local development only: sign in as any email.</p>
+             |  <p class="muted">Local development only: sign in as any email, optionally as a GitHub account too.</p>
              |  <input type="email" name="email" placeholder="someone@example.com" required>
+             |  <input name="github" placeholder="GitHub login (optional)">
              |  <input type="hidden" name="pending" value="${Web.escape(pending)}">
              |  <button type="submit">Sign in</button>
              |</form>""".stripMargin
@@ -114,9 +118,10 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
                       case None        => ZIO.unit
         code     <- ZIO.fromOption(Web.query(request, "code")).orElseFail("no code")
         pending  <- verifiedPending(request, Web.query(request, "state"))
-        email    <- provider.exchange(code, callbackUrl(provider))
+        identity <- provider.exchange(code, callbackUrl(provider))
                       .mapError(_ => s"${provider.label} couldn't confirm who you are")
-      yield (email, pending)
+        _        <- core.identities.record(identity).mapError(_ => "couldn't save your sign-in. Try again in a minute")
+      yield (identity.email, pending)
     finishLogin(result, stage = s"callback-$providerId")
 
   private def devLogin(request: Request): UIO[Response] =
@@ -127,6 +132,10 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
           for
             email   <- ZIO.fromOption(field("email").map(Grant.normalizeEmail)).orElseFail("no email")
             pending <- verifiedPending(request, field("pending"))
+            // Locally, pretend to have signed in with this GitHub account as well.
+            _       <- ZIO.foreachDiscard(field("github"))(login =>
+                         core.identities.record(VerifiedIdentity(email, "github", s"dev-$login", Some(login))).orElseFail("couldn't save the sign-in")
+                       )
           yield (email, pending)
         finishLogin(result, stage = "dev-login")
       }

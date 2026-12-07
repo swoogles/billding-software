@@ -14,14 +14,16 @@ object CentralAuthSpec extends ZIOSpecDefault:
   private val host = HostConfig(port = 8080, baseDomain = "localhost")
 
   /** A members-only app that says who it sees. */
-  private def echoApp(appName: String, sub: String, groups: Set[String]): HostedApp =
+  private def echoApp(appName: String, sub: String, groups: Set[String], appAccess: Option[Access] = None): HostedApp =
     new HostedApp:
       val name      = appName
       val subdomain = sub
-      val access    = Access.Members(groups)
+      val access    = appAccess.getOrElse(Access.Members(groups))
       def routes(context: AppContext) =
         ZIO.succeed(Routes(
-          Method.GET / ""        -> handler((r: Request) => Response.text(s"$appName sees ${SignedInUser.email(r).getOrElse("nobody")}")),
+          Method.GET / ""        -> handler((r: Request) => Response.text(
+            s"$appName sees ${SignedInUser.email(r).getOrElse("nobody")}" + SignedInUser.githubLogin(r).fold("")(l => s" (github $l)")
+          )),
           Method.POST / "change" -> handler((r: Request) => Response.text("changed")),
         ))
 
@@ -34,11 +36,13 @@ object CentralAuthSpec extends ZIOSpecDefault:
 
   private val family = echoApp("familyhello", "hello.family", Set("family"))
   private val club   = echoApp("club", "club", Set.empty)
+  private val signedIn = echoApp("conference", "conference", Set.empty, Some(Access.SignedIn))
 
   private val Family = "http://hello.family.localhost:8080"
   private val Club   = "http://club.localhost:8080"
   private val Open   = "http://open.localhost:8080"
   private val Auth   = "http://auth.localhost:8080"
+  private val Conference = "http://conference.localhost:8080"
 
   private val config = AuthConfig(
     signingKey = Array.fill(32)(7.toByte),
@@ -52,20 +56,21 @@ object CentralAuthSpec extends ZIOSpecDefault:
   private def world(grants: Map[String, Set[String]]) =
     for
       store  <- GrantStore.inMemory(grants)
+      ids    <- IdentityStore.inMemory()
       client <- Client.default.build.map(_.get[Client])
-      core   <- CentralAuth.make(host, config, store, client, List(family, club, publicApp))
+      core   <- CentralAuth.make(host, config, store, ids, client, List(family, club, publicApp, signedIn))
       clients <- CentralAuth.clients(core, client)
-      routes <- Host.build(host, List(AuthApp(core, clients), family, club, publicApp), AuthGate(core))
+      routes <- Host.build(host, List(AuthApp(core, clients), family, club, publicApp, signedIn), AuthGate(core))
     yield (routes, store)
 
   private val PendingField = """name="pending" value="([^"]+)"""".r
 
   /** Opens an app, signs in on the auth server's dev form as `email`, and follows back. */
-  private def signIn(b: Browser, appUrl: String, email: String) =
+  private def signIn(b: Browser, appUrl: String, email: String, github: Option[String] = None) =
     for
       (loginPage, _) <- b.browse(s"$appUrl/")
       pending        <- text(loginPage).map(PendingField.findFirstMatchIn(_).map(_.group(1)).get)
-      afterLogin     <- b.postForm(s"$Auth/dev-login", "email" -> email, "pending" -> pending)
+      afterLogin     <- b.postForm(s"$Auth/dev-login", (List("email" -> email, "pending" -> pending) ++ github.map("github" -> _))*)
       (landed, _)    <- b.browse(location(afterLogin).get)
     yield landed
 
@@ -198,6 +203,39 @@ object CentralAuthSpec extends ZIOSpecDefault:
         forged.status == Status.Ok, // the page again, with an error, and nothing saved
         forgedTargets.isEmpty,
       )
+    },
+    test("a signed-in-only app lets in anyone signed in, with no grant") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        page        <- signIn(b, Conference, "stranger@example.com")
+        body        <- text(page)
+      yield assertTrue(page.status == Status.Ok, body == "conference sees stranger@example.com")
+    },
+    test("apps see the GitHub login linked to someone, whichever way they signed in") {
+      for
+        (routes, _) <- world(Map.empty)
+        github      <- browser(routes)
+        first       <- signIn(github, Conference, "dev@example.com", github = Some("octodev")).flatMap(text)
+        // Later, the same person signs in another way (same verified email): still linked.
+        other       <- browser(routes)
+        second      <- signIn(other, Conference, "dev@example.com").flatMap(text)
+        unlinked    <- browser(routes)
+        third       <- signIn(unlinked, Conference, "someone@example.com").flatMap(text)
+      yield assertTrue(
+        first == "conference sees dev@example.com (github octodev)",
+        second == "conference sees dev@example.com (github octodev)",
+        third == "conference sees someone@example.com",
+      )
+    },
+    test("nobody can claim a GitHub login with the header either") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        _           <- signIn(b, Conference, "someone@example.com")
+        page        <- b.send(Request.get(URL.decode(s"$Conference/").toOption.get).addHeader(SignedInUser.GitHubLoginHeader, "torvalds"))
+        body        <- text(page)
+      yield assertTrue(body == "conference sees someone@example.com")
     },
     test("dev login can't be turned on outside localhost") {
       assertTrue(

@@ -28,6 +28,9 @@ trait HostedApp:
     */
   def servesMcp: Boolean = false
 
+  /** The sign-in method to offer first, e.g. "github". The others stay available. */
+  def preferredLogin: Option[String] = None
+
   /** Acquires the app's resources and starts its background jobs, then returns its routes.
     *
     * Anything acquired here should be tied to the given Scope, which closes when the host shuts
@@ -44,18 +47,21 @@ enum Access:
   /** Signed-in people granted this app, one of these groups, or everything. */
   case Members(groups: Set[String])
 
+  /** Anyone signed in. The app decides what each person may do (OpenSpaces: its approval list). */
+  case SignedIn
+
 /** What the host tells an app about where it is served. */
 final case class AppContext(
   /** The app's public origin, with no trailing slash, e.g. "https://openspaces.billdingsoftware.com". */
   publicUrl: String,
 )
 
-/** Puts members-only apps behind sign-in. The host wraps every such app's routes with it. */
+/** Puts non-public apps behind sign-in. The host wraps every such app's routes with it. */
 trait Gatekeeper:
-  def protect(app: HostedApp, groups: Set[String], publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response]
+  def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response]
 
 object Gatekeeper:
-  /** For hosts with only public apps (and tests): refuses to serve a members-only app at all. */
+  /** For hosts with only public apps (and tests): refuses to serve any other app at all. */
   val none: Gatekeeper = new Gatekeeper:
-    def protect(app: HostedApp, groups: Set[String], publicUrl: String, routes: Routes[Any, Response]) =
-      throw IllegalStateException(s"App ${app.name} is members-only, but this host has no sign-in")
+    def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]) =
+      throw IllegalStateException(s"App ${app.name} needs sign-in, but this host has none")

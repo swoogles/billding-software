@@ -49,8 +49,8 @@ object HostSpec extends ZIOSpecDefault:
     },
     test("wraps members-only apps with the gatekeeper and leaves public ones alone") {
       val marking = new Gatekeeper:
-        def protect(app: HostedApp, groups: Set[String], publicUrl: String, routes: Routes[Any, Response]) =
-          Routes(Method.GET / "whoami" -> handler(Response.text(s"gated ${app.name} ${groups.mkString(",")}")))
+        def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]) =
+          Routes(Method.GET / "whoami" -> handler(Response.text(s"gated ${app.name} ${app.access}")))
       val members = new HostedApp:
         val name      = "fam"
         val subdomain = "fam"
@@ -60,7 +60,7 @@ object HostSpec extends ZIOSpecDefault:
         routes <- Host.build(local, List(app("a", "alpha"), members), marking)
         open   <- get(routes, "alpha.localhost")
         gated  <- get(routes, "fam.localhost")
-      yield assertTrue(open.startsWith("a "), gated == "gated fam family")
+      yield assertTrue(open.startsWith("a "), gated == "gated fam Members(Set(family))")
     },
     test("refuses to start a members-only app with no gatekeeper") {
       val members = new HostedApp:
