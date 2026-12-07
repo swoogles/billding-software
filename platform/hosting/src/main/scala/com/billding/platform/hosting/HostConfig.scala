@@ -9,9 +9,13 @@ package com.billding.platform.hosting
 final case class HostConfig(port: Int, baseDomain: String):
   val isLocal: Boolean = baseDomain == "localhost" || baseDomain.endsWith(".localhost")
 
+  /** The app's hostname: `<subdomain>.<base domain>`, or the base domain itself for an empty one. */
+  def hostname(subdomain: String): String =
+    if subdomain.isEmpty then baseDomain else s"$subdomain.$baseDomain"
+
   def publicUrl(subdomain: String): String =
-    if isLocal then s"http://$subdomain.$baseDomain:$port"
-    else s"https://$subdomain.$baseDomain"
+    if isLocal then s"http://${hostname(subdomain)}:$port"
+    else s"https://${hostname(subdomain)}"
 
 object HostConfig:
   /** Reads PORT (required) and BASE_DOMAIN (defaults to "localhost"). Fails with the variable's

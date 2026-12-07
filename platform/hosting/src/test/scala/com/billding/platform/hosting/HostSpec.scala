@@ -45,6 +45,18 @@ object HostSpec extends ZIOSpecDefault:
         body    <- unknown.body.asString
       yield assertTrue(unknown.status == Status.Ok, body == "ok", none.status == Status.Ok)
     },
+    test("serves an app with no subdomain at the base domain, and redirects www there") {
+      val prod = HostConfig(port = 8080, baseDomain = "example.com")
+      for
+        routes   <- Host.build(prod, gatekeeper = Gatekeeper.none, apps = List(app("home", ""), app("a", "alpha")))
+        home     <- get(routes, "example.com")
+        www      <- routes.runZIO(Request.get(URL.decode("/whoami?x=1").toOption.get).addHeader(Header.Host("www.example.com")))
+      yield assertTrue(
+        home == "home https://example.com",
+        www.status == Status.MovedPermanently,
+        www.header(Header.Location).map(_.url.encode).contains("https://example.com/whoami?x=1"),
+      )
+    },
     test("serves an app's extra hostnames too") {
       for
         routes <- Host.build(local, gatekeeper = Gatekeeper.none, apps = List(app("a", "alpha", extra = Set("legacy.example.com"))))

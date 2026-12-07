@@ -44,6 +44,7 @@ object CentralAuthSpec extends ZIOSpecDefault:
   private val Open   = "http://open.localhost:8080"
   private val Auth   = "http://auth.localhost:8080"
   private val Conference = "http://conference.localhost:8080"
+  private val Home       = "http://localhost:8080"
 
   private val config = AuthConfig(
     signingKey = Array.fill(32)(7.toByte),
@@ -59,9 +60,10 @@ object CentralAuthSpec extends ZIOSpecDefault:
       store  <- GrantStore.inMemory(grants)
       ids    <- IdentityStore.inMemory()
       client <- Client.default.build.map(_.get[Client])
-      core   <- CentralAuth.make(host, config, store, ids, client, List(family, club, publicApp, signedIn))
+      apps    = List(family, club, publicApp, signedIn)
+      core   <- CentralAuth.make(host, config, store, ids, client, apps :+ Launcher.registration)
       clients <- CentralAuth.clients(core, client)
-      routes <- Host.build(host, List(AuthApp(core, clients), family, club, publicApp, signedIn), AuthGate(core))
+      routes <- Host.build(host, AuthApp(core, clients) :: Launcher(core, host, apps) :: apps, AuthGate(core))
     yield (routes, store)
 
   private val PendingField = """name="pending" value="([^"]+)"""".r
@@ -267,6 +269,28 @@ object CentralAuthSpec extends ZIOSpecDefault:
         page        <- b.send(Request.get(URL.decode(s"$Auth/privacy").toOption.get))
         body        <- text(page)
       yield assertTrue(page.status == Status.Ok, body.contains("Nothing is sold"))
+    },
+    test("the launcher at the base domain lists only the apps each person may open") {
+      def listed(email: String, routes: Routes[Any, Response]) =
+        for
+          b    <- browser(routes)
+          page <- signIn(b, Home, email).flatMap(text)
+        yield page
+      for
+        (routes, _) <- world(Map("wife@example.com" -> Set("group:family")))
+        wife        <- listed("wife@example.com", routes)
+        stranger    <- listed("someone@example.com", routes)
+        bill        <- listed("bill@example.com", routes)
+      yield assertTrue(
+        wife.contains("http://hello.family.localhost:8080/"),
+        wife.contains("http://conference.localhost:8080/"),
+        !wife.contains("http://club.localhost:8080/"),
+        !stranger.contains("hello.family"),
+        stranger.contains("http://conference.localhost:8080/"),
+        bill.contains("http://club.localhost:8080/"),
+        bill.contains("/admin"),
+        !wife.contains("/admin"),
+      )
     },
     test("dev login can't be turned on outside localhost") {
       assertTrue(

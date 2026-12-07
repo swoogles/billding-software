@@ -17,6 +17,8 @@ import zio.http.*
 object DistributedDiscussionApp extends HostedApp:
   val name      = "distributeddiscussion"
   val subdomain = "discuss"
+  override val title       = "DistributedDiscussion"
+  override val description = "Record a podcast together, one turn at a time"
   val access    = Access.SignedIn
 
   /** Its tables live in this schema of the shared database. */

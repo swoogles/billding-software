@@ -18,6 +18,8 @@ import zio.http.endpoint.openapi._
 object OpenSpacesApp extends HostedApp {
   val name      = "openspaces"
   val subdomain = "openspaces"
+  override val title       = "OpenSpaces"
+  override val description = "Unconference topics, votes and the schedule"
   // Central sign-in, but no grant needed: OpenSpaces keeps its own approval list, so anyone can
   // sign in, ask for access, and wait for an admin.
   val access    = Access.SignedIn

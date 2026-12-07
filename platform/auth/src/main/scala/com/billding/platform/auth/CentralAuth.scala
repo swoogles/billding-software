@@ -5,10 +5,10 @@ import com.billding.platform.hosting.{Access, HostConfig, HostedApp}
 import zio.*
 import zio.http.*
 
-/** Everything a host needs for central sign-in: the auth server app and the gate for
-  * members-only apps.
+/** Everything a host needs for central sign-in: the auth server app, the launcher at the base
+  * domain, and the gate for members-only apps.
   */
-final case class CentralAuth(app: AuthApp, gate: AuthGate, core: AuthCore)
+final case class CentralAuth(app: AuthApp, launcher: Launcher, gate: AuthGate, core: AuthCore)
 
 object CentralAuth:
   val Subdomain = "auth"
@@ -27,9 +27,9 @@ object CentralAuth:
       pool     <- Database.pool(settings)
       _        <- Database.migrate(pool, "auth")
       client   <- Client.default.build.map(_.get[Client])
-      core     <- make(host, config, GrantStore.Postgres(pool), IdentityStore.Postgres(pool), client, apps)
+      core     <- make(host, config, GrantStore.Postgres(pool), IdentityStore.Postgres(pool), client, apps :+ Launcher.registration)
       clients  <- clients(core, client)
-    yield CentralAuth(AuthApp(core, clients), AuthGate(core), core)
+    yield CentralAuth(AuthApp(core, clients), Launcher(core, host, apps), AuthGate(core), core)
 
   /** Central sign-in with the given grants: also what tests use, with their own `mailer`. */
   def make(

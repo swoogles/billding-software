@@ -12,8 +12,16 @@ trait HostedApp:
   /** Short name used in logs and in grants (`app:<name>`). */
   def name: String
 
-  /** The label(s) in front of the base domain, e.g. "openspaces" or "hello.family". */
+  /** The label(s) in front of the base domain, e.g. "openspaces" or "hello.family". Empty for the
+    * base domain itself (the launcher); its www. name then redirects there.
+    */
   def subdomain: String
+
+  /** What people call the app, e.g. in the launcher's list. */
+  def title: String = name
+
+  /** One line saying what the app is for, shown under its title in the launcher. */
+  def description: String = ""
 
   /** Further full hostnames this app answers on, e.g. a legacy custom domain. */
   def extraHosts: Set[String] = Set.empty

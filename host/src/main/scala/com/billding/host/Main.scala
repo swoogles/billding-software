@@ -28,6 +28,6 @@ object Main extends ZIOAppDefault:
                     .mapError(problem => IllegalStateException(s"Host configuration: $problem"))
                     .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "host-config"))
         auth   <- CentralAuth.fromEnv(config, sys.env, apps)
-        served <- Host.serve(config, auth.app :: apps, auth.gate)
+        served <- Host.serve(config, auth.app :: auth.launcher :: apps, auth.gate)
       yield served
     }
