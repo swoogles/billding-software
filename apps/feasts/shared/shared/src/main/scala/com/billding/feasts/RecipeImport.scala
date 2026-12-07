@@ -45,7 +45,7 @@ Rules:
 - If you cannot read something, do not guess: write [?] in its place and say what was unclear in "notes"."""
 
   /** For photos, and for pasting into the Claude app by hand. */
-  val PhotoPrompt: String = s"""Read the recipe in the attached photo(s) and convert it to JSON for my recipe app. If there are several photos, they are pages of one recipe, so give one combined result: continue the ingredients and steps across pages in reading order, using page or step numbers if the photos are out of sequence. List anything repeated between photos only once, and ignore any other recipe that shares a page.
+  val PhotoPrompt: String = s"""Read the recipe in the attached photo(s) or PDF and convert it to JSON for my recipe app. If there are several photos or pages, they are pages of one recipe, so give one combined result: continue the ingredients and steps across pages in reading order, using page or step numbers if they are out of sequence. List anything repeated between pages only once, and ignore any other recipe that shares a page.
 
 $Format"""
 

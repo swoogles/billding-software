@@ -318,6 +318,32 @@ object Main:
       }
     )
 
+  /** A link to this exact recipe: the phone's share sheet where there is one, else the clipboard.
+    * Installed, the app has no address bar to copy it from.
+    */
+  private def shareButton(r: Recipe): HtmlElement =
+    val copied = Var(Option.empty[Boolean])
+    val url    = dom.window.location.origin + urlOf(Route.RecipePage(r.id))
+    val nav    = dom.window.navigator.asInstanceOf[js.Dynamic]
+    button(
+      typ := "button", cls := "button",
+      child.text <-- copied.signal.map {
+        case Some(true)  => "Link copied"
+        case Some(false) => "Couldn't copy"
+        case None        => "Share"
+      },
+      onClick --> { _ =>
+        if !js.isUndefined(nav.share) then
+          // Cancelling the sheet is fine; nothing to report.
+          nav.share(js.Dynamic.literal(title = r.title, url = url)).asInstanceOf[js.Promise[Unit]].toFuture.failed.foreach(_ => ())
+        else
+          dom.window.navigator.clipboard.writeText(url).toFuture.onComplete { done =>
+            copied.set(Some(done.isSuccess))
+            dom.window.setTimeout(() => copied.set(None), 2500)
+          }
+      },
+    )
+
   private def recipeActions(r: Recipe): HtmlElement =
     val confirming = Var(false)
     val problem    = Var(Option.empty[String])
@@ -330,6 +356,7 @@ object Main:
             onClick --> (_ => if on then Cooking.stop(r.id) else Cooking.start(r.id, r.title)))
         ),
         link(Route.EditRecipe(r.id), cls := "button", "Edit"),
+        shareButton(r),
         children <-- confirming.signal.map {
           case true => List(
               button(typ := "button", cls := "button danger", "Really delete", onClick --> (_ => deleteRecipe(r.id, e => problem.set(Some(e))))),

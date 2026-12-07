@@ -67,9 +67,13 @@ object ImportScreen:
 
     def readPhotos(): Unit =
       run("photos") {
-        Future.sequence(picked.now().map(p => shrink(p.file))).flatMap { photos =>
+        Future.sequence(picked.now().map(p => if isPdf(p.file) then asPdf(p.file) else shrink(p.file))).flatMap { photos =>
           val body = s"""{"photos":[${photos.map((t, d) => s"""{"mediaType":${t.toJson},"data":${d.toJson}}""").mkString(",")}]}"""
-          if body.length > MaxUploadChars then Future.failed(ImportFailed("Those photos are too large to send together. Try fewer at a time."))
+          if body.length > MaxUploadChars then
+            Future.failed(ImportFailed(
+              if picked.now().exists(p => isPdf(p.file)) then "That PDF is too large to send (about 6 MB at most). Try screenshots of the recipe pages instead."
+              else "Those photos are too large to send together. Try fewer at a time."
+            ))
           else send(body)
         }.map { reply =>
           if fill(reply, "Try again, or use the Claude app below.") then clearPhotos()
@@ -81,7 +85,7 @@ object ImportScreen:
       picked.set(Nil)
 
     def addPhotos(files: dom.FileList): Unit =
-      val chosen = (0 until files.length).map(files(_)).filter(f => f.`type`.startsWith("image/") || f.`type`.isEmpty).toList
+      val chosen = (0 until files.length).map(files(_)).filter(f => f.`type`.startsWith("image/") || isPdf(f) || f.`type`.isEmpty).toList
       fileInput.value = "" // so the same photo can be picked again
       if chosen.nonEmpty then
         val room = MaxPhotos - picked.now().size
@@ -116,27 +120,31 @@ object ImportScreen:
         else
           ol(cls := "photo-strip", list.zipWithIndex.map { (photo, n) =>
             li(
-              img(src := photo.url, alt := s"Page ${n + 1}"),
+              if isPdf(photo.file) then div(cls := "pdf-tile", span("PDF"), span(cls := "pdf-name", photo.file.name))
+              else img(src := photo.url, alt := s"Page ${n + 1}"),
               button(typ := "button", cls := "photo-remove", aria.label := s"Remove page ${n + 1}", "✕", disabled <-- busy,
                 onClick --> { _ => dom.URL.revokeObjectURL(photo.url); picked.update(_.filterNot(_ eq photo)) }),
             )
           })
       },
       input(
-        typ := "file", accept := "image/*", multiple := true, hidden := true,
+        typ := "file", accept := "image/*,application/pdf", multiple := true, hidden := true,
         onMountCallback(ctx => fileInput = ctx.thisNode.ref),
         onChange --> (e => addPhotos(e.target.asInstanceOf[dom.html.Input].files)),
       ),
       child <-- picked.signal.map(_.size).distinct.map { n =>
         if n == 0 then
           button(typ := "button", cls := "button photo-pick", disabled <-- busy, onClick --> (_ => fileInput.click()),
-            "Take or choose photos", span(cls := "hint", "One for each page of the recipe"))
+            "Take or choose photos, or a PDF", span(cls := "hint", "A photo for each page of the recipe"))
         else
           div(
             cls := "photo-actions",
             if n < MaxPhotos then button(typ := "button", cls := "button", "Add a page", disabled <-- busy, onClick --> (_ => fileInput.click())) else emptyNode,
             button(typ := "button", cls := "button primary", disabled <-- busy, onClick --> (_ => readPhotos()),
-              child.text <-- reading.signal.map(r => if r.contains("photos") then "Reading…" else if n == 1 then "Import photo" else s"Import $n photos")),
+              child.text <-- reading.signal.combineWith(picked.signal).map { (r, list) =>
+                val what = if list.forall(p => isPdf(p.file)) then (if n == 1 then "PDF" else s"$n PDFs") else if n == 1 then "photo" else s"$n pages"
+                if r.contains("photos") then "Reading…" else s"Import $what"
+              }),
           )
       },
       child.maybe <-- busy.map(b => Option.when(b)(p(cls := "hint import-wait", "Reading the recipe. This can take up to a minute."))),
@@ -192,6 +200,22 @@ object ImportScreen:
             )
           }
         }
+
+  private def isPdf(f: dom.File) = f.`type` == "application/pdf" || f.name.toLowerCase.endsWith(".pdf")
+
+  /** A PDF goes as it is: Claude reads its pages, text and pictures alike. */
+  private def asPdf(file: dom.File): Future[(String, String)] =
+    file.asInstanceOf[js.Dynamic].arrayBuffer().asInstanceOf[js.Promise[js.typedarray.ArrayBuffer]].toFuture.map { buffer =>
+      val bytes = new js.typedarray.Uint8Array(buffer)
+      // In chunks: one huge String.fromCharCode call overflows the stack.
+      val sb = new StringBuilder
+      var i  = 0
+      while i < bytes.length do
+        val end = math.min(i + 0x8000, bytes.length)
+        sb.append(js.Dynamic.global.String.fromCharCode.applyDynamic("apply")(null, bytes.subarray(i, end)).asInstanceOf[String])
+        i = end
+      ("application/pdf", dom.window.btoa(sb.toString))
+    }
 
   /** Scaled down and re-encoded as JPEG, turned the right way up, transparency filled with white. */
   private def shrink(file: dom.File): Future[(String, String)] =

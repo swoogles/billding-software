@@ -1,10 +1,10 @@
 package com.billding.feasts
 
-import com.anthropic.models.messages.{Base64ImageSource, ContentBlockParam, ImageBlockParam}
+import com.anthropic.models.messages.{Base64ImageSource, Base64PdfSource, ContentBlockParam, DocumentBlockParam, ImageBlockParam}
 import com.billding.platform.claude.{Claude, ClaudeError}
 import zio.*
 
-/** A photo of a recipe page, as the phone sends it: base64, already shrunk. */
+/** A photo of a recipe page (shrunk on the phone) or a PDF of the recipe, base64. */
 final case class RecipePhoto(mediaType: String, data: String)
 
 /** Hands recipe photos or a page to Claude and returns its reply, which the phone reads with
@@ -14,17 +14,22 @@ final class ClaudeReader(claude: Claude):
   import ClaudeReader.*
 
   def readPhotos(photos: List[RecipePhoto], by: String): IO[ClaudeError, String] =
-    val bad = photos.isEmpty || photos.size > MaxPhotos || photos.exists(p => !MediaTypes.contains(p.mediaType) || p.data.isEmpty)
-    if bad then ZIO.fail(ClaudeError(400, s"Send a link, or between 1 and $MaxPhotos photos."))
+    val bad = photos.isEmpty || photos.size > MaxPhotos ||
+      photos.exists(p => !(MediaTypes.contains(p.mediaType) || p.mediaType == Pdf) || p.data.isEmpty)
+    if bad then ZIO.fail(ClaudeError(400, s"Send a link, or between 1 and $MaxPhotos photos or PDFs."))
     else
-      val images = photos.map { p =>
-        ContentBlockParam.ofImage(
-          ImageBlockParam.builder()
-            .source(Base64ImageSource.builder().mediaType(MediaTypes(p.mediaType)).data(p.data).build())
-            .build()
-        )
+      val pages = photos.map { p =>
+        if p.mediaType == Pdf then
+          ContentBlockParam.ofDocument(DocumentBlockParam.builder().source(Base64PdfSource.builder().data(p.data).build()).build())
+        else
+          ContentBlockParam.ofImage(
+            ImageBlockParam.builder()
+              .source(Base64ImageSource.builder().mediaType(MediaTypes(p.mediaType)).data(p.data).build())
+              .build()
+          )
       }
-      claude.ask(images :+ Claude.text(RecipeImport.PhotoPrompt), "feasts-import", s"${photos.size} recipe photo(s)", by)
+      val pdfs = photos.count(_.mediaType == Pdf)
+      claude.ask(pages :+ Claude.text(RecipeImport.PhotoPrompt), "feasts-import", s"${photos.size - pdfs} recipe photo(s), $pdfs PDF(s)", by)
 
   def readPage(page: RecipePageText, by: String): IO[ClaudeError, String] =
     val prompt = s"${RecipeImport.PagePrompt}\n\nPage address: ${page.url}\n\n<page>\n${page.content}\n</page>"
@@ -35,6 +40,7 @@ final class ClaudeReader(claude: Claude):
 
 object ClaudeReader:
   val MaxPhotos = 6
+  val Pdf       = "application/pdf"
 
   private val MediaTypes = Map(
     "image/jpeg" -> Base64ImageSource.MediaType.IMAGE_JPEG,
