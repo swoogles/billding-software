@@ -260,6 +260,14 @@ object CentralAuthSpec extends ZIOSpecDefault:
         a           <- granted(admin)
       yield assertTrue(h == "true", g == "false", a == "true")
     },
+    test("the privacy page that Google's consent screen links to is public") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        page        <- b.send(Request.get(URL.decode(s"$Auth/privacy").toOption.get))
+        body        <- text(page)
+      yield assertTrue(page.status == Status.Ok, body.contains("Nothing is sold"))
+    },
     test("dev login can't be turned on outside localhost") {
       assertTrue(
         AuthConfig.fromEnv(Map("AUTH_SIGNING_KEY" -> java.util.Base64.getEncoder.encodeToString(Array.fill(32)(1.toByte)),

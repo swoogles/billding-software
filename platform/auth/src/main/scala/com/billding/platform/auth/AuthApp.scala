@@ -29,9 +29,26 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         Method.GET / "email" / "sign-in"       -> handler((r: Request) => emailLinkPage(r)),
         Method.POST / "email" / "sign-in"      -> handler((r: Request) => emailLinkSignIn(r)),
         Method.GET / "logout"                  -> handler((r: Request) => logout),
+        // Linked from Google's consent screen, which requires one to publish the sign-in app.
+        Method.GET / "privacy"                 -> handler(privacy),
         Method.GET / "admin"                   -> handler((r: Request) => admin(r, notice = None)),
         Method.POST / "admin" / "grants"       -> handler((r: Request) => changeGrant(r)),
       )
+    )
+
+  private val privacy: Response =
+    Web.page(
+      "Privacy",
+      """<p>Sign-in at billdingsoftware.com lets you use Bill Frasure's small apps (OpenSpaces,
+        |DistributedDiscussion and family apps) with one account.</p>
+        |<p><strong>What sign-in keeps:</strong> your verified email address; when you sign in with
+        |Google or GitHub, that account's id, and your GitHub username; when you last signed in; and
+        |which apps you've been given access to. Google is asked only for your email address, GitHub
+        |only for your email addresses and public profile.</p>
+        |<p><strong>What the apps keep:</strong> what you put into them, such as OpenSpaces topics and
+        |votes, or DistributedDiscussion recordings, which only that discussion's participants can hear.</p>
+        |<p>Nothing is sold, shared with anyone else, or used for advertising. Sign-in uses cookies only
+        |to keep you signed in. To have your data deleted, email bill@billdingsoftware.com.</p>""".stripMargin,
     )
 
   // ---- Who is signed in here ----
