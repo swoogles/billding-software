@@ -240,12 +240,39 @@ lazy val distributeddiscussionServer = (project in file("apps/distributeddiscuss
   )
 
 // ---------------------------------------------------------------------------------------------
+// Morgan's sayings (apps/sayings): the family's notebook of things Morgan says
+// ---------------------------------------------------------------------------------------------
+
+lazy val sayingsClient = (project in file("apps/sayings/client"))
+  .enablePlugins(ScalaJSPlugin)
+  .settings(commonSettings)
+  .settings(
+    name := "sayings-client",
+    Compile / fastOptJS / artifactPath := Def.setting {
+      fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "sayings" / "client.js").toPath)
+    }.value,
+    Compile / fullOptJS / artifactPath := (Compile / fastOptJS / artifactPath).value,
+    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    scalaJSUseMainModuleInitializer := true,
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
+    libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
+  )
+
+lazy val sayingsServer = (project in file("apps/sayings/server"))
+  .dependsOn(platformHosting, platformDb)
+  .settings(commonSettings)
+  .settings(
+    name := "sayings-server",
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test),
+  )
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(JavaAppPackaging, AshScriptPlugin)
-  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer)
+  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer)
   .settings(commonSettings)
   .settings(
     name                := "host",
@@ -262,6 +289,7 @@ lazy val host = (project in file("host"))
     },
     // Production packaging uses full optimized frontend artifacts
     stage := (stage
+      .dependsOn(sayingsClient / Compile / fullOptJS)
       .dependsOn(distributeddiscussionClient / Compile / fullOptJS)
       .dependsOn(distributeddiscussionServiceworker / Compile / fullOptJS)
       .dependsOn(openspacesClient / Compile / fullOptJS)
@@ -269,6 +297,7 @@ lazy val host = (project in file("host"))
       .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
     // Development run keeps fast frontend artifacts up to date
     Compile / runReload := ((Compile / runReload)
+      .dependsOn(sayingsClient / Compile / fastOptJS)
       .dependsOn(distributeddiscussionClient / Compile / fastOptJS)
       .dependsOn(distributeddiscussionServiceworker / Compile / fastOptJS)
       .dependsOn(openspacesClient / Compile / fastOptJS)
@@ -293,6 +322,8 @@ lazy val root = (project in file("."))
     distributeddiscussionClient,
     distributeddiscussionServiceworker,
     distributeddiscussionServer,
+    sayingsClient,
+    sayingsServer,
     host,
   )
   .settings(

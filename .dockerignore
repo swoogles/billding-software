@@ -24,6 +24,7 @@ apps/openspaces/server/src/main/resources/public/sw.js
 apps/openspaces/server/src/main/resources/public/sw.js.map
 apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/client-fastopt.js*
 apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/sw.js*
+apps/sayings/server/src/main/resources/sayings/client.js*
 
 # Local tooling, not needed to build
 

@@ -6,6 +6,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 |---|---|---|
 | OpenSpaces | `apps/openspaces` | `openspaces.<domain>`, anyone signed in (GitHub preferred, Google as fallback), then its own approval list. Moved in from swoogles/OpenSpaces; its own docs live in that folder and still describe its old standalone deploy |
 | DistributedDiscussion | `apps/distributeddiscussion` | `discuss.<domain>`, asynchronous podcasting. Anyone signed in can join a discussion through an invite link; only people granted the app start discussions. Recordings live in `DD_AUDIO_DIR` (a Fly volume in production) and ffmpeg cleans them up. Moved in from swoogles/DistributedDiscussion |
+| Morgan's sayings | `apps/sayings` | `sayings.family.<domain>`, family only. The family's notebook of things Morgan says, with photos (on the volume, `SAYINGS_DIR`). Replaced an email thread; the old entries were imported, never committed |
 | Family hello | `apps/familyhello` | `hello.family.<domain>`, family only. A placeholder, and the smallest example of an app |
 | Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 

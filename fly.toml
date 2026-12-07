@@ -11,6 +11,7 @@ primary_region = "sjc"     # San Jose: nearest to Neon aws-us-west-2
   PORT = "8080"
   BASE_DOMAIN = "billdingsoftware.com"
   DD_AUDIO_DIR = "/data/distributed-discussion/audio"
+  SAYINGS_DIR = "/data/sayings"
   # DATABASE_URL, AUTH_* and OpenSpaces' Slack settings are Fly secrets (see DEPLOY.md)
 
 # DistributedDiscussion's recordings. A volume belongs to one machine, which suits this app:

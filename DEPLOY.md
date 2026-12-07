@@ -7,7 +7,7 @@ app by subdomain of `billdingsoftware.com`, with a **Neon** Postgres database ne
 | Piece | Where |
 |---|---|
 | Fly app | `billding-software`, one machine, 1 GB, shared CPU (`fly.toml`) |
-| Recordings (DistributedDiscussion) | Fly volume `dd_audio` (1 GB), mounted at `/data` |
+| Recordings (DistributedDiscussion) and photos (sayings) | Fly volume `dd_audio` (1 GB), mounted at `/data` |
 | Database | Neon project `my-first-project`, branch `production`, database `billding` (direct, not pooled) |
 | TLS | Fly certificates for `*.billdingsoftware.com`, the apex, and `hello.family.` (a wildcard covers one level only) |
 | DNS | Netlify DNS (team EvolveCoworking, where the domain is also registered): apex and `*` A/AAAA records to the Fly app, and `_acme-challenge` CNAME to Fly for the wildcard certificate. Nothing is served from Netlify any more |
@@ -35,7 +35,7 @@ Roll back with `fly releases` and `fly deploy --image <image of a good release>`
 
 ## Settings
 
-Non-secret settings are in `fly.toml` under `[env]`: `PORT`, `BASE_DOMAIN`, `DD_AUDIO_DIR`.
+Non-secret settings are in `fly.toml` under `[env]`: `PORT`, `BASE_DOMAIN`, `DD_AUDIO_DIR`, `SAYINGS_DIR`.
 Everything else is a Fly secret, kept locally in `deploy.secrets.env` at the repo root
 (gitignored, never in the image) and loaded with:
 
