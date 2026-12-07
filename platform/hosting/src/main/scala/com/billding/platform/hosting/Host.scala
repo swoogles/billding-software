@@ -41,7 +41,9 @@ object Host:
     Routes(
       RoutePattern.any -> Handler.fromFunction[Request] { request =>
         val target = config.publicUrl("") + request.url.relative.encode
-        Response.status(Status.MovedPermanently).addHeader(Header.Location(URL.decode(target).getOrElse(URL.root)))
+        // 302, not 301: browsers cache a 301 forever, and a cached redirect between www and the
+        // apex (Netlify once sent apex -> www) loops until the person clears their cache.
+        Response.status(Status.Found).addHeader(Header.Location(URL.decode(target).getOrElse(URL.root)))
       }
     )
 

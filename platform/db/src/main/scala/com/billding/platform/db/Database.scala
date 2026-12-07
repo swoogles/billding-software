@@ -8,14 +8,16 @@ import javax.sql.DataSource
 import scala.util.Try
 
 /** Where the shared Postgres database is. Every app keeps its tables in a schema of its own. */
-final case class DbSettings(jdbcUrl: String, user: String, password: String):
+final case class DbSettings(jdbcUrl: String, user: String, password: String, schema: Option[String] = None):
   /** The same database, with unqualified table names resolving to `schema`, for an app whose SQL
     * doesn't name its schema. Its pool then only ever sees that app's tables.
+    *
+    * Set with `SET search_path` on each new connection, not the JDBC `currentSchema` parameter:
+    * Neon's proxy drops that startup parameter, so queries silently went to `public`.
     */
   def inSchema(schema: String): DbSettings =
     require(schema.matches("[a-z_][a-z0-9_]*"), s"not a plain schema name: $schema")
-    val separator = if jdbcUrl.contains("?") then "&" else "?"
-    copy(jdbcUrl = s"$jdbcUrl${separator}currentSchema=$schema")
+    copy(schema = Some(schema))
 
   override def toString = s"DbSettings($jdbcUrl, user=$user, password=<${password.length} chars>)"
 
@@ -66,6 +68,7 @@ object Database:
       config.setIdleTimeout(120000)
       config.setKeepaliveTime(0)
       config.setMaxLifetime(1800000)
+      settings.schema.foreach(schema => config.setConnectionInitSql(s"SET search_path TO $schema"))
       // A suspended database takes a moment to wake on the first query.
       config.setConnectionTimeout(30000)
       HikariDataSource(config)

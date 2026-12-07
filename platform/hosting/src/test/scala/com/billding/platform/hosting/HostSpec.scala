@@ -53,7 +53,7 @@ object HostSpec extends ZIOSpecDefault:
         www      <- routes.runZIO(Request.get(URL.decode("/whoami?x=1").toOption.get).addHeader(Header.Host("www.example.com")))
       yield assertTrue(
         home == "home https://example.com",
-        www.status == Status.MovedPermanently,
+        www.status == Status.Found,
         www.header(Header.Location).map(_.url.encode).contains("https://example.com/whoami?x=1"),
       )
     },
