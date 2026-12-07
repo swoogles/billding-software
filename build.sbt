@@ -154,51 +154,15 @@ lazy val openspacesServiceworker = (project in file("apps/openspaces/servicework
     libraryDependencies += Deps.scalajsDom,
   )
 
+// OpenSpaces' server side, as a HostedApp. It runs inside the host (host/), not on its own.
 lazy val openspacesServer = (project in file("apps/openspaces/server"))
-  .enablePlugins(JavaAppPackaging, AshScriptPlugin)
   .dependsOn(openspacesShared.jvm, platformHosting)
   .settings(commonSettings)
   .settings(
     name := "openspaces-server",
-    dockerExposedPorts ++= Seq(8080, 9000, 9001),
-    dockerBaseImage    := "eclipse-temurin:21",
-    Compile / mainClass := Some("co.wtf.openspaces.Backend"),
-
-    // Load env vars from apps/openspaces/.env for forked runs (sbt-reload's `runReload` forks a JVM
-    // and passes it `run / envVars`). Also starts Caddy for local HTTPS and checks for ngrok.
-    run / envVars := {
-      val log     = streams.value.log
-      val port    = 8080
-      val appDir  = baseDirectory.value.getParentFile
-      val baseEnv = Dotenv.load(appDir / ".env", log)
-
-      // Start Caddy for local HTTPS (https://localhost:8443 -> http://localhost:8080)
-      Caddy.ensureRunning(appDir / "Caddyfile.dev", log)
-
-      Ngrok.ensureTunnel(port, log) match {
-        case Some(_) =>
-          baseEnv
-          // Was causing trouble
-          // Ngrok.overrideBaseUrl(baseEnv, ngrokUrl)
-        case None =>
-          log.warn("ngrok not available - using .env APP_BASE_URL")
-          baseEnv
-      }
-    },
-
-    // Production packaging uses full optimized frontend artifacts
-    stage := (stage
-      .dependsOn(openspacesClient / Compile / fullOptJS)
-      .dependsOn(openspacesServiceworker / Compile / fullOptJS)
-      .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
     // The E2E and WebSocket suites load the JS bundles from the server's resources, which git
     // doesn't track, so every test run (test, testOnly, testQuick) builds them first.
     Test / compile := ((Test / compile)
-      .dependsOn(openspacesClient / Compile / fastOptJS)
-      .dependsOn(openspacesServiceworker / Compile / fastOptJS)
-      .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,
-    // Development run keeps fast frontend artifacts up to date
-    Compile / runReload := ((Compile / runReload)
       .dependsOn(openspacesClient / Compile / fastOptJS)
       .dependsOn(openspacesServiceworker / Compile / fastOptJS)
       .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,

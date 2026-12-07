@@ -268,11 +268,10 @@ object FrontEnd extends ZIOAppDefault{
       activeDiscussionMenuState.set(None)
     }
 
-  val hasAuthCookies =
-    AuthService.getCookie("access_token").isDefined ||
-      AuthService.getCookie("access_token_expires_at").isDefined ||
-      AuthService.getCookie("github_username").isDefined
-  val randomActionClient = RandomActionClient(executor, () => AuthService.getCookie("access_token").getOrElse(""))
+  // The server sets this cookie (display only) for whoever central sign-in verified.
+  val hasAuthCookies = AuthService.getCookie("github_username").isDefined
+  // Calls carry the app's session cookie; the server ignores any token sent here.
+  val randomActionClient = RandomActionClient(executor)
 
   val app =
     div(
@@ -740,9 +739,10 @@ object FrontEnd extends ZIOAppDefault{
             ),
             a(
               cls := "LoginScreen-button",
-              href := "/auth",
+              // Reloading goes through central sign-in, which offers GitHub first.
+              href := "/",
               span(cls := "LoginScreen-buttonIcon"),
-              span("Sign in with GitHub"),
+              span("Sign in"),
             ),
           ),
         )
@@ -851,7 +851,6 @@ object FrontEnd extends ZIOAppDefault{
     discussionState: Var[DiscussionState],
     randomActionClient: RandomActionClient,
   ) =
-    var authRefreshIntervalHandle: Option[Int] = None
     var authStatusIntervalHandle: Option[Int] = None
 
     // Register the sync operation with the connection manager
@@ -864,32 +863,17 @@ object FrontEnd extends ZIOAppDefault{
     }
   
     div(
-      // Keep access token fresh while the app is open.
+      // Keep the approval status current while the app is open.
       onMountUnmountCallback(
         _ =>
-          val intervalHandle = dom.window.setInterval(
-            () =>
-              AuthService.ensureFreshAccessToken(randomActionClient).foreach { refreshed =>
-                if !refreshed then
-                  dom.window.location.href = "/auth"
-              },
-            60 * 1000,
-          )
-          authRefreshIntervalHandle = Some(intervalHandle)
           val authStatusHandle = dom.window.setInterval(
             () => AuthService.fetchAuthStatus(randomActionClient),
             10 * 1000,
           )
           authStatusIntervalHandle = Some(authStatusHandle)
-          AuthService.ensureFreshAccessToken(randomActionClient).foreach { refreshed =>
-            if !refreshed then
-              dom.window.location.href = "/auth"
-          }
           AuthService.fetchAuthStatus(randomActionClient)
         ,
         _ =>
-          authRefreshIntervalHandle.foreach(dom.window.clearInterval)
-          authRefreshIntervalHandle = None
           authStatusIntervalHandle.foreach(dom.window.clearInterval)
           authStatusIntervalHandle = None
       ),

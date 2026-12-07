@@ -21,13 +21,10 @@ object ConfigCheck:
     ).flatten
 
   private val expectedLength: Map[String, (Int, Int, String)] = Map(
-    "GITHUB_CLIENT_ID"     -> (20, 20, "20 (OAuth app client IDs look like Ov23li...)"),
-    "GITHUB_CLIENT_SECRET" -> (40, 40, "40 hex characters"),
-    "MCP_TOKEN_SECRET"     -> (32, 512, "at least 32"),
   )
 
   private val checked = List(
-    "DATABASE_URL", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "MCP_TOKEN_SECRET", "APP_BASE_URL",
+    "DATABASE_URL", "APP_BASE_URL",
     "ADMIN_USERS", "SLACK_BOT_TOKEN", "SLACK_CLIENT_ID", "SLACK_CLIENT_SECRET",
   )
 

@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components
 
+import co.wtf.openspaces.Avatars
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -125,7 +126,7 @@ object UserManagementView:
                   cls := "UserManagementView-userCard UserManagementView-userCard--pending",
                   img(
                     cls := "UserManagementView-avatar",
-                    src := s"https://github.com/${user.username}.png?size=40",
+                    src := Avatars.url(user.username, 40),
                     alt := user.username,
                   ),
                   div(
@@ -158,7 +159,7 @@ object UserManagementView:
                   cls := "UserManagementView-userCard UserManagementView-userCard--approved",
                   img(
                     cls := "UserManagementView-avatar",
-                    src := s"https://github.com/${user.username}.png?size=40",
+                    src := Avatars.url(user.username, 40),
                     alt := user.username,
                   ),
                   div(

@@ -85,10 +85,9 @@ object NameBadge:
           },
           onClick --> Observer { _ =>
             if (dom.window.confirm("Log out?")) {
-              AuthService.deleteCookie("access_token")
-              AuthService.deleteCookie("access_token_expires_at")
               AuthService.deleteCookie("github_username")
-              dom.window.location.reload()
+              // Ends this app's session, then the central one.
+              dom.window.location.href = "/auth/logout"
             }
           },
         ),

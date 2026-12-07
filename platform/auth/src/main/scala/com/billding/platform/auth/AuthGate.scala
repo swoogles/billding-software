@@ -99,11 +99,19 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
         case _ => signIn(request, app, t).map(Left(_))
     }
 
+  /** A browser loading a page, as opposed to a page's own fetch or XHR. */
+  private def isPageLoad(request: Request): Boolean =
+    request.method == Method.GET && (request.headers.get("Sec-Fetch-Mode") match
+      case Some(mode) => mode == "navigate"
+      // Older browsers don't send Sec-Fetch-Mode: go by what the request accepts.
+      case None => request.headers.get("Accept").exists(_.contains("text/html")))
+
   /** Off to the auth server, remembering where to come back to. Only page loads are redirected:
-    * other requests get a 401 the page's code can act on.
+    * a page's own requests get a 401 it can act on (a fetch can't follow a redirect to another
+    * origin's sign-in page anyway).
     */
   private def signIn(request: Request, app: RegisteredApp, t: Long): UIO[Response] =
-    if request.method != Method.GET then ZIO.succeed(Response.status(Status.Unauthorized))
+    if !isPageLoad(request) then ZIO.succeed(Response.status(Status.Unauthorized))
     else
       val nonce    = Signer.randomNonce()
       val returnTo = request.url.relative.encode

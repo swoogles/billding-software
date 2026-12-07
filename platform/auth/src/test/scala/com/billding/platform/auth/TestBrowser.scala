@@ -28,7 +28,13 @@ final class Browser(routes: Routes[Any, Response], jar: Ref[Map[String, Map[Stri
                   }
     yield response
 
-  def get(url: String): ZIO[Scope, Nothing, Response] = send(Request.get(URL.decode(url).toOption.get))
+  /** A page load, as a browser makes it when following a link or redirect. */
+  def get(url: String): ZIO[Scope, Nothing, Response] =
+    send(Request.get(URL.decode(url).toOption.get).addHeader("Sec-Fetch-Mode", "navigate"))
+
+  /** A page's own fetch (not a navigation). */
+  def fetch(url: String): ZIO[Scope, Nothing, Response] =
+    send(Request.get(URL.decode(url).toOption.get).addHeader("Sec-Fetch-Mode", "cors"))
 
   /** Follows redirects, returning the last response and every URL visited. */
   def browse(url: String, seen: List[String] = Nil): ZIO[Scope, Nothing, (Response, List[String])] =

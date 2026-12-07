@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components
 
+import co.wtf.openspaces.Avatars
 import com.raquo.laminar.api.L.*
 import neotype.unwrap
 
@@ -24,7 +25,7 @@ object InterestedPartyAvatars:
       people.take(maxVisible).map { person =>
         img(
           cls := "InterestedPartyAvatars-avatar",
-          src := s"https://github.com/${person.unwrap}.png?size=40",
+          src := Avatars.url(person.unwrap, 40),
           alt := person.unwrap,
           title := person.unwrap,
         )

@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthenticatedTicketService, AuthRoutes}
+import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthenticatedTicketService, AuthRoutes, RequestIdentity}
 import co.wtf.openspaces.db._
 import co.wtf.openspaces.discussions.SchedulingService
 import co.wtf.openspaces.github.GitHubProfileService
@@ -14,19 +14,21 @@ import zio._
 import zio.http._
 import zio.http.endpoint.openapi._
 
-/** OpenSpaces as an app the host can serve, or that Backend can run on its own. */
+/** OpenSpaces as an app the host serves, at openspaces.<domain>, behind central sign-in. */
 object OpenSpacesApp extends HostedApp {
   val name      = "openspaces"
   val subdomain = "openspaces"
-  // For now OpenSpaces keeps its own GitHub sign-in and approval list. Moving it to central
-  // sign-in comes later.
-  val access    = Access.Public
+  // Central sign-in, but no grant needed: OpenSpaces keeps its own approval list, so anyone can
+  // sign in, ask for access, and wait for an admin.
+  val access    = Access.SignedIn
+  // Attendees are developers: GitHub first (their avatar and name), Google as the fallback.
+  override val preferredLogin = Some("github")
+  // Its MCP server takes tokens from auth.<domain>, bound to OpenSpaces alone.
+  override val servesMcp      = true
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] = {
-    // The app's public URL: MCP's OAuth issuer and resource, and where the schedule view loads from.
-    // APP_BASE_URL still wins when set, so existing deploys and ngrok setups keep their URL.
-    val publicUrl = sys.env.get("APP_BASE_URL").map(_.trim).filter(_.nonEmpty)
-      .getOrElse(context.publicUrl).stripSuffix("/")
+    // The app's public URL, from the host: where the MCP schedule view loads its script from.
+    val publicUrl = context.publicUrl.stripSuffix("/")
 
     for {
       env    <- services(publicUrl).build
@@ -36,7 +38,7 @@ object OpenSpacesApp extends HostedApp {
       // scope closes.
       _      <- (startBackgroundJobs *> ZIO.never).provideEnvironment(env).forkScoped
       routes <- allRoutes(publicUrl).provideEnvironment(env)
-    } yield routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty)
+    } yield RequestIdentity.middleware(routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty))
   }
 
   private def allRoutes(publicUrl: String) = {
@@ -48,13 +50,12 @@ object OpenSpacesApp extends HostedApp {
       randomActionRoutes <- ZIO.serviceWith[RandomActionSpawner](_.routes)
       authRoutes         <- ZIO.serviceWith[AuthRoutes](_.routes)
       mcpEvents          <- ZIO.service[co.wtf.openspaces.mcp.ScheduleEvents.Extension]
-      mcpOAuth           <- ZIO.service[co.wtf.openspaces.mcp.oauth.McpOAuth]
       // Slack OAuth routes are optional - only available if SLACK_CLIENT_ID is configured
       slackOAuthRoutes   <- ZIO.serviceWith[Option[SlackOAuthRoutes]](_.map(_.routes).getOrElse(Routes.empty))
     } yield
       // Admin endpoints need a verified admin's GitHub token (AdminGuard), not a claimed username.
       statefulRoutes ++ socketRoutes ++ AdminGuard(randomActionRoutes ++ authRoutes) ++ slackOAuthRoutes ++ swaggerRoutes ++
-        co.wtf.openspaces.mcp.OpenSpacesMcp.routes(publicUrl, mcpOAuth, Some(mcpEvents.value))
+        co.wtf.openspaces.mcp.OpenSpacesMcp.routes(publicUrl, Some(mcpEvents.value))
   }
 
   private val startBackgroundJobs =
@@ -75,7 +76,7 @@ object OpenSpacesApp extends HostedApp {
   private def services(publicUrl: String) =
     ZLayer.make[
       ApplicationState & BackendSocketApp & RandomActionSpawner & AuthRoutes &
-        co.wtf.openspaces.mcp.ScheduleEvents.Extension & co.wtf.openspaces.mcp.oauth.McpOAuth &
+        co.wtf.openspaces.mcp.ScheduleEvents.Extension &
         Option[SlackOAuthRoutes] & SchedulingService & SessionService & RequestEnv
     ](
       ApplicationState.layer,
@@ -98,13 +99,10 @@ object OpenSpacesApp extends HostedApp {
       RoomRepository.layer,
       TimeSlotRepository.layer,
       GitHubProfileService.layer,
-      co.wtf.openspaces.github.GitHubTokenResolver.layer,
       co.wtf.openspaces.weather.WeatherService.layer,
       co.wtf.openspaces.mcp.ScheduleEvents.layer,
       co.wtf.openspaces.mcp.InMemoryWebhookStore.layer,
       co.wtf.openspaces.mcp.ScheduleEvents.extensionLayer(),
-      co.wtf.openspaces.mcp.oauth.GitHubLogin.live,
-      co.wtf.openspaces.mcp.oauth.McpOAuth.layer(publicUrl),
       EventRepository.layer,
       DiscussionRepository.layer,
       TopicVoteRepository.layer,
@@ -148,7 +146,7 @@ object OpenSpacesApp extends HostedApp {
 
   /** What the routes still need at request time. */
   private type RequestEnv =
-    co.wtf.openspaces.github.GitHubTokenResolver & AdminConfig & UserRepository & AuthenticatedTicketService &
+    AdminConfig & UserRepository & AuthenticatedTicketService &
       ChaosControl & co.wtf.openspaces.discussions.DiscussionStore & co.wtf.openspaces.weather.WeatherService &
       ActivityService & LightningTalkService & HackathonProjectService
 }

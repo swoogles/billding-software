@@ -3,9 +3,7 @@ package co.wtf.openspaces
 import co.wtf.openspaces.activities.ActivityState
 import co.wtf.openspaces.auth.AdminConfig
 import co.wtf.openspaces.discussions.{Discussion, DiscussionState}
-import co.wtf.openspaces.github.GitHubTokenResolver
 import co.wtf.openspaces.mcp.{InMemoryWebhookStore, OpenSpacesMcp, ScheduleEvents}
-import co.wtf.openspaces.mcp.oauth.{GitHubLogin, McpOAuth}
 import co.wtf.openspaces.mcp.ScheduleEvents.*
 import co.wtf.openspaces.weather.WeatherService
 import com.jamesward.ziohttp.mcp.*
@@ -99,9 +97,8 @@ object ScheduleEventsSpec extends ZIOSpecDefault:
                     })
         events   <- ScheduleEvents.make
         ext      <- events.withWebhooks(ScheduleEvents.webhookConfig.copy(targets = McpWebhookTargets.unrestricted))
-        oauth    <- ZIO.serviceWithZIO[Client](c => McpOAuth.make("https://openspaces.test", ("k" * 40).getBytes, GitHubLogin.test("alice"), c))
         env      <- ZIO.environment[OpenSpacesMcp.Env]
-        port     <- Server.install(OpenSpacesMcp.routes("https://openspaces.test", oauth, Some(ext)).provideEnvironment(env) ++ receiver)
+        port     <- Server.install(TestGate(OpenSpacesMcp.routes("https://openspaces.test", Some(ext)).provideEnvironment(env)) ++ receiver)
         hook      = s"http://127.0.0.1:$port/hooks"
         result   <- modernCall(port, "events/subscribe", "topic.schedule_changed", Json.Obj(
                       "name"      -> Json.Str("topic.schedule_changed"),
@@ -137,7 +134,6 @@ object ScheduleEventsSpec extends ZIOSpecDefault:
       TestLayers.hackathonProjectServiceLayer,
       TestLayers.userRepositoryLayer,
       co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
-      GitHubTokenResolver.testLayer,
       ZLayer.succeed(AdminConfig(Set.empty, "access-requests")),
       ZLayer.succeed[WeatherService]((_, _) => ZIO.succeed(Nil)),
     ) @@ TestAspect.withLiveClock,
@@ -148,8 +144,7 @@ object ScheduleEventsSpec extends ZIOSpecDefault:
         activityBuf <- McpEventBuffer.make[ActivityCreated]()
         events       = ScheduleEvents(scheduleBuf, proposedBuf, activityBuf)
         env         <- ZIO.environment[OpenSpacesMcp.Env]
-        oauth       <- ZIO.serviceWithZIO[Client](c => McpOAuth.make("https://openspaces.test", ("k" * 40).getBytes, GitHubLogin.test("alice"), c))
-        port        <- Server.install(OpenSpacesMcp.routes("https://openspaces.test", oauth, Some(events.pollAndPush)).provideEnvironment(env))
+        port        <- Server.install(TestGate(OpenSpacesMcp.routes("https://openspaces.test", Some(events.pollAndPush)).provideEnvironment(env)))
         client      <- McpEventsClient.connect(
                          McpClientConfig(s"http://127.0.0.1:$port/mcp", headers = Headers(Header.Authorization.Bearer("test_token_alice"))),
                        )
@@ -178,7 +173,6 @@ object ScheduleEventsSpec extends ZIOSpecDefault:
       TestLayers.hackathonProjectServiceLayer,
       TestLayers.userRepositoryLayer,
       co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
-      GitHubTokenResolver.testLayer,
       ZLayer.succeed(AdminConfig(Set.empty, "access-requests")),
       ZLayer.succeed[WeatherService]((_, _) => ZIO.succeed(Nil)),
     ) @@ TestAspect.withLiveClock,

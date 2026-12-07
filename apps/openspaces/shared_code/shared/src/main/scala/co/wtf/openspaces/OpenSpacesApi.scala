@@ -86,15 +86,6 @@ object RandomActionApi {
       .header[String]("Authorization")
       .out[Ticket]
 
-  val refreshGet =
-    Endpoint(RoutePattern.GET / "refresh")
-      .header(HeaderCodec.cookie.optional)
-      .out[RefreshStatus]
-      .outHeader(HeaderCodec.setCookie)
-      .outHeader(HeaderCodec.setCookie)
-      .outHeader(HeaderCodec.setCookie)
-      .outHeader(HeaderCodec.setCookie)
-
   val versionGet =
     Endpoint(RoutePattern.GET / "api" / "version")
       .out[VersionInfo]
@@ -193,7 +184,6 @@ object RandomActionApi {
   val endpoints =
     List(
       ticketGet,
-      refreshGet,
       versionGet,
       randomActionGet,
       randomActionToggle,
@@ -216,8 +206,9 @@ object RandomActionApi {
     )
 }
 
-/** @param accessToken the signed-in user's GitHub token: admin calls send it, and the server
-  *                    checks it (the admin endpoints trust nothing else)
+/** @param accessToken ignored by the server, which takes identity from central sign-in (the app
+  *                    session cookie travels with every call). Kept until the endpoints drop
+  *                    their Authorization header.
   */
 case class RandomActionClient(
 executor: EndpointExecutor[Any, Unit, zio.Scope],
@@ -246,9 +237,6 @@ accessToken: () => String = () => "",
         s"Bearer $accessToken",
       )
     )
-
-  def refresh: Future[RefreshStatus] =
-    futureDumb(RandomActionApi.refreshGet.apply(None)).map(_._1)
 
   private def futureDumb[P, I, E, O, A <: AuthType](
   invocation: Invocation[P, I, ZNothing, O, zio.http.endpoint.AuthType.None.type]

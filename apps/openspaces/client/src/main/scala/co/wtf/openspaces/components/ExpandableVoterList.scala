@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components
 
+import co.wtf.openspaces.Avatars
 import com.raquo.laminar.api.L.*
 import neotype.unwrap
 import org.scalajs.dom
@@ -59,7 +60,7 @@ object ExpandableVoterList:
               cls := "ExpandableVoterList-item",
               img(
                 cls := "ExpandableVoterList-avatar",
-                src := s"https://github.com/$username.png?size=40",
+                src := Avatars.url(username, 40),
                 alt := username,
               ),
               span(

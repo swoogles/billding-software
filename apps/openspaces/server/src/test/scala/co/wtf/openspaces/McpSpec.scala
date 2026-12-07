@@ -2,9 +2,7 @@ package co.wtf.openspaces
 
 import co.wtf.openspaces.auth.AdminConfig
 import co.wtf.openspaces.discussions.{Discussion, DiscussionState, Feedback, VotePosition}
-import co.wtf.openspaces.github.GitHubTokenResolver
 import co.wtf.openspaces.mcp.OpenSpacesMcp
-import co.wtf.openspaces.mcp.oauth.{GitHubLogin, McpOAuth}
 import co.wtf.openspaces.weather.{DailyForecast, WeatherService}
 import zio.*
 import zio.http.*
@@ -26,10 +24,6 @@ object McpSpec extends ZIOSpecDefault:
       .copy(interestedParties = Set(Feedback(Person("alice"), VotePosition.Interested)))
   private val state = DiscussionState(slots, Map(scheduled.id -> scheduled, unscheduled.id -> unscheduled))
 
-  private val oauthLayer: ZLayer[Client, Nothing, McpOAuth] =
-    ZLayer.fromZIO(ZIO.serviceWithZIO[Client](c =>
-      McpOAuth.make("https://openspaces.test", "0123456789abcdef0123456789abcdef-test".getBytes, GitHubLogin.test("alice"), c)))
-
   private def rpcRaw(method: String, params: Json.Obj = Json.Obj(), token: Option[String] = None) =
     val body = Json.Obj("jsonrpc" -> Json.Str("2.0"), "id" -> Json.Num(1), "method" -> Json.Str(method), "params" -> params)
     val request = Request
@@ -38,7 +32,8 @@ object McpSpec extends ZIOSpecDefault:
       .addHeader(Header.Accept(MediaType.application.json, MediaType.text.`event-stream`))
       .addHeader(Header.Custom("MCP-Protocol-Version", "2025-11-25"))
     val withAuth = token.fold(request)(t => request.addHeader(Header.Authorization.Bearer(t)))
-    ZIO.serviceWithZIO[McpOAuth](oauth => OpenSpacesMcp.routes("https://openspaces.test", oauth).runZIO(withAuth))
+    // TestGate plays central sign-in: the real gate has already checked the token by now.
+    ZIO.environmentWithZIO[OpenSpacesMcp.Env](env => TestGate(OpenSpacesMcp.routes("https://openspaces.test").provideEnvironment(env)).runZIO(withAuth))
 
   private def rpc(method: String, params: Json.Obj = Json.Obj(), token: Option[String] = None) =
     for
@@ -57,23 +52,17 @@ object McpSpec extends ZIOSpecDefault:
     rpc("tools/call", Json.Obj("name" -> Json.Str(name), "arguments" -> args), Some(token))
 
   override def spec = suite("MCP server")(
-    test("without a token, /mcp answers 401 with a pointer to its OAuth metadata, so clients sign in") {
-      for response <- rpcRaw("initialize", Json.Obj("protocolVersion" -> Json.Str("2025-11-25"), "capabilities" -> Json.Obj(),
-          "clientInfo" -> Json.Obj("name" -> Json.Str("spec"), "version" -> Json.Str("1"))))
-      yield assertTrue(
-        response.status == Status.Unauthorized,
-        response.rawHeader("www-authenticate").exists(_.contains("https://openspaces.test/.well-known/oauth-protected-resource/mcp")),
-      )
-    },
-    test("tools/list without a token is refused") {
+    // Tokens themselves (401s, resource metadata, audience) are the gate's job: see
+    // platform/auth's McpAuthSpec. Here, OpenSpaces' own approval list decides.
+    test("a call from nobody is refused") {
       for response <- rpcRaw("tools/list")
-      yield assertTrue(response.status == Status.Unauthorized)
+      yield assertTrue(response.status == Status.Forbidden)
     },
-    test("an unknown token, and a token for a user awaiting approval, are refused") {
+    test("someone signed in but awaiting approval is refused") {
       for
-        bogus   <- rpcRaw("tools/list", token = Some("not-a-github-token"))
         pending <- rpcRaw("tools/list", token = Some("test_token_pendingperson"))
-      yield assertTrue(bogus.status == Status.Unauthorized, pending.status == Status.Unauthorized)
+        body    <- pending.body.asString
+      yield assertTrue(pending.status == Status.Forbidden, body.contains("isn't approved"))
     },
     test("an approved user sees the read-only tools") {
       for json <- rpc("tools/list", token = Some("test_token_alice"))
@@ -210,13 +199,10 @@ object McpSpec extends ZIOSpecDefault:
     TestLayers.hackathonProjectServiceLayer,
     TestLayers.userRepositoryLayer, // usernames starting with "pending" are not approved
     co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
-    GitHubTokenResolver.testLayer,  // test_token_<login> resolves to <login>
     ZLayer.succeed(AdminConfig(Set("boss"), "access-requests")),
     // A stand-in forecast: one snowy day per requested day, starting at `start`.
     ZLayer.succeed[WeatherService]((start, days) =>
       ZIO.succeed(List.tabulate(days)(i => DailyForecast(start.plusDays(i.toLong).toString, "snow", Some(30), Some(10), Some(0.2), Some(3), Some(12)))),
     ),
     Scope.default,
-    Client.default,
-    oauthLayer,
   )

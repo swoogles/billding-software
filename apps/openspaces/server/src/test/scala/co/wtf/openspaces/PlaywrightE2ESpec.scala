@@ -76,39 +76,29 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
         ticketRoutesApp <- ZIO.service[TicketRoutesApp]
         mcpEnv <- ZIO.environment[McpEnv]
         scheduleEvents <- ZIO.service[co.wtf.openspaces.mcp.ScheduleEvents]
-        mcpOAuth <- ZIO.serviceWithZIO[Client](c => co.wtf.openspaces.mcp.oauth.McpOAuth.make(baseUrl, ("k" * 40).getBytes, co.wtf.openspaces.mcp.oauth.GitHubLogin.test("e2e-oauth-user"), c))
 
-        // Test auth route - sets cookies for test users
+        // Test sign-in: sets TestGate's cookie, which then signs every request in as this user,
+        // as central sign-in's session cookie does in production.
         testAuthRoute = Routes(
           Method.GET / "api" / "test" / "auth" -> Handler.fromFunctionZIO { (req: zio.http.Request) =>
             val username = req.url.queryParams.queryParam("username").getOrElse("testuser")
-            // Client expects access_token_expires_at in SECONDS (not milliseconds)
-            val expiresAtSeconds = (java.lang.System.currentTimeMillis() / 1000) + (8 * 3600)
             ZIO.succeed(
               Response.ok
+                .addHeader(Header.SetCookie(
+                  Cookie.Response(TestGate.UserCookie, username, isHttpOnly = true)
+                    .copy(path = Some(Path.root), maxAge = Some(java.time.Duration.ofHours(8)))
+                ))
                 .addHeader(Header.SetCookie(
                   Cookie.Response("github_username", username)
                     .copy(path = Some(Path.root), maxAge = Some(java.time.Duration.ofHours(8)))
                 ))
-                .addHeader(Header.SetCookie(
-                  Cookie.Response("access_token", s"test_token_$username")
-                    .copy(path = Some(Path.root), maxAge = Some(java.time.Duration.ofHours(8)))
-                ))
-                .addHeader(Header.SetCookie(
-                  Cookie.Response("access_token_expires_at", expiresAtSeconds.toString)
-                    .copy(path = Some(Path.root), maxAge = Some(java.time.Duration.ofHours(8)))
-                ))
             )
-          },
-          // Stub /refresh endpoint - just return "refreshed" status
-          Method.GET / "refresh" -> Handler.fromFunctionZIO { (_: zio.http.Request) =>
-            ZIO.succeed(Response.json("""{"status":"refreshed"}"""))
           },
         )
 
         // Combine all routes: static files + test auth + WebSocket + ticket
-        mcpRoutes = co.wtf.openspaces.mcp.OpenSpacesMcp.routes(baseUrl, mcpOAuth, Some(scheduleEvents.pollAndPush)).provideEnvironment(mcpEnv)
-        allRoutes = StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ mcpRoutes
+        mcpRoutes = co.wtf.openspaces.mcp.OpenSpacesMcp.routes(baseUrl, Some(scheduleEvents.pollAndPush)).provideEnvironment(mcpEnv)
+        allRoutes = TestGate(StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ mcpRoutes)
 
         // Start server
         serverFiber <- Server
@@ -356,8 +346,9 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
             import scala.jdk.CollectionConverters.*
             val cookies = page.context().cookies().asScala.toList
             val hasGithubUsername = cookies.exists(_.name == "github_username")
-            val hasAccessToken = cookies.exists(_.name == "access_token")
-            hasGithubUsername && hasAccessToken
+            val signedIn = cookies.exists(_.name == TestGate.UserCookie)
+            val noTokens = !cookies.exists(_.name == "access_token")
+            hasGithubUsername && signedIn && noTokens
           }
         yield assertTrue(result)
       }
@@ -385,18 +376,17 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
             page.waitForSelector(".BottomNav",
               new com.microsoft.playwright.Page.WaitForSelectorOptions().setTimeout(10000))
 
-            // Fetch /ticket from the browser the way the client does: with the user's own access token.
-            // A made-up token must not get a ticket, since tickets are bound to the token's owner.
+            // Fetch /ticket from the browser the way the client does: the session cookie travels
+            // with it, and whatever token the page sends is ignored. Without the session (cookies
+            // omitted) a made-up token gets nothing.
             val jsResult = page.evaluate("""
               (async () => {
-                const cookie = name =>
-                  document.cookie.split('; ').find(c => c.startsWith(name + '='))?.split('=')[1] ?? '';
-                const ticketWith = async token => {
-                  const response = await fetch('/ticket', { headers: { 'Authorization': token } });
+                const ticketWith = async (token, credentials) => {
+                  const response = await fetch('/ticket', { headers: { 'Authorization': token }, credentials });
                   return { ok: response.ok, body: await response.text() };
                 };
-                const own = await ticketWith(cookie('access_token'));
-                const bogus = await ticketWith('Bearer not-a-real-token');
+                const own = await ticketWith('Bearer ignored', 'same-origin');
+                const bogus = await ticketWith('Bearer not-a-real-token', 'omit');
                 return { ownOk: own.ok, ownHasUuid: own.body.includes('uuid'), bogusOk: bogus.ok };
               })()
             """).asInstanceOf[java.util.Map[String, Any]]
@@ -581,7 +571,6 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
     browserLayer,
     BackendSocketApp.layer,
     TicketRoutesApp.layer,
-    co.wtf.openspaces.github.GitHubTokenResolver.testLayer,
     SessionService.layer,
     AuthenticatedTicketService.layer,
     ZLayer.succeed(AdminConfig(Set.empty, "test-channel")),

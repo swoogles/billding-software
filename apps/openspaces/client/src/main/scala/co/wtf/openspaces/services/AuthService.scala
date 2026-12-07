@@ -9,8 +9,10 @@ import scala.concurrent.Future
 
 import co.wtf.openspaces.{Person, RandomActionClient, Ticket}
 
+/** The web client's view of sign-in. Sign-in itself is central (auth.<domain>): the app's
+  * session cookie is HttpOnly and travels with every call, so there are no tokens to keep here.
+  */
 object AuthService:
-  private var refreshInFlight: Option[Future[Boolean]] = None
 
   def getCookie(
     name: String,
@@ -33,52 +35,8 @@ object AuthService:
     dom.document.cookie =
       name + "=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
 
-  /** Check if the access token is expired or about to expire (within 5 minutes) */
-  def isAccessTokenExpired: Boolean = {
-    val accessToken = getCookie("access_token")
-    if (accessToken.isEmpty) {
-      true
-    } else {
-      getCookie("access_token_expires_at") match {
-        case Some(expiresAt) =>
-          val expiryTime = expiresAt.toLongOption.getOrElse(0L)
-          val now = (System.currentTimeMillis() / 1000)
-          val bufferSeconds = 300 // 5 minute buffer
-          now >= (expiryTime - bufferSeconds)
-        case None =>
-          // No expiry cookie means old session - treat as expired to trigger refresh
-          true
-      }
-    }
-  }
-
-  /** Refresh the access token using the refresh token */
-  def refreshAccessToken(
-    randomActionClient: RandomActionClient,
-  ): Future[Boolean] =
-    randomActionClient.refresh.map(_.status == "refreshed").recover { case _ => false }
-
-  /** Ensure the access token is still fresh, refreshing when close to expiry.
-    * Uses a single in-flight refresh to avoid duplicate /refresh calls.
-    */
-  def ensureFreshAccessToken(
-    randomActionClient: RandomActionClient,
-  ): Future[Boolean] =
-    if !isAccessTokenExpired then
-      Future.successful(true)
-    else
-      refreshInFlight match
-        case Some(existingRefresh) =>
-          existingRefresh
-        case None =>
-          val refreshFuture = refreshAccessToken(randomActionClient).andThen { case _ =>
-            refreshInFlight = None
-          }
-          refreshInFlight = Some(refreshFuture)
-          refreshFuture
-
-  /** Gets the GitHub username from the cookie set during OAuth login. The name
-    * is immutable and comes directly from GitHub.
+  /** This person's OpenSpaces name (a GitHub login, else an email), from the display cookie
+    * the server sets for whoever central sign-in verified.
     */
   def getGitHubUsername(): com.raquo.laminar.api.L.Var[Person] =
     val username = getCookie("github_username")
@@ -86,22 +44,22 @@ object AuthService:
       .getOrElse(Person(""))
     com.raquo.laminar.api.L.Var(username)
 
-  /** Fetch a ticket, automatically refreshing the access token if needed */
+  /** Fetch a ticket */
   def fetchTicketWithRefresh(randomActionClient: RandomActionClient): EventStream[Ticket] = {
     EventStream.fromFuture(fetchTicketAsync(randomActionClient))
   }
 
-  /** Fetch a fresh auth ticket, refreshing access token if needed.
-    * Returns a Future that resolves to the typed ticket.
+  /** Fetch a fresh WebSocket ticket. If that fails because the session ended, reload: the page
+    * load goes through central sign-in. At most once a minute, so a server error can't loop.
     */
   def fetchTicketAsync(randomActionClient: RandomActionClient): Future[Ticket] =
-    ensureFreshAccessToken(randomActionClient).flatMap { refreshed =>
-      if refreshed then
-        randomActionClient
-          .ticket(getCookie("access_token").getOrElse(""))
-      else
-        window.location.href = "/auth"
-        Future.failed(new Exception("Token refresh failed"))
+    randomActionClient.ticket("").recoverWith { case error =>
+      val now  = System.currentTimeMillis()
+      val last = scala.util.Try(dom.window.sessionStorage.getItem("ticketReloadAt").toLong).getOrElse(0L)
+      if now - last > 60 * 1000 then
+        dom.window.sessionStorage.setItem("ticketReloadAt", now.toString)
+        window.location.reload()
+      Future.failed(error)
     }
 
   /** Fetch authorization status from the server and update AppState */

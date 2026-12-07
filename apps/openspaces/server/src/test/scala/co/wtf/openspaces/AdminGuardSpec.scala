@@ -1,22 +1,21 @@
 package co.wtf.openspaces
 
 import co.wtf.openspaces.auth.{AdminConfig, AdminGuard}
-import co.wtf.openspaces.github.GitHubTokenResolver
 import zio.*
 import zio.http.*
 import zio.test.*
 
-/** Admin endpoints trust a verified GitHub token, never a username the caller supplies. */
+/** Admin endpoints trust only who central sign-in verified, never a username the caller supplies. */
 object AdminGuardSpec extends ZIOSpecDefault:
 
   // A real admin endpoint (the shared definition the web client calls), plus probes.
-  private val routes = AdminGuard(
+  private val routes = TestGate(AdminGuard(
     Routes(
       RandomActionApi.runScheduling.implement(_ => ZIO.succeed(ScheduleResult(0, 0, 0, 0))),
       Method.GET / "api" / "auth" / "status" -> handler(AdminGuard.caller.get.map(who => Response.text(who.getOrElse("anonymous")))),
       Method.GET / "elsewhere" -> handler(Response.text("open")),
     ),
-  )
+  ).provideEnvironment(ZEnvironment(AdminConfig(Set("boss"), "access-requests"))))
 
   private def call(method: Method, path: String, token: Option[String]) =
     val request = Request(method = method, url = URL.decode(path).toOption.get)
@@ -42,12 +41,15 @@ object AdminGuardSpec extends ZIOSpecDefault:
         verified  <- call(Method.GET, "/api/auth/status?username=boss", Some("test_token_alice")).flatMap(_.body.asString)
       yield assertTrue(anonymous == "anonymous", verified == "alice")
     },
+    test("a forged identity header counts for nothing") {
+      for response <- routes.runZIO(
+                        Request.post(URL.decode("/api/admin/schedule").toOption.get, Body.empty)
+                          .addHeader(com.billding.platform.hosting.SignedInUser.GitHubLoginHeader, "boss")
+                      )
+      yield assertTrue(response.status == Status.Unauthorized)
+    },
     test("other routes are untouched") {
       for response <- call(Method.GET, "/elsewhere", None)
       yield assertTrue(response.status == Status.Ok)
     },
-  ).provide(
-    GitHubTokenResolver.testLayer,
-    ZLayer.succeed(AdminConfig(Set("boss"), "access-requests")),
-    Scope.default,
-  )
+  ).provide(Scope.default)

@@ -170,17 +170,23 @@ object CentralAuthSpec extends ZIOSpecDefault:
       for
         (routes, _) <- world(Map.empty)
         b           <- browser(routes)
-        gated       <- b.send(Request.get(URL.decode(s"$Family/").toOption.get).addHeader(SignedInUser.HeaderName, "wife@example.com"))
+        gated       <- b.send(Request.get(URL.decode(s"$Family/").toOption.get).addHeader("Sec-Fetch-Mode", "navigate").addHeader(SignedInUser.HeaderName, "wife@example.com"))
         open        <- b.send(Request.get(URL.decode(s"$Open/").toOption.get).addHeader(SignedInUser.HeaderName, "wife@example.com"))
         openText    <- text(open)
       yield assertTrue(location(gated).exists(_.startsWith(s"$Auth/authorize")), openText == "open sees nobody")
     },
-    test("a non-page request without a session gets 401, not a redirect") {
+    test("a page's own requests without a session get 401, not a redirect to sign-in") {
       for
         (routes, _) <- world(Map.empty)
         b           <- browser(routes)
-        response    <- b.send(Request.post(URL.decode(s"$Family/change").toOption.get, Body.empty))
-      yield assertTrue(response.status == Status.Unauthorized)
+        post        <- b.send(Request.post(URL.decode(s"$Family/change").toOption.get, Body.empty))
+        fetch       <- b.fetch(s"$Family/")
+        page        <- b.get(s"$Family/")
+      yield assertTrue(
+        post.status == Status.Unauthorized,
+        fetch.status == Status.Unauthorized,
+        location(page).exists(_.startsWith(s"$Auth/authorize")),
+      )
     },
     test("only admins see the grants page, and an admin can grant from it") {
       for

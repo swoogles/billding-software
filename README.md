@@ -4,7 +4,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 
 | App | Path | Status |
 |---|---|---|
-| OpenSpaces | `apps/openspaces` | `openspaces.<domain>`. Moved in from swoogles/OpenSpaces; its own docs live in that folder |
+| OpenSpaces | `apps/openspaces` | `openspaces.<domain>`, anyone signed in (GitHub preferred, Google as fallback), then its own approval list. Moved in from swoogles/OpenSpaces; its own docs live in that folder and still describe its old standalone deploy |
 | Family hello | `apps/familyhello` | `hello.family.<domain>`, family only. A placeholder, and the smallest example of an app |
 | Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 
@@ -21,11 +21,17 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 
 ## Who can use what
 
-Each app declares `access`: `Access.Public` (it handles sign-in itself, or needs none) or `Access.Members(groups)`. The host puts every members-only app behind central sign-in, so an app can't forget to.
+Each app declares `access`:
+
+- `Access.Public`: no sign-in (the auth server itself).
+- `Access.Members(groups)`: signed in, and granted the app, one of its groups, or everything.
+- `Access.SignedIn`: signed in, no grant needed; the app decides what each person may do (OpenSpaces and its approval list).
+
+The host puts every non-public app behind central sign-in, so an app can't forget to.
 
 - People sign in once at `auth.<domain>` (Google or GitHub; locally, any email with `AUTH_DEV_LOGIN=true`). Each app then gets its own host-only session cookie, so no app sees another's.
 - Access is checked on every request against the `auth.grants` table: `all`, `group:<group>` (e.g. `group:family`) or `app:<name>`. Admins (`AUTH_ADMIN_EMAILS`) can use everything and manage grants at `auth.<domain>/admin`.
-- A members-only app reads who is signed in with `SignedInUser.email(request)`.
+- An app reads who is signed in with `SignedInUser.email(request)`, and `SignedInUser.githubLogin(request)` when the person has ever signed in with GitHub (accounts are linked by verified email). An app can name a `preferredLogin` to offer first.
 
 ### MCP
 
@@ -50,7 +56,6 @@ Settings are listed in `.env.example`.
 ```bash
 sbt test                          # every app's tests (builds the JS bundles the E2E suite needs)
 sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://hello.family.localhost:8080, http://auth.localhost:8080
-sbt ~openspacesServer/runReload   # OpenSpaces alone, on any hostname (with Caddy and ngrok, as before)
 sbt stage                         # production build of the deployable
 ```
 

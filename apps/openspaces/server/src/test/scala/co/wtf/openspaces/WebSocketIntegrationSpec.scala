@@ -2,7 +2,7 @@ package co.wtf.openspaces
 
 import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
 import co.wtf.openspaces.discussions.{Discussion, DiscussionAction, DiscussionActionConfirmed, DiscussionState, DiscussionStore, SchedulingService}
-import co.wtf.openspaces.github.{GitHubProfileService, GitHubTokenResolver}
+import co.wtf.openspaces.github.GitHubProfileService
 import co.wtf.openspaces.hackathon.*
 import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.lighting_talks.*
@@ -63,14 +63,14 @@ object WebSocketIntegrationSpec extends ZIOSpecDefault:
       app <- ZIO.service[BackendSocketApp]
       ticketRoutes <- ZIO.service[TicketRoutesApp]
       _ <- TestClient.installSocketApp(app.socketApp)
-      _ <- TestClient.addRoutes(ticketRoutes.routes)
+      _ <- TestClient.addRoutes(TestGate(ticketRoutes.routes))
     yield ()
 
   // Helper: wait for async message delivery
   private def waitForDelivery: UIO[Unit] =
     ZIO.withClock(Clock.ClockLive)(ZIO.sleep(300.millis))
 
-  // Helper: obtain a ticket bound to `username` (see GitHubTokenResolver.testLayer)
+  // Helper: obtain a ticket bound to `username` (TestGate signs test_token_<login> in as <login>)
   private def getTicket(username: String): ZIO[Client & Scope, Throwable, Ticket] =
     for
       client <- ZIO.service[Client]
@@ -418,7 +418,6 @@ object WebSocketIntegrationSpec extends ZIOSpecDefault:
       // WebSocket app and routes
       BackendSocketApp.layer,
       TicketRoutesApp.layer,
-      GitHubTokenResolver.testLayer,
       // Session management
       SessionService.layer,
       AuthenticatedTicketService.layer,

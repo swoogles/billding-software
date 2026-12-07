@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components
 
+import co.wtf.openspaces.Avatars
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -189,7 +190,7 @@ object ReplayView:
       xhr.send()
 
     def avatarUrl(username: String): String =
-      s"https://github.com/$username.png?size=${AvatarSizePx * 2}"
+      Avatars.url(username, AvatarSizePx * 2)
 
     div(
       cls := "ReplayView",

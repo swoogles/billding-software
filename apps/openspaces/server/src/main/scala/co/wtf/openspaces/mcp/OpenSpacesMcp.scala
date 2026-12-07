@@ -5,13 +5,13 @@ import co.wtf.openspaces.activities.{Activity, ActivityService}
 import co.wtf.openspaces.auth.AdminConfig
 import co.wtf.openspaces.db.UserRepository
 import co.wtf.openspaces.discussions.{Discussion, DiscussionState, DiscussionStore, VotePosition}
-import co.wtf.openspaces.github.GitHubTokenResolver
 import co.wtf.openspaces.hackathon.{HackathonProject, HackathonProjectService}
 import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.weather.{DailyForecast, WeatherService}
 import co.wtf.openspaces.lighting_talks.{LightningTalkProposal, LightningTalkState}
 import com.jamesward.ziohttp.mcp.*
-import co.wtf.openspaces.mcp.oauth.McpOAuth
+import com.jamesward.ziohttp.mcp.auth.{AuthError, AuthorizationServer, McpAuth, Principal, ResourceUri, TokenVerifier}
+import co.wtf.openspaces.auth.RequestIdentity
 import neotype.unwrap
 import zio.*
 import zio.http.*
@@ -22,15 +22,16 @@ import zio.schema.annotation.description
   * what topics are proposed, what's scheduled where, and which activities, lightning talks and
   * hackathon projects exist.
   *
-  * Callers authenticate with a GitHub token (`Authorization: Bearer <token>`), the same kind the
-  * web client uses. The token must belong to an approved user or an admin, like the WebSocket.
-  * Tools that answer "my ..." questions read the caller's login from [[caller]].
+  * Callers authenticate through central sign-in: the gate in front of `/mcp` only lets through
+  * bearer tokens auth.<domain> issued for OpenSpaces' MCP, and says who the caller is. Here the
+  * caller must also be an approved user or an admin, like the WebSocket. Tools that answer "my
+  * ..." questions read the caller from [[caller]].
   * No tool changes data.
   */
 object OpenSpacesMcp:
 
   /** Everything the MCP routes need. */
-  type Env = GitHubTokenResolver & UserRepository & AdminConfig & DiscussionStore & ActivityService &
+  type Env = UserRepository & AdminConfig & DiscussionStore & ActivityService &
     LightningTalkService & HackathonProjectService & WeatherService & co.wtf.openspaces.auth.AuthenticatedTicketService &
     co.wtf.openspaces.ChaosControl
 
@@ -329,11 +330,11 @@ object OpenSpacesMcp:
   /** @param baseUrl the web app's public URL, where the schedule view loads its script and styles
     * @param events  schedule change events (none in tests that don't need them)
     */
-  def server(baseUrl: String, oauth: McpOAuth, events: Option[McpExtensions[Any]] = None) =
+  def server(baseUrl: String, events: Option[McpExtensions[Any]] = None) =
     val scheduleApp = ScheduleApp(baseUrl)
     val extensions = events.fold(appsExtension)(e => (appsExtension ++ e).fold(err => throw IllegalStateException(err.toString), identity))
     McpServer("openspaces", "1.0.0")
-      .auth(oauth.auth)
+      .auth(gateAuth(baseUrl))
       .withExtensions(extensions)
       .instructions(
         "Read-only view of an open-space unconference: proposed discussion topics and their votes, " +
@@ -356,16 +357,47 @@ object OpenSpacesMcp:
       .tool(listLightningTalks)
       .tool(listHackathonProjects)
 
-  /** The login behind the request's bearer token, for [[caller]]. The auth has already checked it. */
-  private def callerOf(oauth: McpOAuth, request: Request): URIO[GitHubTokenResolver, Option[Person]] =
-    request.header(Header.Authorization) match
-      case Some(Header.Authorization.Bearer(token)) => oauth.loginOf(token.value.asString).map(_.map(Person(_)))
-      case _                                         => ZIO.none
-
-  /** `/mcp` (OAuth-protected, with its protected resource metadata) and the authorization server's
-    * own routes (`/.well-known/oauth-authorization-server`, the `oauth` endpoints and `/callback/mcp`).
+  /** zio-http-mcp fills in `ctx.principal` (which, among other things, owns webhook
+    * subscriptions) only in OAuth mode. The gate has done the real OAuth, so [[routes]] hands the
+    * server the verified person as a marker token, which is all this accepts. It always replaces
+    * the caller's Authorization header, so nothing a client sends gets here as-is.
     */
-  def routes(baseUrl: String, oauth: McpOAuth, events: Option[McpExtensions[Any]] = None) =
-    server(baseUrl, oauth, events).statelessRoutes
-      .transform(handler => Handler.fromFunctionZIO[Request](request => callerOf(oauth, request).flatMap(person => ZIO.scoped(caller.locally(person)(handler(request))))))
-      ++ oauth.routes
+  private val GateMarker = "openspaces-gate:"
+
+  private def gateAuth(baseUrl: String): McpAuth[Any] =
+    val resource = s"${baseUrl.stripSuffix("/")}/mcp"
+    McpAuth(
+      AuthorizationServer(baseUrl),
+      TokenVerifier.fromFunction[Any](raw =>
+        if raw.startsWith(GateMarker) then
+          ZIO.succeed(Principal(Some(raw.stripPrefix(GateMarker)), None, Set.empty, Set(resource), None, None, raw, zio.json.ast.Json.Obj()))
+        else ZIO.fail(AuthError.Invalid("calls must come through central sign-in"))
+      ),
+    ).withResourceUri(ResourceUri.unsafe(resource))
+
+  /** Approved users and admins only, as for the WebSocket. */
+  def isAllowed(person: Person): URIO[UserRepository & AdminConfig, Boolean] =
+    ZIO.serviceWith[AdminConfig](_.isAdmin(person.unwrap)).flatMap: admin =>
+      if admin then ZIO.succeed(true) else ZIO.serviceWithZIO[UserRepository](_.isApproved(person.unwrap)).orElseSucceed(false)
+
+  private def refuse(message: String): Response =
+    Response.json(s"""{"error":"forbidden","error_description":${zio.json.ast.Json.Str(message).toString}}""").status(Status.Forbidden)
+
+  /** `/mcp`. The gate has checked the token; this checks OpenSpaces' own approval list and sets
+    * [[caller]] for the tools.
+    */
+  def routes(baseUrl: String, events: Option[McpExtensions[Any]] = None) =
+    server(baseUrl, events).statelessRoutes
+      .transform(handler =>
+        Handler.fromFunctionZIO[Request](request =>
+          RequestIdentity.personOf(request) match
+            case None => ZIO.succeed(refuse("No signed-in person for this request."))
+            case Some(person) =>
+              isAllowed(person).flatMap(allowed =>
+                if !allowed then ZIO.succeed(refuse(s"${person.unwrap} isn't approved for OpenSpaces yet. Sign in to the app to request access."))
+                else
+                  val marked = request.removeHeader(Header.Authorization).addHeader(Header.Authorization.Bearer(GateMarker + person.unwrap))
+                  ZIO.scoped(caller.locally(Some(person))(handler(marked)))
+              )
+        )
+      )
