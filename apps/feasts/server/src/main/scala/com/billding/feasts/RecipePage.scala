@@ -13,7 +13,8 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
 /** A problem worth telling the person about, with what to do instead. */
-final case class PageError(status: Int, message: String) extends Exception(message, null, false, false)
+/** `upstream` is what the site itself did (for the log, not the person). */
+final case class PageError(status: Int, message: String, upstream: String = "") extends Exception(message, null, false, false)
 
 /** A fetched recipe page, boiled down to what Claude needs to read. "structured" is the site's own
   * schema.org recipe data (often there even when the page asks for a subscription); "text" is the
@@ -120,7 +121,8 @@ object RecipePage:
       status          = res.statusCode()
       finalHost       = bareHost(finalUri)
       finalPath       = Option(finalUri.getPath).getOrElse("")
-      fail            = (s: Int, m: String) => ZIO.attempt(res.body().close()).ignore *> ZIO.fail(PageError(s, m))
+      upstream        = s"HTTP $status from $finalHost$finalPath${if finalHost != host then s" (redirected from $host)" else ""}"
+      fail            = (s: Int, m: String) => ZIO.attempt(res.body().close()).ignore *> ZIO.fail(PageError(s, m, upstream))
       _              <- fail(422, s"$host says that page does not exist. Check the link and try again.").when(status == 404 || status == 410)
       _              <- fail(422, signIn(host)).when(status == 401 || status == 402)
       _              <- fail(422,

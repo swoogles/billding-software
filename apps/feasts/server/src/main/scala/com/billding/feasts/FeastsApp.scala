@@ -53,7 +53,10 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
         request.body.asString.map(_.fromJson[ImportRequest]).flatMap {
           case Right(ImportRequest(Some(url), _)) =>
             RecipePage.load(url)
-              .tapError(e => ZIO.logWarning(s"Recipe link refused: ${e.message}") @@ ZIOAspect.annotated("stage", "feasts-import-page"))
+              .tapError(e =>
+                ZIO.logWarning(s"Recipe link refused: ${e.message}") @@
+                  ZIOAspect.annotated("stage" -> "feasts-import-page", "upstream" -> e.upstream, "link" -> url.take(300))
+              )
               .mapError(e => ReadError(e.status, e.message))
               .flatMap(page => claude.readPage(page, who(request)))
               .fold(e => json(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
