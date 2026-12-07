@@ -23,6 +23,12 @@ trait HostedApp:
   /** One line saying what the app is for, shown under its title in the launcher. */
   def description: String = ""
 
+  /** For an `Access.SignedIn` app that gives grant holders more (see `SignedInUser.isGranted`):
+    * what a grant gives, shown on the admin's switch for it, e.g. "Lets them start discussions".
+    * Empty means a grant changes nothing here, so the admin page offers none.
+    */
+  def grantGives: String = ""
+
   /** Further full hostnames this app answers on, e.g. a legacy custom domain. */
   def extraHosts: Set[String] = Set.empty
 

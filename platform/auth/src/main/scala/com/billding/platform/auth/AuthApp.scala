@@ -15,6 +15,8 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
   // Its own pages check the admin themselves; everyone must be able to reach the sign-in page.
   val access    = Access.Public
 
+  private val adminPages = AdminPages(core, centralEmail)
+
   private val mcp = McpAuthorization(core, clients, centralEmail, (resume, app) => loginPage(None, Some(resume), app.preferredLogin))
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
@@ -31,9 +33,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         Method.GET / "logout"                  -> handler((r: Request) => logout),
         // Linked from Google's consent screen, which requires one to publish the sign-in app.
         Method.GET / "privacy"                 -> handler(privacy),
-        Method.GET / "admin"                   -> handler((r: Request) => admin(r, notice = None)),
-        Method.POST / "admin" / "grants"       -> handler((r: Request) => changeGrant(r)),
-      )
+      ) ++ adminPages.routes
     )
 
   private val privacy: Response =
@@ -161,6 +161,8 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
           for
             email   <- ZIO.fromOption(field("email").map(Grant.normalizeEmail)).orElseFail("no email")
             pending <- verifiedPending(request, field("pending"))
+            // Recorded like a real sign-in, so the admin page lists people signed in this way.
+            _       <- core.identities.record(VerifiedIdentity(email, "dev", email, None)).orElseFail("couldn't save the sign-in")
             // Locally, pretend to have signed in with this GitHub account as well.
             _       <- ZIO.foreachDiscard(field("github"))(login =>
                          core.identities.record(VerifiedIdentity(email, "github", s"dev-$login", Some(login))).orElseFail("couldn't save the sign-in")
@@ -335,73 +337,3 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
     Web.page("Signed out", """<p>You're signed out.</p><a class="button" href="/">Sign in again</a>""")
       .addCookie(Web.clearCookie(CentralCookie, core.secureCookies))
 
-  // ---- Admin: who can use what ----
-
-  private def adminEmail(request: Request): UIO[Option[String]] =
-    centralEmail(request).map(_.filter(core.isAdmin))
-
-  private def admin(request: Request, notice: Option[String]): UIO[Response] =
-    adminEmail(request).flatMap {
-      case None => ZIO.succeed(Web.page("Not available", """<p>Sign in as an admin to manage access.</p><a class="button" href="/">Sign in</a>""", Status.Forbidden))
-      case Some(email) =>
-        for
-          t      <- core.now
-          csrf    = core.signer.sign(Purpose.Csrf, CsrfToken(email, t + PendingSeconds))
-          grants <- core.grants.all.either
-        yield
-          val rows = grants match
-            case Left(_) => "<p>Couldn't read the grants. Check the logs.</p>"
-            case Right(Nil) => """<p class="muted">No grants yet.</p>"""
-            case Right(list) =>
-              list.map(g =>
-                s"""<tr><td>${Web.escape(g.email)}<br><span class="muted">${Web.escape(g.target)}</span></td>
-                   |<td><form method="post" action="/admin/grants">
-                   |  <input type="hidden" name="csrf" value="${Web.escape(csrf)}">
-                   |  <input type="hidden" name="action" value="remove">
-                   |  <input type="hidden" name="email" value="${Web.escape(g.email)}">
-                   |  <input type="hidden" name="target" value="${Web.escape(g.target)}">
-                   |  <button type="submit">Remove</button>
-                   |</form></td></tr>""".stripMargin
-              ).mkString("<table>", "", "</table>")
-          Web.page(
-            "Who can use what",
-            notice.fold("")(n => s"<p><strong>${Web.escape(n)}</strong></p>") +
-              s"""<form method="post" action="/admin/grants">
-                 |  <input type="hidden" name="csrf" value="${Web.escape(csrf)}">
-                 |  <input type="hidden" name="action" value="add">
-                 |  <input type="email" name="email" placeholder="their email" required>
-                 |  <input name="target" placeholder="group:family, app:openspaces or all" required>
-                 |  <button type="submit">Grant</button>
-                 |</form>
-                 |<p class="muted">Admins (${Web.escape(core.config.admins.toList.sorted.mkString(", "))}) can use everything.</p>
-                 |$rows
-                 |<a class="button" href="/">Back</a>""".stripMargin,
-          )
-    }
-
-  private def changeGrant(request: Request): UIO[Response] =
-    adminEmail(request).flatMap {
-      case None => ZIO.succeed(Response.status(Status.Forbidden))
-      case Some(adminEmail) =>
-        for
-          t      <- core.now
-          field  <- Web.form(request)
-          csrfOk  = field("csrf").flatMap(core.signer.verify[CsrfToken](Purpose.Csrf, _).toOption)
-                      .exists(c => c.email == adminEmail && c.expiresAt >= t)
-          result <- (csrfOk, field("action"), field("email"), field("target")) match
-                      case (false, _, _, _) => ZIO.succeed(Some("That form expired. Try again."))
-                      case (true, Some(action @ ("add" | "remove")), Some(email), Some(target)) =>
-                        Grant.problem(email, target) match
-                          case Some(problem) => ZIO.succeed(Some(problem.capitalize + "."))
-                          case None =>
-                            val change =
-                              if action == "add" then core.grants.add(email, target, adminEmail)
-                              else core.grants.remove(email, target)
-                            change.as(None).catchAll(_ => ZIO.succeed(Some("Couldn't save that. Check the logs.")))
-                      case _ => ZIO.succeed(Some("Fill in an email and a target."))
-          response <- result match
-                        // Redirect after a successful change, so a reload doesn't resubmit it.
-                        case None        => ZIO.logInfo("Grants changed") @@ ZIOAspect.annotated("stage", "admin") as Web.redirect("/admin")
-                        case Some(error) => admin(request, Some(error))
-        yield response
-    }

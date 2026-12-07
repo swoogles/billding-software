@@ -38,6 +38,20 @@ private[auth] object Web:
            |    table { width: 100%; border-collapse: collapse; } td { padding: .3rem 0; vertical-align: middle; }
            |    td form button { margin: 0; padding: .3rem; }
            |    .muted { color: #666; font-size: .9rem; }
+           |    h1 { overflow-wrap: anywhere; }
+           |    h2 { font-size: 1.1rem; margin-top: 1.6rem; }
+           |    .notice { padding: .6rem; background: #fff4d6; border-radius: .4rem; }
+           |    a.button.person { text-align: left; }
+           |    .card { border: 1px solid #ccc; border-radius: .5rem; padding: .8rem; margin: .6rem 0; }
+           |    .card form { display: inline-block; margin: .4rem .4rem 0 0; }
+           |    .card button { width: auto; margin: 0; padding: .5rem .8rem; }
+           |    .card .go button, .switch.on button { background: #1a7f37; color: #fff; border-color: #1a7f37; }
+           |    .row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .7rem 0; border-bottom: 1px solid #eee; }
+           |    .row form { margin: 0; flex: none; }
+           |    .switch button { width: 4.5rem; margin: 0; padding: .55rem 0; }
+           |    details { margin: 1.2rem 0; } summary { cursor: pointer; }
+           |    label.choice { display: block; padding: .3rem 0; }
+           |    label.choice input { width: auto; }
            |  </style>
            |</head>
            |<body>

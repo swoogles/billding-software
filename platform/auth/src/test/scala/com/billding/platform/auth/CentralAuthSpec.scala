@@ -213,6 +213,46 @@ object CentralAuthSpec extends ZIOSpecDefault:
         forgedTargets.isEmpty,
       )
     },
+    test("someone turned away shows up for the admin, who lets them in and out with taps alone") {
+      val Csrf = """name="csrf" value="([^"]+)"""".r
+      def csrf(page: String) = Csrf.findFirstMatchIn(page).map(_.group(1)).get
+      for
+        (routes, store) <- world(Map.empty)
+        kid             <- browser(routes)
+        refused         <- signIn(kid, Family, "kid@example.com")
+        bill            <- browser(routes)
+        _               <- signIn(bill, Family, "bill@example.com")
+        home            <- bill.get(s"$Auth/admin").flatMap(text)
+        personLink       = s"/admin/people/${AdminPages.personId("kid@example.com")}"
+        // The one-tap button under "Asking to get in".
+        letIn           <- bill.postForm(s"$Auth/admin/grants", "csrf" -> csrf(home), "action" -> "add", "email" -> "kid@example.com",
+                             "target" -> "group:family", "back" -> "/admin")
+        afterHome       <- bill.get(s"$Auth/admin").flatMap(text)
+        kidPage         <- bill.get(s"$Auth$personLink").flatMap(text)
+        kidIn           <- kid.get(s"$Family/").flatMap(text)
+        // Its switch on the person page turns it off again.
+        off             <- bill.postForm(s"$Auth/admin/grants", "csrf" -> csrf(kidPage), "action" -> "remove", "email" -> "kid@example.com",
+                             "target" -> "group:family", "back" -> personLink)
+        targets         <- store.targetsFor("kid@example.com")
+        sneaky          <- bill.postForm(s"$Auth/admin/grants", "csrf" -> csrf(kidPage), "action" -> "add", "email" -> "kid@example.com",
+                             "target" -> "all", "back" -> "https://evil.example/")
+      yield assertTrue(
+        refused.status == Status.Forbidden,
+        home.contains("Asking to get in"),
+        home.contains("kid@example.com"),
+        home.contains("wants familyhello"),
+        home.contains("Add to Family group"),
+        home.contains(personLink),
+        location(letIn).contains("/admin"),
+        !afterHome.contains("Asking to get in"),
+        kidPage.contains("Family group"),
+        kidPage.contains(">On<"),
+        kidIn == "familyhello sees kid@example.com",
+        location(off).contains(personLink),
+        targets.isEmpty,
+        location(sneaky).contains("/admin"),
+      )
+    },
     test("a signed-in-only app lets in anyone signed in, with no grant") {
       for
         (routes, _) <- world(Map.empty)

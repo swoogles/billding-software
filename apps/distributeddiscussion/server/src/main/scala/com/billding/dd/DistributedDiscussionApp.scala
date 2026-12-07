@@ -19,6 +19,7 @@ object DistributedDiscussionApp extends HostedApp:
   val subdomain = "discuss"
   override val title       = "DistributedDiscussion"
   override val description = "Record a podcast together, one turn at a time"
+  override val grantGives  = "Lets them start discussions (anyone signed in can join one by invite)"
   val access    = Access.SignedIn
 
   /** Its tables live in this schema of the shared database. */

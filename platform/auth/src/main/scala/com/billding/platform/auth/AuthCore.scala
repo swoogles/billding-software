@@ -16,7 +16,12 @@ final case class RegisteredApp(
   anyoneSignedIn: Boolean = false,
   /** The sign-in method its sign-in page offers first. */
   preferredLogin: Option[String] = None,
-)
+  /** What people call it, e.g. "Family hello". */
+  title: String = "",
+  /** For a SignedIn app: what a grant adds. Empty: a grant changes nothing there. */
+  grantGives: String = "",
+):
+  def displayName: String = if title.nonEmpty then title else name
 
 /** What the auth server and every app's gate share. One per host process. */
 final class AuthCore(
@@ -37,6 +42,9 @@ final class AuthCore(
   import AuthCore.*
 
   def app(name: String): Option[RegisteredApp] = apps.get(name)
+
+  /** Every app behind sign-in, by name. */
+  def registeredApps: List[RegisteredApp] = apps.values.toList.sortBy(_.name)
 
   /** The app whose MCP URL this is. A trailing slash is ignored, nothing else. */
   def appForResource(resource: String): Option[RegisteredApp] =

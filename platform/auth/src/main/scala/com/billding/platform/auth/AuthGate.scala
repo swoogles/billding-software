@@ -100,7 +100,11 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
       Web.cookieValue(request, SessionCookie).map(core.signer.verify[AppSession](Purpose.Session, _)) match
         case Some(Right(session)) if session.app == app.name && session.expiresAt >= t =>
           core.allows(session.email, app)
-            .map(allowed => if allowed then Right(session.email) else Left(forbidden(session.email, app)))
+            .flatMap(allowed =>
+              if allowed then ZIO.succeed(Right(session.email))
+              // Noted for the admin page, which offers to let them in with one tap.
+              else core.identities.requestAccess(session.email, app.name).ignore.as(Left(forbidden(session.email, app)))
+            )
             .catchAll(_ =>
               ZIO.succeed(Left(Web.page("Something went wrong", "<p>Couldn't check your access. Try again in a minute.</p>", Status.ServiceUnavailable)))
             )
@@ -160,7 +164,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
     Web.page(
       "No access yet",
       s"""<p>You're signed in as <strong>${Web.escape(email)}</strong>, which doesn't have access to this app.</p>
-         |<p>Ask Bill to add you, or sign in with another account.</p>
+         |<p>Bill can see that you asked, and can let you in. Or sign in with another account.</p>
          |<a class="button" href="$LogoutPath">Sign out</a>""".stripMargin,
       Status.Forbidden,
     )
