@@ -46,17 +46,32 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
                 s"""<a class="button" href="${Web.escape(host.publicUrl(app.subdomain))}/"><strong>${Web.escape(app.title)}</strong>$description</a>"""
               }.mkString("\n")
           val admin = if core.isAdmin(email) then s"""<a class="button" href="${core.authUrl}/admin">Manage who can use what</a>""" else ""
-          Web.page(
-            title,
-            s"""<p class="muted">Signed in as ${Web.escape(email)}</p>
-               |$links
-               |$admin
-               |<a class="button" href="${AuthCore.LogoutPath}">Sign out</a>""".stripMargin,
+          clearOldRedirects(request,
+            Web.page(
+              title,
+              s"""<p class="muted">Signed in as ${Web.escape(email)}</p>
+                 |$links
+                 |$admin
+                 |<a class="button" href="${AuthCore.LogoutPath}">Sign out</a>""".stripMargin,
+            )
           )
         }
 
+  /** Browsers that knew the old Netlify site cached a permanent apex -> www redirect (and early
+    * versions of this host sent a permanent www -> apex), so the bare addresses loop forever in
+    * them. The first time a browser reaches this page by any other way (e.g. /?x), it is told to
+    * drop the site's cache, cached redirects included. Cookies are kept, so nobody is signed out;
+    * a cookie remembers it was done, because clearing again would also drop app bundles.
+    */
+  private def clearOldRedirects(request: Request, page: Response): Response =
+    if request.cookie(Launcher.CacheClearedCookie).isDefined then page
+    else
+      page.addHeader(Header.Custom("Clear-Site-Data", "\"cache\""))
+        .addCookie(Web.cookie(Launcher.CacheClearedCookie, "1", 3650.days, core.secureCookies))
+
 object Launcher:
   val Name = "launcher"
+  val CacheClearedCookie = "bs_cache_cleared"
 
   /** What the auth server registers for the launcher, before the launcher itself can be built
     * (it needs the finished AuthCore to check grants).
