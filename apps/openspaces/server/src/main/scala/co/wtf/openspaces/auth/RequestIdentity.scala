@@ -27,13 +27,14 @@ object RequestIdentity:
   val NameCookie = "github_username"
 
   /** Sets [[current]] (and AdminGuard's caller) for every request, and keeps the client's name
-    * cookie in step with the verified identity.
+    * cookie in step with the verified identity. `onGranted` runs first for someone the admin has
+    * granted OpenSpaces centrally (auth.<domain>/admin), so the request already sees them approved.
     */
-  def middleware(routes: Routes[Any, Response]): Routes[Any, Response] =
+  def middleware(routes: Routes[Any, Response], onGranted: Person => UIO[Unit] = _ => ZIO.unit): Routes[Any, Response] =
     routes.transform { handler =>
       Handler.fromFunctionZIO[Request] { request =>
         val person = personOf(request)
-        ZIO.scoped(
+        ZIO.foreachDiscard(person.filter(_ => SignedInUser.isGranted(request)))(onGranted) *> ZIO.scoped(
           current.locally(person)(AdminGuard.caller.locally(person.map(Person.unwrap))(handler(request)))
         ).map { response =>
           person match

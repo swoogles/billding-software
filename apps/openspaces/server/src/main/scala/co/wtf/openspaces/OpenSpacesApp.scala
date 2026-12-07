@@ -27,6 +27,10 @@ object OpenSpacesApp extends HostedApp {
   override val preferredLogin = Some("github")
   // Its MCP server takes tokens from auth.<domain>, bound to OpenSpaces alone.
   override val servesMcp      = true
+  // OpenSpaces still keeps its own approval list; a central grant approves on it, so the admin
+  // page at auth.<domain>/admin can let people in. Turning the grant off doesn't revoke: do that
+  // in OpenSpaces' own admin view.
+  override val grantGives     = "Approves them, as approving their access request in OpenSpaces does"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] = {
     // The app's public URL, from the host: where the MCP schedule view loads its script from.
@@ -40,7 +44,30 @@ object OpenSpacesApp extends HostedApp {
       // scope closes.
       _      <- (startBackgroundJobs *> ZIO.never).provideEnvironment(env).forkScoped
       routes <- allRoutes(publicUrl).provideEnvironment(env)
-    } yield RequestIdentity.middleware(routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty))
+      seen   <- Ref.make(Set.empty[Person])
+    } yield RequestIdentity.middleware(
+      routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty),
+      onGranted = approveGranted(env.get[UserRepository], seen),
+    )
+  }
+
+  /** Someone holding a central grant for OpenSpaces is approved on its own list, once per person
+    * per process (after that their grant is known to have been applied).
+    */
+  private def approveGranted(users: UserRepository, seen: Ref[Set[Person]])(person: Person): UIO[Unit] = {
+    import neotype.unwrap
+    ZIO.unlessZIODiscard(seen.get.map(_.contains(person))) {
+      (for {
+        result <- users.upsert(person.unwrap, Some(person.unwrap.takeWhile(_ != '@')))
+        _      <- ZIO.unless(result.user.approved)(
+                    users.approveUser(person.unwrap) *>
+                      (ZIO.logInfo("Approved through a central grant") @@ ZIOAspect.annotated("stage", "openspaces-grant"))
+                  )
+        _      <- seen.update(_ + person)
+      } yield ()).catchAllCause(cause =>
+        ZIO.logWarningCause("Couldn't apply a central grant; they stay pending", cause) @@ ZIOAspect.annotated("stage", "openspaces-grant")
+      )
+    }
   }
 
   private def allRoutes(publicUrl: String) = {
