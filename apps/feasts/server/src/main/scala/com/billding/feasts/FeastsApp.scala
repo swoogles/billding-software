@@ -22,18 +22,46 @@ object FeastsApp extends HostedApp:
     for
       settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(p => IllegalStateException(s"Feasts settings: $p"))
                     .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "feasts-config"))
+      reader   <- ZIO.fromEither(ClaudeReader.fromEnv(sys.env)).mapError(p => IllegalStateException(s"Feasts settings: $p"))
+                    .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "feasts-config"))
+      _        <- reader.fold(ZIO.logWarning("Recipe import is off: ANTHROPIC_API_KEY is not set") @@ ZIOAspect.annotated("stage", "feasts-config"))(_ =>
+                    ZIO.logInfo(s"Recipe import is on, reading with ${ClaudeReader.Model}")
+                  )
       pool     <- Database.pool(settings.inSchema(Schema))
       _        <- Database.migrate(pool, Schema)
-    yield Api(RecipeStore(pool)).routes
+    yield Api(RecipeStore(pool), reader).routes
 
 /** The pages (one client-side app) and the recipe API. */
-final class Api(store: RecipeStore):
-  private def resource(path: String, contentType: MediaType): Response =
+final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
+  private def resource(path: String, contentType: MediaType, extra: Header*): Response =
     Option(getClass.getClassLoader.getResourceAsStream(s"feasts/$path")) match
       case Some(in) =>
         val bytes = try in.readAllBytes() finally in.close()
-        Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType)))
+        Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType) +: extra))
       case None => Response.text("Not found").status(Status.NotFound)
+
+  /** What the phone sends to import: a link, or photos of the pages. */
+  private final case class ImportRequest(url: Option[String] = None, photos: Option[List[RecipePhoto]] = None)
+  private given JsonDecoder[RecipePhoto]   = DeriveJsonDecoder.gen
+  private given JsonDecoder[ImportRequest] = DeriveJsonDecoder.gen
+
+  /** Claude's reading of a recipe, as text the phone parses; or what went wrong, in plain words. */
+  private def importRecipe(request: Request): Task[Response] =
+    reader match
+      case None => ZIO.succeed(json(Status.ServiceUnavailable, "Recipe import is not set up on the server yet."))
+      case Some(claude) =>
+        request.body.asString.map(_.fromJson[ImportRequest]).flatMap {
+          case Right(ImportRequest(Some(url), _)) =>
+            RecipePage.load(url)
+              .tapError(e => ZIO.logWarning(s"Recipe link refused: ${e.message}") @@ ZIOAspect.annotated("stage", "feasts-import-page"))
+              .mapError(e => ReadError(e.status, e.message))
+              .flatMap(page => claude.readPage(page, who(request)))
+              .fold(e => json(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
+          case Right(ImportRequest(None, Some(photos))) =>
+            claude.readPhotos(photos, who(request))
+              .fold(e => json(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
+          case _ => ZIO.succeed(json(Status.BadRequest, s"Send a link, or between 1 and ${ClaudeReader.MaxPhotos} photos."))
+        }
 
   private val page = handler(resource("index.html", MediaType.text.html))
 
@@ -81,7 +109,15 @@ final class Api(store: RecipeStore):
     Method.GET / "recipes" / string("id")          -> handler((_: String, _: Request) => resource("index.html", MediaType.text.html)),
     Method.GET / "recipes" / string("id") / string("view") ->
       handler((_: String, _: String, _: Request) => resource("index.html", MediaType.text.html)),
+    Method.GET / "share"                           -> page,
     Method.GET / "client.js"                       -> handler(resource("client.js", MediaType.application.javascript)),
+    // The service worker checks for itself on every launch, so it must never come from a cache.
+    Method.GET / "sw.js"                           -> handler(resource("sw.js", MediaType.application.javascript, Header.CacheControl.NoCache)),
+    Method.GET / "manifest.webmanifest"            -> handler(resource("manifest.webmanifest", MediaType("application", "manifest+json"))),
+    Method.GET / "icons" / string("file")          -> handler((file: String, _: Request) =>
+      if file.matches("""[a-z0-9-]+\.png""") then resource(s"icons/$file", MediaType.image.png) else Response.status(Status.NotFound)
+    ),
+    Method.POST / "api" / "import"                 -> handler((r: Request) => handle("feasts-import")(importRecipe(r))),
     Method.GET / "app.css"                         -> handler(resource("app.css", MediaType.text.css)),
     Method.GET / "icon.svg"                        -> handler(resource("icon.svg", MediaType.image.`svg+xml`)),
     Method.GET / "api" / "me"                      -> handler((r: Request) =>

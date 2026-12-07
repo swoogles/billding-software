@@ -299,7 +299,7 @@ lazy val feastsServer = (project in file("apps/feasts/server"))
   .settings(commonSettings)
   .settings(
     name := "feasts-server",
-    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test),
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.anthropic, Deps.jsoup, Deps.zioHttpTestkit % Test),
   )
 
 // ---------------------------------------------------------------------------------------------

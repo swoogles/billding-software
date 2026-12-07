@@ -32,6 +32,8 @@ object Deps {
     val flyway       = "10.21.0"
     val playwright   = "1.49.0"
     val angusMail    = "2.0.5"
+    val anthropic    = "3.17.0"
+    val jsoup        = "1.24.1"
   }
 
   val zio                 = "dev.zio" %% "zio"                   % V.zio
@@ -63,6 +65,12 @@ object Deps {
   val flywayPostgres = "org.flywaydb"     % "flyway-database-postgresql" % V.flyway
 
   val playwright = "com.microsoft.playwright" % "playwright" % V.playwright
+
+  /** The official Claude SDK, for reading recipes in Family Feasts. */
+  val anthropic = "com.anthropic" % "anthropic-java" % V.anthropic
+
+  /** HTML parsing, for recipe pages. */
+  val jsoup = "org.jsoup" % "jsoup" % V.jsoup
 
   /** Jakarta Mail (SMTP), for the auth server's sign-in emails. */
   val angusMail = "org.eclipse.angus" % "angus-mail" % V.angusMail

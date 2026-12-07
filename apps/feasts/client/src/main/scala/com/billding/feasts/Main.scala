@@ -20,7 +20,8 @@ object Main:
     case Home(tag: Option[String], query: String)
     case Tags
     case RecipePage(id: String)
-    case NewRecipe
+    case NewRecipe(link: Option[String] = None)
+    case NothingShared
     case EditRecipe(id: String)
     case Cook(id: String)
 
@@ -34,7 +35,16 @@ object Main:
     val params = new dom.URLSearchParams(dom.window.location.search)
     path.split("/").toList.filter(_.nonEmpty) match
       case List("tags")          => Route.Tags
-      case List("recipes", "new") => Route.NewRecipe
+      case List("recipes", "new") => Route.NewRecipe(Option(params.get("link")).filter(_.nonEmpty))
+      // Android's Share menu (see share_target in the manifest). Apps put the link in "url" or,
+      // more often, inside "text", so any of the three will do.
+      case List("share") =>
+        List("url", "text", "title").flatMap(k => Option(params.get(k))).flatMap(RecipeImport.findLink).headOption match
+          case Some(l) =>
+            val to = Route.NewRecipe(Some(l))
+            dom.window.history.replaceState(null, "", urlOf(to))
+            to
+          case None => Route.NothingShared
       case List("recipes", id, "edit") => Route.EditRecipe(js.URIUtils.decodeURIComponent(id))
       case List("recipes", id, "cook") => Route.Cook(js.URIUtils.decodeURIComponent(id))
       case "recipes" :: id :: _  => Route.RecipePage(js.URIUtils.decodeURIComponent(id))
@@ -43,7 +53,8 @@ object Main:
   private[feasts] def urlOf(route: Route): String = route match
     case Route.Tags          => "/tags"
     case Route.RecipePage(id) => s"/recipes/${js.URIUtils.encodeURIComponent(id)}"
-    case Route.NewRecipe      => "/recipes/new"
+    case Route.NewRecipe(l)   => l.fold("/recipes/new")(u => s"/recipes/new?link=${js.URIUtils.encodeURIComponent(u)}")
+    case Route.NothingShared  => "/share"
     case Route.EditRecipe(id) => s"/recipes/${js.URIUtils.encodeURIComponent(id)}/edit"
     case Route.Cook(id)       => s"/recipes/${js.URIUtils.encodeURIComponent(id)}/cook"
     case Route.Home(tag, q) =>
@@ -138,6 +149,9 @@ object Main:
     dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
     loadCached()
     refresh()
+    // Opens with no signal once installed. Not on localhost, where it would only get in the way.
+    val sw = dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker
+    if !js.isUndefined(sw) && !dom.window.location.hostname.endsWith("localhost") then sw.register("/sw.js")
     val root = dom.document.getElementById("root")
     root.innerHTML = ""
     render(root, app)
@@ -183,9 +197,17 @@ object Main:
           case Route.Home(_, _)     => homePage
           case Route.Tags           => tagsPage
           case Route.RecipePage(id) => recipePage(id)
-          case Route.NewRecipe      => RecipeForm(None, online.signal, saveRecipe(None, _, _), () => go(Route.Home(None, "")))
+          case Route.NewRecipe(l)   => newRecipePage(l)
+          case Route.NothingShared  =>
+            div(
+              h1("Nothing to import"),
+              p(cls := "muted", "That share did not include a link. To import a recipe from photos, start a new recipe and add them there."),
+              link(Route.NewRecipe(), cls := "button primary", "New recipe"),
+            )
           case Route.EditRecipe(id) =>
-            withRecipe(id)(r => RecipeForm(Some(r), online.signal, saveRecipe(Some(id), _, _), () => go(Route.RecipePage(id))))
+            withRecipe(id)(r =>
+              RecipeForm(RecipeForm.draftOf(r), editing = true, online.signal, saveRecipe(Some(id), _, _), () => go(Route.RecipePage(id)))
+            )
           case Route.Cook(_)        => div()
         },
       ),
@@ -257,7 +279,7 @@ object Main:
             ),
           )
       },
-      link(Route.NewRecipe, cls := "fab", aria.label := "Add a recipe", "+"),
+      link(Route.NewRecipe(), cls := "fab", aria.label := "Add a recipe", "+"),
     )
 
   private def tagsPage: HtmlElement =
@@ -273,6 +295,27 @@ object Main:
               li(link(Route.Home(Some(t), ""), cls := "tag", t, span(cls := "tag-count", aria.label := s"$n ${if n == 1 then "recipe" else "recipes"}", n.toString)))
             ))
       },
+    )
+
+  /** A new recipe starts on the import screen; the form follows, filled in or empty. */
+  private def newRecipePage(sharedLink: Option[String]): HtmlElement =
+    // None: importing. Some: the form, with what an import found (warnings None when typed by hand).
+    val form = Var(Option.empty[(RecipeDraft, Option[List[String]])])
+    val home = () => go(Route.Home(None, ""))
+    div(
+      child <-- form.signal.map {
+        case None =>
+          div(
+            h1("New recipe"),
+            ImportScreen(
+              sharedLink,
+              (draft, warnings) => { form.set(Some((draft, Some(warnings)))); dom.window.scrollTo(0, 0); true },
+              () => form.set(Some((RecipeDraft(""), None))),
+            ),
+          )
+        case Some((draft, warnings)) =>
+          RecipeForm(draft, editing = false, online.signal, saveRecipe(None, _, _), home, warnings, Some(() => form.set(None)))
+      }
     )
 
   private def recipeActions(r: Recipe): HtmlElement =

@@ -8,21 +8,29 @@ object RecipeForm:
 
   def newId(): String = scala.util.Random.alphanumeric.take(12).mkString
 
-  /** `existing` is None for a new recipe. `save` sends the draft and reports an error, if any. */
+  def draftOf(r: Recipe): RecipeDraft = RecipeDraft(r.title, r.servings, r.ingredients, r.steps, r.notes, r.sourceUrl, r.tags)
+
+  /** `start` is the recipe being edited, an import, or empty. `save` sends the draft and reports an
+    * error, if any. `importInstead` goes back to the import screen; `warnings` say what an import
+    * couldn't read.
+    */
   def apply(
-    existing: Option[Recipe],
+    start: RecipeDraft,
+    editing: Boolean,
     online: Signal[Boolean],
     save: (RecipeDraft, Option[String] => Unit) => Unit,
     cancel: () => Unit,
+    warnings: Option[List[String]] = None,
+    importInstead: Option[() => Unit] = None,
   ): HtmlElement =
-    val title       = Var(existing.fold("")(_.title))
-    val servings    = Var(existing.flatMap(_.servings).fold("")(_.toString))
-    val ingredients = Var(existing.fold(List.empty[Ingredient])(_.ingredients))
-    val stepsText   = Var(existing.fold("")(r => Forms.stepsText(r.steps)))
-    val steps       = Var(existing.fold(List.empty[Step])(_.steps))
-    val notes       = Var(existing.flatMap(_.notes).getOrElse(""))
-    val sourceUrl   = Var(existing.flatMap(_.sourceUrl).getOrElse(""))
-    val tags        = Var(existing.fold("")(_.tags.mkString(", ")))
+    val title       = Var(start.title)
+    val servings    = Var(start.servings.fold("")(_.toString))
+    val ingredients = Var(start.ingredients)
+    val stepsText   = Var(Forms.stepsText(start.steps))
+    val steps       = Var(start.steps)
+    val notes       = Var(start.notes.getOrElse(""))
+    val sourceUrl   = Var(start.sourceUrl.getOrElse(""))
+    val tags        = Var(start.tags.mkString(", "))
     val saving      = Var(false)
     val error       = Var(Option.empty[String])
 
@@ -51,10 +59,22 @@ object RecipeForm:
       com.raquo.laminar.api.L.label(label, hint.fold(emptyNode)(h => span(cls := "hint", " ", h)), control)
 
     div(
-      h1(if existing.isDefined then "Edit recipe" else "New recipe"),
+      h1(if editing then "Edit recipe" else "New recipe"),
       form(
         cls := "form",
         onSubmit.preventDefault --> (_ => submit()),
+        warnings.fold(emptyNode)(ws =>
+          div(cls := "preview import-result", role := "status",
+            strong("Imported. Check it against the original, then save."),
+            if ws.isEmpty then emptyNode else ul(ws.map(w => li(w))),
+          )
+        ),
+        importInstead.filter(_ => warnings.isEmpty).fold(emptyNode)(back =>
+          button(typ := "button", cls := "text-button", "Import from a link or photos instead", onClick --> { _ =>
+            val started = title.now().nonEmpty || ingredients.now().nonEmpty || stepsText.now().trim.nonEmpty || notes.now().nonEmpty
+            if !started || dom.window.confirm("Leave what you've typed?") then back()
+          })
+        ),
         field("Title", None, input(controlled(value <-- title, onInput.mapToValue --> title), autoCapitalize := "words")),
         field("Servings", None, input(controlled(value <-- servings, onInput.mapToValue --> servings), inputMode := "numeric", pattern := "[0-9]*")),
         ingredientEditor(ingredients),

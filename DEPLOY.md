@@ -51,6 +51,7 @@ grep -E '^[A-Z_]+=.+' deploy.secrets.env | fly secrets import
 | `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET` | Google Cloud console, Google Auth Platform, Clients: the "Billding Software" web client |
 | `AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET` | GitHub, Settings, Developer settings, OAuth Apps, "Billding Software" |
 | `AUTH_SMTP_USER`, `AUTH_SMTP_PASSWORD` | The Google Workspace account that sends sign-in links, and an app password for it (https://myaccount.google.com/apppasswords) |
+| `ANTHROPIC_API_KEY` | Optional: turns on Family Feasts' recipe import (photos and links, read by Claude Haiku). Claude Console (platform.claude.com), API keys, "Family Feasts". Without it the app works and import says it isn't set up |
 | OpenSpaces' Slack settings | Optional: `SLACK_BOT_TOKEN` and `APP_BASE_URL=https://openspaces.billdingsoftware.com` turn Slack on; see `apps/openspaces/SLACK_SETUP_GUIDE.md` |
 
 At least one sign-in method (Google, GitHub or email) must be configured, or the host refuses to start.
