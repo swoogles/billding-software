@@ -1,0 +1,79 @@
+package com.billding.platform.hosting
+
+import zio.*
+import zio.http.*
+
+/** Serves several apps from one process, choosing the app by the request's `Host` header. */
+object Host:
+
+  /** A built app: its routes, plus every hostname that reaches it. */
+  final case class Mounted(name: String, hostnames: Set[String], routes: Routes[Any, Response])
+
+  /** Builds every app, checks no two claim the same hostname, and returns the combined routes.
+    * The apps' resources and background jobs live until the given Scope closes.
+    */
+  def build(config: HostConfig, apps: List[HostedApp]): ZIO[Scope, Throwable, Routes[Any, Response]] =
+    for
+      mounted <- ZIO.foreach(apps) { app =>
+                   val hostnames = app.extraHosts.map(_.toLowerCase) + s"${app.subdomain}.${config.baseDomain}".toLowerCase
+                   ZIO.logInfo(s"Starting app ${app.name} at ${hostnames.toList.sorted.mkString(", ")}") *>
+                     app.routes(AppContext(config.publicUrl(app.subdomain)))
+                       .map(Mounted(app.name, hostnames, _))
+                       .tapErrorCause(cause =>
+                         ZIO.logErrorCause(s"App ${app.name} failed to start", cause)
+                           @@ ZIOAspect.annotated("stage", "app-startup") @@ ZIOAspect.annotated("app", app.name)
+                       )
+                 }
+      _       <- ZIO.fromEither(duplicateHostnames(mounted).toLeft(()))
+                   .mapError(dupes => IllegalStateException(s"More than one app claims these hostnames: $dupes"))
+    yield dispatch(mounted)
+
+  /** Routes that hand each request to the app owning its hostname, or answer 404. */
+  def dispatch(apps: List[Mounted]): Routes[Any, Response] =
+    val byHost: Map[String, Handler[Any, Nothing, Request, Response]] =
+      apps.flatMap { app =>
+        val handler = (app.routes @@ Middleware.logAnnotate("app", app.name)).toHandler
+        app.hostnames.map(_ -> handler)
+      }.toMap
+    Routes(
+      RoutePattern.any -> Handler.fromFunctionHandler[Request] { request =>
+        val hostname = hostnameOf(request)
+        byHost.getOrElse(hostname, notFound(hostname))
+      }
+    )
+
+  private def notFound(hostname: String): Handler[Any, Nothing, Request, Response] =
+    Handler.fromZIO(
+      ZIO.logWarning("No app serves this hostname") @@ ZIOAspect.annotated("hostname", hostname) as
+        Response.text(s"No app is served at $hostname").status(Status.NotFound)
+    )
+
+  /** The request's hostname, lower-cased and without a port. Empty if there is no Host header. */
+  def hostnameOf(request: Request): String =
+    request.headers.get(Header.Host).map(_.hostAddress).getOrElse("").toLowerCase
+
+  private def duplicateHostnames(apps: List[Mounted]): Option[String] =
+    val dupes = apps
+      .flatMap(app => app.hostnames.toList.map(_ -> app.name))
+      .groupMap(_._1)(_._2)
+      .collect { case (host, names) if names.size > 1 => s"$host (${names.mkString(", ")})" }
+    Option.when(dupes.nonEmpty)(dupes.toList.sorted.mkString("; "))
+
+  private val requestLogAnnotations =
+    Middleware.logAnnotate((request: Request) =>
+      Set(
+        zio.LogAnnotation("method", request.method.toString),
+        zio.LogAnnotation("host", hostnameOf(request)),
+        zio.LogAnnotation("path", request.path.encode),
+      )
+    )
+
+  /** Builds the apps and serves them until the process stops. */
+  def serve(config: HostConfig, apps: List[HostedApp]): ZIO[Any, Throwable, Nothing] =
+    ZIO.scoped {
+      for
+        routes  <- build(config, apps)
+        _       <- ZIO.logInfo(s"Serving ${apps.size} app(s) on port ${config.port} under ${config.baseDomain}")
+        nothing <- Server.serve(routes @@ requestLogAnnotations)
+      yield nothing
+    }.provideSome[Any](Server.defaultWith(_.port(config.port)))

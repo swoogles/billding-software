@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Production image for billding-software (today: the OpenSpaces server). Built by `fly deploy` from the repo root, or locally with
+# Production image for billding-software (the host, serving every app by subdomain). Built by `fly deploy` from the repo root, or locally with
 #   docker build --build-arg GIT_SHA=$(git rev-parse HEAD) -t billding-software .
 
 # ---- Build: compile the Scala.js client + service worker and stage the server ----
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/coursier \
     --mount=type=cache,target=/root/.sbt \
     --mount=type=cache,target=/app/target \
     sbt --server -batch stage \
- && cp -r target/out/jvm/scala-*/openspaces-server/universal/stage /stage
+ && cp -r target/out/jvm/scala-*/host/universal/stage /stage
 
 # ---- Runtime ----
 FROM eclipse-temurin:21-jre
@@ -46,4 +46,4 @@ ENV GIT_SHA=${GIT_SHA} \
     PORT=8080 \
     JAVA_OPTS="-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
 EXPOSE 8080
-CMD ["/app/bin/openspaces-server"]
+CMD ["/app/bin/host"]

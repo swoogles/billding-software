@@ -53,6 +53,18 @@ lazy val skipZioHttpIrCheck =
   Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false).withCheckIR(false))
 
 // ---------------------------------------------------------------------------------------------
+// Platform: code every app shares (platform/)
+// ---------------------------------------------------------------------------------------------
+
+// The HostedApp contract and the host that serves every app by subdomain.
+lazy val platformHosting = (project in file("platform/hosting"))
+  .settings(commonSettings)
+  .settings(
+    name := "platform-hosting",
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging),
+  )
+
+// ---------------------------------------------------------------------------------------------
 // OpenSpaces (apps/openspaces)
 // ---------------------------------------------------------------------------------------------
 
@@ -127,7 +139,7 @@ lazy val openspacesServiceworker = (project in file("apps/openspaces/servicework
 
 lazy val openspacesServer = (project in file("apps/openspaces/server"))
   .enablePlugins(JavaAppPackaging, AshScriptPlugin)
-  .dependsOn(openspacesShared.jvm)
+  .dependsOn(openspacesShared.jvm, platformHosting)
   .settings(commonSettings)
   .settings(
     name := "openspaces-server",
@@ -191,19 +203,60 @@ lazy val openspacesServer = (project in file("apps/openspaces/server"))
   )
 
 // ---------------------------------------------------------------------------------------------
+// Family hello (apps/familyhello): a placeholder, and the smallest example of a new app
+// ---------------------------------------------------------------------------------------------
+
+lazy val familyhelloServer = (project in file("apps/familyhello/server"))
+  .dependsOn(platformHosting)
+  .settings(commonSettings)
+  .settings(name := "familyhello-server")
+
+// ---------------------------------------------------------------------------------------------
+// The host (host/): the one deployable, serving every app at its own subdomain
+// ---------------------------------------------------------------------------------------------
+
+lazy val host = (project in file("host"))
+  .enablePlugins(JavaAppPackaging, AshScriptPlugin)
+  .dependsOn(platformHosting, openspacesServer, familyhelloServer)
+  .settings(commonSettings)
+  .settings(
+    name                := "host",
+    Compile / mainClass := Some("com.billding.host.Main"),
+    // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.
+    run / fork          := true,
+    // Every app's apps/<app>/.env, merged. Locally the apps are at http://<subdomain>.localhost:8080.
+    run / envVars := {
+      val log  = streams.value.log
+      val apps = (baseDirectory.value.getParentFile / "apps").listFiles().toList.filter(_.isDirectory).sortBy(_.getName)
+      apps.foldLeft(Map("PORT" -> "8080"))((env, app) => env ++ Dotenv.load(app / ".env", log))
+    },
+    // Production packaging uses full optimized frontend artifacts
+    stage := (stage
+      .dependsOn(openspacesClient / Compile / fullOptJS)
+      .dependsOn(openspacesServiceworker / Compile / fullOptJS)
+      .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
+    // Development run keeps fast frontend artifacts up to date
+    Compile / runReload := ((Compile / runReload)
+      .dependsOn(openspacesClient / Compile / fastOptJS)
+      .dependsOn(openspacesServiceworker / Compile / fastOptJS)
+      .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,
+  )
+
+// ---------------------------------------------------------------------------------------------
 
 lazy val root = (project in file("."))
   .aggregate(
+    platformHosting,
     openspacesShared.js,
     openspacesShared.jvm,
     openspacesClient,
     openspacesAgentview,
     openspacesServiceworker,
     openspacesServer,
+    familyhelloServer,
+    host,
   )
   .settings(
-    name := "billding-software",
-    // The one deployable. Today that is the OpenSpaces server; later, the host that serves every
-    // app by subdomain.
-    stage := (openspacesServer / stage).value,
+    name  := "billding-software",
+    stage := (host / stage).value,
   )

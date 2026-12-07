@@ -1,0 +1,59 @@
+package com.billding.platform.hosting
+
+import zio.*
+import zio.http.*
+import zio.test.*
+
+object HostSpec extends ZIOSpecDefault:
+
+  private def app(appName: String, sub: String, extra: Set[String] = Set.empty): HostedApp =
+    new HostedApp:
+      val name                = appName
+      val subdomain           = sub
+      override val extraHosts = extra
+      def routes(context: AppContext) =
+        ZIO.succeed(Routes(Method.GET / "whoami" -> handler(Response.text(s"$appName ${context.publicUrl}"))))
+
+  private val local = HostConfig(port = 8080, baseDomain = "localhost")
+
+  private def get(routes: Routes[Any, Response], host: String) =
+    routes.runZIO(Request.get(URL.root / "whoami").addHeader(Header.Host(host))).flatMap(_.body.asString)
+
+  def spec = suite("Host")(
+    test("sends each request to the app whose subdomain matches, ignoring port and case") {
+      for
+        routes <- Host.build(local, List(app("a", "alpha"), app("b", "hello.family")))
+        alpha  <- get(routes, "alpha.localhost:8080")
+        family <- get(routes, "Hello.Family.LOCALHOST:8080")
+      yield assertTrue(
+        alpha == "a http://alpha.localhost:8080",
+        family == "b http://hello.family.localhost:8080",
+      )
+    },
+    test("answers 404 for a hostname no app serves") {
+      for
+        routes   <- Host.build(local, List(app("a", "alpha")))
+        response <- routes.runZIO(Request.get(URL.root / "whoami").addHeader(Header.Host("nobody.localhost")))
+      yield assertTrue(response.status == Status.NotFound)
+    },
+    test("serves an app's extra hostnames too") {
+      for
+        routes <- Host.build(local, List(app("a", "alpha", extra = Set("legacy.example.com"))))
+        body   <- get(routes, "legacy.example.com")
+      yield assertTrue(body.startsWith("a "))
+    },
+    test("refuses to start when two apps claim the same hostname") {
+      for exit <- Host.build(local, List(app("a", "same"), app("b", "same"))).exit
+      yield assertTrue(exit.isFailure)
+    },
+    test("uses HTTPS without a port outside localhost") {
+      assertTrue(HostConfig(8080, "billdingsoftware.com").publicUrl("openspaces") == "https://openspaces.billdingsoftware.com")
+    },
+    test("reports a missing or bad PORT by name") {
+      assertTrue(
+        HostConfig.fromEnv(Map.empty) == Left("PORT is not set"),
+        HostConfig.fromEnv(Map("PORT" -> "eighty")).left.exists(_.startsWith("PORT is not a valid port")),
+        HostConfig.fromEnv(Map("PORT" -> "8080")) == Right(HostConfig(8080, "localhost")),
+      )
+    },
+  )
