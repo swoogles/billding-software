@@ -15,10 +15,7 @@ object Host:
   def build(config: HostConfig, apps: List[HostedApp], gatekeeper: Gatekeeper): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       mounted <- ZIO.foreach(apps) { app =>
-                   // The base domain's app answers on www. too, rather than redirecting: browsers
-                   // that cached Netlify's old permanent apex -> www redirect would otherwise loop.
-                   val www       = Option.when(app.subdomain.isEmpty)(s"www.${config.baseDomain}".toLowerCase)
-                   val hostnames = app.extraHosts.map(_.toLowerCase) ++ www + config.hostname(app.subdomain).toLowerCase
+                   val hostnames = app.extraHosts.map(_.toLowerCase) + config.hostname(app.subdomain).toLowerCase
                    val publicUrl = config.publicUrl(app.subdomain)
                    ZIO.logInfo(s"Starting app ${app.name} at ${hostnames.toList.sorted.mkString(", ")} (${app.access})") *>
                      app.routes(AppContext(publicUrl))
@@ -33,9 +30,22 @@ object Host:
                            @@ ZIOAspect.annotated("stage", "app-startup") @@ ZIOAspect.annotated("app", app.name)
                        )
                  }
-      _       <- ZIO.fromEither(duplicateHostnames(mounted).toLeft(()))
+      // www.<domain> is the base domain's app under another name: send people to the one address.
+      www      = apps.find(_.subdomain.isEmpty).map(_ => Mounted("www", Set(s"www.${config.baseDomain}".toLowerCase), wwwRedirect(config)))
+      all      = mounted ++ www
+      _       <- ZIO.fromEither(duplicateHostnames(all).toLeft(()))
                    .mapError(dupes => IllegalStateException(s"More than one app claims these hostnames: $dupes"))
-    yield dispatch(mounted)
+    yield dispatch(all)
+
+  private def wwwRedirect(config: HostConfig): Routes[Any, Response] =
+    Routes(
+      RoutePattern.any -> Handler.fromFunction[Request] { request =>
+        val target = config.publicUrl("") + request.url.relative.encode
+        // 302, not 301: browsers keep a 301 forever, so changing it later would need every visitor
+        // to clear their cache.
+        Response.status(Status.Found).addHeader(Header.Location(URL.decode(target).getOrElse(URL.root)))
+      }
+    )
 
   /** Answers on every hostname, before any app or gate: the process is up and serving. */
   val HealthPath = "/__health"

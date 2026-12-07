@@ -53,9 +53,7 @@ object CentralAuth:
       val base = host.publicUrl(app.subdomain)
       RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp)(s"$base${AuthCore.McpPath}"),
         anyoneSignedIn = app.access == Access.SignedIn, preferredLogin = app.preferredLogin, title = app.title,
-        grantGives = app.grantGives,
-        // The base domain's app also answers on www. (see Host), so it may sign people in there.
-        otherCallbackUrls = Option.when(app.subdomain.isEmpty)(s"${host.publicUrl("www")}${AuthCore.CallbackPath}").toSet)
+        grantGives = app.grantGives)
     }
     ZIO.logInfo(
       s"Central sign-in: ${(providers.map(_.label) ++ sender.map(_ => "email links") ++ Option.when(config.devLogin)("dev login")).mkString(", ")}; " +

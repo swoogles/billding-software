@@ -136,12 +136,8 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
       val returnTo = request.url.relative.encode
       val state    = core.signer.sign(Purpose.State, AppState(returnTo, nonce, t + PendingSeconds))
       val location =
-        s"${core.authUrl}/authorize?app=${Web.encode(app.name)}&redirect_uri=${Web.encode(callbackFor(request, app))}&state=${Web.encode(state)}"
+        s"${core.authUrl}/authorize?app=${Web.encode(app.name)}&redirect_uri=${Web.encode(app.callbackUrl)}&state=${Web.encode(state)}"
       ZIO.succeed(Web.redirect(location).addCookie(Web.cookie(StateCookie, nonce, PendingSeconds.seconds, core.secureCookies)))
-
-  /** The app's callback on the host this request came to: a sign-in comes back where it started. */
-  private def callbackFor(request: Request, app: RegisteredApp): String =
-    app.callbackOn(request.headers.get(Header.Host).map(_.hostAddress).getOrElse(""))
 
   private def callback(request: Request, app: RegisteredApp): UIO[Response] =
     core.now.flatMap { t =>
@@ -152,7 +148,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
           state    <- ZIO.fromEither(core.signer.verify[AppState](Purpose.State, rawState))
           _        <- ZIO.fail("the sign-in took too long").unless(state.expiresAt >= t)
           _        <- ZIO.fail("the sign-in started in another browser").unless(Web.cookieValue(request, StateCookie).contains(state.nonce))
-          email    <- core.redeemCode(code, app, callbackFor(request, app))
+          email    <- core.redeemCode(code, app, app.callbackUrl)
         yield (email, state.returnTo)
       result.foldZIO(
         reason =>

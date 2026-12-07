@@ -20,21 +20,11 @@ final case class RegisteredApp(
   title: String = "",
   /** For a SignedIn app: what a grant adds. Empty: a grant changes nothing there. */
   grantGives: String = "",
-  /** Callbacks on the app's other hostnames (the launcher's www.), each as exact as callbackUrl. */
-  otherCallbackUrls: Set[String] = Set.empty,
 ):
   def displayName: String = if title.nonEmpty then title else name
 
-  /** Codes only ever go to one of the app's own registered callback URLs. */
-  def allowsCallback(url: String): Boolean = url == callbackUrl || otherCallbackUrls.contains(url)
-
-  /** The registered callback on `hostname`, so a sign-in returns to the host it started on (its
-    * state cookie lives there); the main one if none is.
-    */
-  def callbackOn(hostname: String): String =
-    (callbackUrl :: otherCallbackUrls.toList.sorted)
-      .find(url => scala.util.Try(java.net.URI(url).getHost.toLowerCase).toOption.contains(hostname.toLowerCase))
-      .getOrElse(callbackUrl)
+  /** Codes only ever go to the app's own registered callback URL. */
+  def allowsCallback(url: String): Boolean = url == callbackUrl
 
 /** What the auth server and every app's gate share. One per host process. */
 final class AuthCore(

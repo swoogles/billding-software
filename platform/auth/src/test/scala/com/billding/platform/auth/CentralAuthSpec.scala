@@ -275,15 +275,6 @@ object CentralAuthSpec extends ZIOSpecDefault:
         !after.contains("Asking to get in"),
       )
     },
-    test("the base domain's app signs people in on www too, and comes back to www") {
-      for
-        (routes, _) <- world(Map.empty)
-        b           <- browser(routes)
-        landed      <- signIn(b, "http://www.localhost:8080", "someone@example.com").flatMap(text)
-        apex        <- browser(routes)
-        apexLanded  <- signIn(apex, Home, "someone@example.com").flatMap(text)
-      yield assertTrue(landed.contains("Signed in as someone@example.com"), apexLanded.contains("Signed in as someone@example.com"))
-    },
     test("a signed-in-only app lets in anyone signed in, with no grant") {
       for
         (routes, _) <- world(Map.empty)
