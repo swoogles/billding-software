@@ -37,6 +37,14 @@ object HostSpec extends ZIOSpecDefault:
         response <- routes.runZIO(Request.get(URL.root / "whoami").addHeader(Header.Host("nobody.localhost")))
       yield assertTrue(response.status == Status.NotFound)
     },
+    test("answers the health check on any hostname, without reaching an app") {
+      for
+        routes  <- Host.build(local, gatekeeper = Gatekeeper.none, apps = List(app("a", "alpha")))
+        unknown <- routes.runZIO(Request.get(URL.decode(Host.HealthPath).toOption.get).addHeader(Header.Host("172.19.0.2:8080")))
+        none    <- routes.runZIO(Request.get(URL.decode(Host.HealthPath).toOption.get))
+        body    <- unknown.body.asString
+      yield assertTrue(unknown.status == Status.Ok, body == "ok", none.status == Status.Ok)
+    },
     test("serves an app's extra hostnames too") {
       for
         routes <- Host.build(local, gatekeeper = Gatekeeper.none, apps = List(app("a", "alpha", extra = Set("legacy.example.com"))))

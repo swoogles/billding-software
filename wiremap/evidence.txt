@@ -1,5 +1,5 @@
-service open-spaces {
-  at fly.toml | app = "openspaces"
+service billding-software {
+  at fly.toml | app = "billding-software"
   on scala at project/Deps.scala | val scala = "3.9.0"
   call api.github.com at apps/openspaces/server/src/main/scala/co/wtf/openspaces/github/GitHubProfileService.scala | .url(URL.decode("https://api.github.com").getOrElse(throw new Exception("Bad GitHub API URL")))
   call api.open-meteo.com at apps/openspaces/server/src/main/scala/co/wtf/openspaces/weather/WeatherService.scala | URL.decode("https://api.open-meteo.com/v1/forecast").getOrElse(throw new Exception("Bad Open-Meteo URL"))
@@ -14,8 +14,8 @@ service open-spaces {
   write database-url at apps/openspaces/server/src/main/scala/co/wtf/openspaces/db/DbConfig.scala | HikariDataSource(hikariConfig)
 }
 actor operator {
-  call open-spaces at fly.toml | [http_service]
+  call billding-software at fly.toml | [http_service]
 }
 actor user {
-  call open-spaces at fly.toml | [http_service]
+  call billding-software at fly.toml | [http_service]
 }

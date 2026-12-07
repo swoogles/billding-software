@@ -1,3 +1,7 @@
+> **Historical.** A handoff from standalone OpenSpaces, before its move into billding-software. The
+> files it names (`SETUP-CHECKLIST.md`, `scripts/fly-setup.sh`, `deploy.env.example`) are gone;
+> deployment is now the whole repo's: [DEPLOY.md](../../DEPLOY.md).
+
 # Handoff: StickyIcky (OpenSpaces), 2026-12-05
 
 Read this, then `SETUP-CHECKLIST.md`. Everything below is on `main` (last commit before this file: `395bc54`).

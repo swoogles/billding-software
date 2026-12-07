@@ -2,12 +2,19 @@ Can we build an app for open spaces organization?
 
 ---
 
-To run this locally:
-```
-~server/runReload
-```
+OpenSpaces runs inside the billding-software host at `openspaces.<domain>`. To run it locally, from
+the repo root: `sbt ~host/runReload`, then open http://openspaces.localhost:8080. Production
+deployment is the whole repo's: see [DEPLOY.md](../../DEPLOY.md).
 
-Production deployment (Fly.io + Neon): see [DEPLOY.md](DEPLOY.md). To move back to Heroku: [ROLLBACK-HEROKU.md](ROLLBACK-HEROKU.md).
+### Known follow-ups (no rush)
+
+- **Phone download size:** the production client JS is about 15 MB.
+- **`/ticket` status code:** it answers a bad token with 500 instead of 401.
+- **Scala.js pins in `build.sbt`:** the client stays on ZIO 2.1.23 (newer versions break the first
+  sync) and the optimized build skips the IR checker (zio-http 3.12 issue). Each has a note on when
+  to undo it.
+- **Going back to Heroku:** [ROLLBACK-HEROKU.md](ROLLBACK-HEROKU.md) describes the standalone app,
+  before the move into billding-software, and is out of date.
 
 ### MCP server (read-only)
 

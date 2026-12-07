@@ -2,6 +2,7 @@
 **/.env
 **/.env.*
 **/deploy.env
+deploy.secrets.env
 project/zecret
 project/travis-deploy-key
 project/secrets.tar.xz
@@ -20,6 +21,9 @@ apps/openspaces/server/src/main/resources/public/client-fastopt.js.map
 apps/openspaces/server/src/main/resources/public/agentview.js
 apps/openspaces/server/src/main/resources/public/agentview.js.map
 apps/openspaces/server/src/main/resources/public/sw.js
+apps/openspaces/server/src/main/resources/public/sw.js.map
+apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/client-fastopt.js*
+apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/sw.js*
 
 # Local tooling, not needed to build
 

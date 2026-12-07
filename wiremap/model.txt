@@ -1,4 +1,4 @@
-service open-spaces on scala {
+service billding-software on scala {
   call api.github.com
   call api.open-meteo.com
   call client-id
@@ -21,8 +21,8 @@ external slack.com outside
 external smtp.gmail.com outside
 external webhook-url outside
 actor operator {
-  call open-spaces
+  call billding-software
 }
 actor user {
-  call open-spaces
+  call billding-software
 }

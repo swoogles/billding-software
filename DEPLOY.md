@@ -1,0 +1,91 @@
+# Deploying billding-software (Fly.io + Neon)
+
+Production is **one always-on Fly.io machine** (app `billding-software`, region `sjc`) serving every
+app by subdomain of `billdingsoftware.com`, with a **Neon** Postgres database next to it
+(AWS US West 2). Each app keeps its tables in its own schema of that one database.
+
+| Piece | Where |
+|---|---|
+| Fly app | `billding-software`, one machine, 1 GB, shared CPU (`fly.toml`) |
+| Recordings (DistributedDiscussion) | Fly volume `dd_audio` (1 GB), mounted at `/data` |
+| Database | Neon project `my-first-project`, branch `production`, database `billding` (direct, not pooled) |
+| TLS | Fly certificate for `*.billdingsoftware.com` |
+| DNS | Name.com: `*` A/AAAA to the Fly app, plus the `_acme-challenge` CNAME the wildcard certificate needs |
+| Sign-in | Google OAuth client and GitHub OAuth app "Billding Software", both calling back to `https://auth.billdingsoftware.com/callback/{google,github}` |
+
+**Why exactly one machine:** OpenSpaces' WebSocket sessions and scheduler, sign-in state and
+DistributedDiscussion's talking sticks live in the process's memory, and a Fly volume attaches to a
+single machine. `fly.toml` turns auto-stop off; never scale past one machine.
+
+Fly's health check calls `/__health`, which the host answers on any hostname before routing.
+
+## Deploying a change
+
+From the repo root, with `main` checked out and tests passing:
+
+```bash
+fly deploy --ha=false --build-arg GIT_SHA=$(git rev-parse HEAD)
+```
+
+The image builds on Fly's remote builder (sbt and the Scala.js bundles included, about 10 minutes
+cold). Every schema migrates on startup. Watch it come up with `fly logs`: a bad setting stops startup
+with a log line naming the variable (`stage=host-config`, `auth-config`, `dd-config`).
+
+Roll back with `fly releases` and `fly deploy --image <image of a good release>`.
+
+## Settings
+
+Non-secret settings are in `fly.toml` under `[env]`: `PORT`, `BASE_DOMAIN`, `DD_AUDIO_DIR`.
+Everything else is a Fly secret, kept locally in `deploy.secrets.env` at the repo root
+(gitignored, never in the image) and loaded with:
+
+```bash
+grep -E '^[A-Z_]+=.+' deploy.secrets.env | fly secrets import
+```
+
+| Secret | What |
+|---|---|
+| `DATABASE_URL` | Neon direct connection string for the `billding` database: `neon connection-string production --database-name billding --role-name neondb_owner` |
+| `AUTH_SIGNING_KEY` | `openssl rand -base64 32`. Changing it signs everyone out |
+| `AUTH_ADMIN_EMAILS` | Comma-separated. Admins use every app and manage grants at `https://auth.billdingsoftware.com/admin` |
+| `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET` | Google Cloud console, Google Auth Platform, Clients: the "Billding Software" web client |
+| `AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET` | GitHub, Settings, Developer settings, OAuth Apps, "Billding Software" |
+| `AUTH_SMTP_USER`, `AUTH_SMTP_PASSWORD` | The Google Workspace account that sends sign-in links, and an app password for it (https://myaccount.google.com/apppasswords) |
+| OpenSpaces' Slack settings | Optional: `SLACK_BOT_TOKEN` and `APP_BASE_URL=https://openspaces.billdingsoftware.com` turn Slack on; see `apps/openspaces/SLACK_SETUP_GUIDE.md` |
+
+At least one sign-in method (Google, GitHub or email) must be configured, or the host refuses to start.
+
+## Setting it up from nothing
+
+What was done once, in order, should it need redoing:
+
+1. `fly apps create billding-software`, then `fly volumes create dd_audio --size 1 --region sjc`.
+2. `fly ips allocate-v4 --shared` and `fly ips allocate-v6`.
+3. Neon: create the `billding` database on the production branch (owner `neondb_owner`), and put its
+   direct connection string in `deploy.secrets.env`.
+4. Create the Google OAuth client (type "Web application", authorized redirect URI
+   `https://auth.billdingsoftware.com/callback/google`) and the GitHub OAuth app (callback URL
+   `https://auth.billdingsoftware.com/callback/github`). Put both ids and secrets in `deploy.secrets.env`.
+5. Fill in the rest of `deploy.secrets.env` (see Settings), import it, and deploy.
+6. `fly certs add "*.billdingsoftware.com"`. It prints the DNS records to create at Name.com:
+   `A` and `AAAA` for `*`, and a `CNAME` for `_acme-challenge`. Leave the existing MX records, the
+   apex and `www` forwarding, and the `OSSRH-66331` TXT record (Maven Central verification) as they are.
+   `fly certs check "*.billdingsoftware.com"` shows when the certificate is issued.
+
+## After a deploy: smoke test
+
+- `https://auth.billdingsoftware.com`: sign in with Google, with GitHub, and by email link.
+- As an admin, grant family members `group:family` at `/admin`; they should then reach
+  `https://hello.family.billdingsoftware.com`.
+- `https://discuss.billdingsoftware.com`: start a discussion, share the invite, join it from a phone as
+  someone else, record, and play back the episode draft.
+- `https://openspaces.billdingsoftware.com`: sign in (GitHub first), and connect Claude to
+  `https://openspaces.billdingsoftware.com/mcp` as a custom connector.
+
+## Operating
+
+- Logs: `fly logs`. Structured lines carry `stage` and `app` annotations.
+- Shell: `fly ssh console`. Recordings are under `/data/distributed-discussion/audio`.
+- The volume has Fly's daily snapshots (`fly volumes snapshots list dd_audio`).
+- The database: Neon console, or `psql` with the connection string; each app's tables are in its own
+  schema (`public` for OpenSpaces, `auth`, `distributed_discussion`).

@@ -1,5 +1,9 @@
 # Going back to Heroku
 
+> **Out of date.** This describes standalone OpenSpaces. Since its move into billding-software it runs
+> inside the host (`host/`), deployed as a whole by [DEPLOY.md](../../DEPLOY.md); a Heroku setup would
+> have to run that host instead, with `BASE_DOMAIN` and every app's settings.
+
 Use this if Fly.io doesn't work out. The code runs on both hosts unchanged, so this is
 account and config work only: no code changes and no data migration.
 

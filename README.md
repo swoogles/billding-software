@@ -62,4 +62,6 @@ sbt ~host/runReload               # every app: http://openspaces.localhost:8080,
 sbt stage                         # production build of the deployable
 ```
 
+Production (Fly.io + Neon, one machine for every app): [DEPLOY.md](DEPLOY.md).
+
 Secrets and personal data never go in git: they live in each app's `.env` locally and in Fly secrets in production.

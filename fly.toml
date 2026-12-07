@@ -1,21 +1,30 @@
-# Fly.io config for StickyIcky (OpenSpaces). First-time setup: scripts/fly-setup.sh
-# Docs: https://fly.io/docs/reference/configuration/
+# Fly.io config for billding-software: one machine serving every app by subdomain.
+# Setup and deploys: DEPLOY.md. Docs: https://fly.io/docs/reference/configuration/
 
-app = "openspaces"        # scripts/fly-setup.sh rewrites this if you pick another name
-primary_region = "sjc"     # San Jose: nearest to Neon aws-us-west-2 (den is deprecated on Fly)
+app = "billding-software"
+primary_region = "sjc"     # San Jose: nearest to Neon aws-us-west-2
 
 [build]
   dockerfile = "Dockerfile"
 
 [env]
   PORT = "8080"
-  # APP_BASE_URL, DATABASE_URL, GitHub/Slack credentials are Fly secrets (see deploy.env.example)
+  BASE_DOMAIN = "billdingsoftware.com"
+  DD_AUDIO_DIR = "/data/distributed-discussion/audio"
+  # DATABASE_URL, AUTH_* and OpenSpaces' Slack settings are Fly secrets (see DEPLOY.md)
+
+# DistributedDiscussion's recordings. A volume belongs to one machine, which suits this app:
+# it runs exactly one (see [http_service]).
+[mounts]
+  source = "dd_audio"
+  destination = "/data"
 
 [http_service]
   internal_port = 8080
   force_https = true
-  # Exactly one always-on machine: WebSocket sessions, location sharing and the
-  # auto-scheduler live in this process's memory. Do not let Fly stop it or add more.
+  # Exactly one always-on machine: OpenSpaces' WebSocket sessions and scheduler, sign-in
+  # state and DistributedDiscussion's talking sticks live in this process's memory, and the
+  # recordings volume attaches to one machine. Do not let Fly stop it or add more.
   auto_stop_machines = "off"
   auto_start_machines = true
   min_machines_running = 1
@@ -26,13 +35,13 @@ primary_region = "sjc"     # San Jose: nearest to Neon aws-us-west-2 (den is dep
     hard_limit = 1000
 
   [[http_service.checks]]
-    grace_period = "60s"   # JVM startup + Flyway migrations (+ a sleeping Neon waking up)
+    grace_period = "90s"   # JVM startup + three schemas' migrations (+ a sleeping Neon waking up)
     interval = "30s"
     timeout = "5s"
     method = "GET"
-    path = "/api/version"
+    path = "/__health"     # answered by the host for any hostname (Fly's checker sends none of ours)
 
 [[vm]]
-  memory = "512mb"
+  memory = "1gb"          # three apps in one JVM, plus ffmpeg processing recordings
   cpu_kind = "shared"
   cpus = 1

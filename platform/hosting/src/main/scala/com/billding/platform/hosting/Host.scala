@@ -34,6 +34,9 @@ object Host:
                    .mapError(dupes => IllegalStateException(s"More than one app claims these hostnames: $dupes"))
     yield dispatch(mounted)
 
+  /** Answers on every hostname, before any app or gate: the process is up and serving. */
+  val HealthPath = "/__health"
+
   /** Routes that hand each request to the app owning its hostname, or answer 404. */
   def dispatch(apps: List[Mounted]): Routes[Any, Response] =
     val byHost: Map[String, Handler[Any, Nothing, Request, Response]] =
@@ -44,9 +47,12 @@ object Host:
     Routes(
       RoutePattern.any -> Handler.fromFunctionHandler[Request] { request =>
         val hostname = hostnameOf(request)
-        // Only the gate may say who is signed in: drop any claim the client sent.
-        byHost.getOrElse(hostname, notFound(hostname))
-          .contramap[Request](SignedInUser.stripClaims)
+        // The platform's health check (Fly's) uses no app's hostname: answer it here, for any host.
+        if request.method == Method.GET && request.path.encode == HealthPath then Handler.succeed(Response.text("ok"))
+        else
+          // Only the gate may say who is signed in: drop any claim the client sent.
+          byHost.getOrElse(hostname, notFound(hostname))
+            .contramap[Request](SignedInUser.stripClaims)
       }
     )
 
