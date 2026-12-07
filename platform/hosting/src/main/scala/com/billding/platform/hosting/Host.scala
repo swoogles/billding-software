@@ -84,4 +84,9 @@ object Host:
         _       <- ZIO.logInfo(s"Serving ${apps.size} app(s) on port ${config.port} under ${config.baseDomain}")
         nothing <- Server.serve(routes @@ requestLogAnnotations)
       yield nothing
-    }.provideSome[Any](Server.defaultWith(_.port(config.port)))
+    }.provideSome[Any](Server.defaultWith(_.port(config.port).disableRequestStreaming(MaxRequestBytes)))
+
+  /** zio-http refuses bodies over 100 KB by default, less than a 30-second recording for
+    * DistributedDiscussion. Requests are still read whole into memory, so keep this modest.
+    */
+  val MaxRequestBytes: Int = 10 * 1024 * 1024

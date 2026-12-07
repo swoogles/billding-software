@@ -10,6 +10,7 @@ import zio.http.*
 object SignedInUser:
   val HeaderName       = "X-Billding-Email"
   val GitHubLoginHeader = "X-Billding-GitHub-Login"
+  val GrantedHeader     = "X-Billding-Granted"
 
   def email(request: Request): Option[String] = request.headers.get(HeaderName)
 
@@ -18,10 +19,19 @@ object SignedInUser:
     */
   def githubLogin(request: Request): Option[String] = request.headers.get(GitHubLoginHeader)
 
+  /** Whether the person holds a grant for this app (or is an admin), as opposed to merely being
+    * signed in. Lets an `Access.SignedIn` app keep some actions to the people it was granted to,
+    * e.g. DistributedDiscussion lets anyone join by invite but only grant holders start a discussion.
+    * Always true in a members-only app, since nobody else gets in.
+    */
+  def isGranted(request: Request): Boolean = request.headers.get(GrantedHeader).contains("true")
+
   /** The request with every identity header removed. */
   def stripClaims(request: Request): Request =
-    request.removeHeader(HeaderName).removeHeader(GitHubLoginHeader)
+    request.removeHeader(HeaderName).removeHeader(GitHubLoginHeader).removeHeader(GrantedHeader)
 
   /** What the gate adds to a request it lets through. */
-  def claim(request: Request, email: String, githubLogin: Option[String]): Request =
-    githubLogin.foldLeft(stripClaims(request).addHeader(HeaderName, email))((r, login) => r.addHeader(GitHubLoginHeader, login))
+  def claim(request: Request, email: String, githubLogin: Option[String], granted: Boolean = false): Request =
+    val claimed = stripClaims(request).addHeader(HeaderName, email)
+    val withGrant = if granted then claimed.addHeader(GrantedHeader, "true") else claimed
+    githubLogin.foldLeft(withGrant)((r, login) => r.addHeader(GitHubLoginHeader, login))

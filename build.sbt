@@ -196,12 +196,56 @@ lazy val familyhelloServer = (project in file("apps/familyhello/server"))
   )
 
 // ---------------------------------------------------------------------------------------------
+// DistributedDiscussion (apps/distributeddiscussion): asynchronous podcasting
+// ---------------------------------------------------------------------------------------------
+
+// Its server serves the bundles from resources/distributeddiscussion/, not public/: every app's
+// resources share one classpath in the host, and OpenSpaces already has public/index.html.
+def ddJs(name: String) = Def.setting {
+  fileConverter.value.toVirtualFile(
+    (baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "distributeddiscussion" / name).toPath
+  )
+}
+
+lazy val distributeddiscussionClient = (project in file("apps/distributeddiscussion/client"))
+  .enablePlugins(ScalaJSPlugin)
+  .settings(commonSettings)
+  .settings(
+    name := "distributeddiscussion-client",
+    Compile / fastOptJS / artifactPath := ddJs("client-fastopt.js").value,
+    Compile / fullOptJS / artifactPath := ddJs("client-fastopt.js").value,
+    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    scalaJSUseMainModuleInitializer := true,
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
+    libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
+  )
+
+lazy val distributeddiscussionServiceworker = (project in file("apps/distributeddiscussion/serviceworker"))
+  .enablePlugins(ScalaJSPlugin)
+  .settings(
+    name := "distributeddiscussion-serviceworker",
+    Compile / fastOptJS / artifactPath := ddJs("sw.js").value,
+    Compile / fullOptJS / artifactPath := ddJs("sw.js").value,
+    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    scalaJSUseMainModuleInitializer := true,
+    libraryDependencies += Deps.scalajsDom,
+  )
+
+lazy val distributeddiscussionServer = (project in file("apps/distributeddiscussion/server"))
+  .dependsOn(platformHosting, platformDb)
+  .settings(commonSettings)
+  .settings(
+    name := "distributeddiscussion-server",
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.magnum, Deps.zioHttpTestkit % Test),
+  )
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(JavaAppPackaging, AshScriptPlugin)
-  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer)
+  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer)
   .settings(commonSettings)
   .settings(
     name                := "host",
@@ -218,11 +262,15 @@ lazy val host = (project in file("host"))
     },
     // Production packaging uses full optimized frontend artifacts
     stage := (stage
+      .dependsOn(distributeddiscussionClient / Compile / fullOptJS)
+      .dependsOn(distributeddiscussionServiceworker / Compile / fullOptJS)
       .dependsOn(openspacesClient / Compile / fullOptJS)
       .dependsOn(openspacesServiceworker / Compile / fullOptJS)
       .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
     // Development run keeps fast frontend artifacts up to date
     Compile / runReload := ((Compile / runReload)
+      .dependsOn(distributeddiscussionClient / Compile / fastOptJS)
+      .dependsOn(distributeddiscussionServiceworker / Compile / fastOptJS)
       .dependsOn(openspacesClient / Compile / fastOptJS)
       .dependsOn(openspacesServiceworker / Compile / fastOptJS)
       .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,
@@ -242,6 +290,9 @@ lazy val root = (project in file("."))
     openspacesServiceworker,
     openspacesServer,
     familyhelloServer,
+    distributeddiscussionClient,
+    distributeddiscussionServiceworker,
+    distributeddiscussionServer,
     host,
   )
   .settings(

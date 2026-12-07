@@ -61,7 +61,13 @@ final class AuthCore(
     * groups.
     */
   def allows(email: String, app: RegisteredApp): Task[Boolean] =
-    if isAdmin(email) || app.anyoneSignedIn then ZIO.succeed(true)
+    if app.anyoneSignedIn then ZIO.succeed(true) else hasGrant(email, app)
+
+  /** Whether `email` was granted the app itself: an admin, or a grant of everything, the app, or
+    * one of its groups. Unlike [[allows]], being signed in to an `Access.SignedIn` app isn't enough.
+    */
+  def hasGrant(email: String, app: RegisteredApp): Task[Boolean] =
+    if isAdmin(email) then ZIO.succeed(true)
     else
       val accepted = Set("all", s"app:${app.name}") ++ app.groups.map(g => s"group:$g")
       grants.targetsFor(email).map(_.exists(accepted.contains))

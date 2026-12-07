@@ -9,6 +9,14 @@ import scala.util.Try
 
 /** Where the shared Postgres database is. Every app keeps its tables in a schema of its own. */
 final case class DbSettings(jdbcUrl: String, user: String, password: String):
+  /** The same database, with unqualified table names resolving to `schema`, for an app whose SQL
+    * doesn't name its schema. Its pool then only ever sees that app's tables.
+    */
+  def inSchema(schema: String): DbSettings =
+    require(schema.matches("[a-z_][a-z0-9_]*"), s"not a plain schema name: $schema")
+    val separator = if jdbcUrl.contains("?") then "&" else "?"
+    copy(jdbcUrl = s"$jdbcUrl${separator}currentSchema=$schema")
+
   override def toString = s"DbSettings($jdbcUrl, user=$user, password=<${password.length} chars>)"
 
 object DbSettings:

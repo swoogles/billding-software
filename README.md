@@ -5,6 +5,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 | App | Path | Status |
 |---|---|---|
 | OpenSpaces | `apps/openspaces` | `openspaces.<domain>`, anyone signed in (GitHub preferred, Google as fallback), then its own approval list. Moved in from swoogles/OpenSpaces; its own docs live in that folder and still describe its old standalone deploy |
+| DistributedDiscussion | `apps/distributeddiscussion` | `discuss.<domain>`, asynchronous podcasting. Anyone signed in can join a discussion through an invite link; only people granted the app start discussions. Recordings live in `DD_AUDIO_DIR` (a Fly volume in production) and ffmpeg cleans them up. Moved in from swoogles/DistributedDiscussion |
 | Family hello | `apps/familyhello` | `hello.family.<domain>`, family only. A placeholder, and the smallest example of an app |
 | Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 
@@ -15,7 +16,8 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 - `apps/<app>/`: one folder per app, with its docs, its local `.env` (gitignored), and its subprojects.
 - `platform/hosting`: the `HostedApp` contract and the host that picks an app by the request's `Host` header.
 - `platform/auth`: central sign-in (the auth server, grants, and the gate in front of members-only apps).
-- `platform/db`: the shared Postgres pool; each app migrates its own schema from `classpath:db/<schema>`.
+- `platform/db`: the shared Postgres pool; each app migrates its own schema from `classpath:db/<schema>`. An app whose SQL doesn't name its schema opens its pool with `DbSettings.inSchema(schema)`.
+- Static files: every app's resources share one classpath in the host, so an app other than OpenSpaces keeps its files under its own resource folder (e.g. `resources/distributeddiscussion/`), not `public/`.
 - `host/`: the one deployable (`com.billding.host.Main`), listing every app. `Dockerfile` and `fly.toml` build and run it.
 - `wiremap/`: the architecture model, checked on every pull request.
 
@@ -25,7 +27,7 @@ Each app declares `access`:
 
 - `Access.Public`: no sign-in (the auth server itself).
 - `Access.Members(groups)`: signed in, and granted the app, one of its groups, or everything.
-- `Access.SignedIn`: signed in, no grant needed; the app decides what each person may do (OpenSpaces and its approval list).
+- `Access.SignedIn`: signed in, no grant needed; the app decides what each person may do (OpenSpaces and its approval list). `SignedInUser.isGranted(request)` tells it whether the person also holds a grant for it, so it can keep some actions to them (DistributedDiscussion: starting a discussion).
 
 The host puts every non-public app behind central sign-in, so an app can't forget to.
 
@@ -56,7 +58,7 @@ Settings are listed in `.env.example`.
 
 ```bash
 sbt test                          # every app's tests (builds the JS bundles the E2E suite needs)
-sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://hello.family.localhost:8080, http://auth.localhost:8080
+sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://hello.family.localhost:8080, http://discuss.localhost:8080, http://auth.localhost:8080
 sbt stage                         # production build of the deployable
 ```
 

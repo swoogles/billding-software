@@ -1,6 +1,7 @@
 package com.billding.host
 
 import co.wtf.openspaces.OpenSpacesApp
+import com.billding.dd.DistributedDiscussionApp
 import com.billding.familyhello.FamilyHelloApp
 import com.billding.platform.auth.CentralAuth
 import com.billding.platform.hosting.{Host, HostConfig, HostLogging, HostedApp}
@@ -15,6 +16,7 @@ object Main extends ZIOAppDefault:
   val apps: List[HostedApp] = List(
     OpenSpacesApp,
     FamilyHelloApp,
+    DistributedDiscussionApp,
   )
 
   override val bootstrap: ZLayer[ZIOAppArgs, Any, Any] = HostLogging.bootstrap

@@ -25,6 +25,7 @@ object CentralAuthSpec extends ZIOSpecDefault:
             s"$appName sees ${SignedInUser.email(r).getOrElse("nobody")}" + SignedInUser.githubLogin(r).fold("")(l => s" (github $l)")
           )),
           Method.POST / "change" -> handler((r: Request) => Response.text("changed")),
+          Method.GET / "granted" -> handler((r: Request) => Response.text(SignedInUser.isGranted(r).toString)),
         ))
 
   private val publicApp: HostedApp = new HostedApp:
@@ -242,6 +243,22 @@ object CentralAuthSpec extends ZIOSpecDefault:
         page        <- b.send(Request.get(URL.decode(s"$Conference/").toOption.get).addHeader(SignedInUser.GitHubLoginHeader, "torvalds"))
         body        <- text(page)
       yield assertTrue(body == "conference sees someone@example.com")
+    },
+    test("a SignedIn app learns who holds a grant for it, and nobody can claim one with the header") {
+      def granted(b: Browser) =
+        b.send(Request.get(URL.decode(s"$Conference/granted").toOption.get).addHeader(SignedInUser.GrantedHeader, "true")).flatMap(text)
+      for
+        (routes, _) <- world(Map("host@example.com" -> Set("app:conference")))
+        holder      <- browser(routes)
+        _           <- signIn(holder, Conference, "host@example.com")
+        guest       <- browser(routes)
+        _           <- signIn(guest, Conference, "guest@example.com")
+        admin       <- browser(routes)
+        _           <- signIn(admin, Conference, "bill@example.com")
+        h           <- granted(holder)
+        g           <- granted(guest)
+        a           <- granted(admin)
+      yield assertTrue(h == "true", g == "false", a == "true")
     },
     test("dev login can't be turned on outside localhost") {
       assertTrue(

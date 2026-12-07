@@ -17,6 +17,8 @@ apps/*/server/src/main/resources/public/agentview.js
 apps/*/server/src/main/resources/public/agentview.js.map
 apps/*/server/src/main/resources/public/sw.js
 apps/*/server/src/main/resources/public/sw.js.map
+apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/client-fastopt.js*
+apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/sw.js*
 
 # Editors and tooling
 .bsp/

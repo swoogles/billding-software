@@ -28,10 +28,18 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
           Handler.fromZIO(result.flatMap {
             case Right(email) =>
               // The GitHub account linked to this person, if any, so apps can prefer it.
-              core.identities.githubLogin(email).option.map(login => Right((email, login.flatten)))
+              val githubLogin = core.identities.githubLogin(email).option.map(_.flatten)
+              // In a members-only app everyone let through holds a grant; only SignedIn apps ask.
+              val granted =
+                if !registered.anyoneSignedIn then ZIO.succeed(true)
+                else core.hasGrant(email, registered).tapErrorCause(cause =>
+                  ZIO.logWarningCause("Couldn't check the grant; treating as not granted", cause)
+                    @@ ZIOAspect.annotated("stage", "gate-grant") @@ ZIOAspect.annotated("app", app.name)
+                ).orElseSucceed(false)
+              githubLogin.zipPar(granted).map((login, g) => Right((email, login, g)))
             case Left(denied) => ZIO.succeed(Left(denied))
           }).flatMap {
-            case Right((email, githubLogin)) => appRoutes.contramap[Request](SignedInUser.claim(_, email, githubLogin))
+            case Right((email, githubLogin, granted)) => appRoutes.contramap[Request](SignedInUser.claim(_, email, githubLogin, granted))
             case Left(denied)                => Handler.succeed(denied)
           }
         registered.mcpResource match
