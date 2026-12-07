@@ -1,0 +1,90 @@
+package com.billding.platform.auth
+
+import zio.*
+
+/** A members-only app the auth server may sign people in to: codes for it only ever go to its
+  * exact callback URL.
+  */
+final case class RegisteredApp(name: String, groups: Set[String], callbackUrl: String)
+
+/** What the auth server and every app's gate share. One per host process. */
+final class AuthCore(
+  val config: AuthConfig,
+  val signer: Signer,
+  val grants: GrantStore,
+  val providers: List[LoginProvider],
+  /** The auth server's own origin, e.g. https://auth.billdingsoftware.com. */
+  val authUrl: String,
+  val secureCookies: Boolean,
+  apps: Map[String, RegisteredApp],
+  usedCodes: Ref[Map[String, Long]],
+):
+  import AuthCore.*
+
+  def app(name: String): Option[RegisteredApp] = apps.get(name)
+
+  def provider(id: String): Option[LoginProvider] = providers.find(_.id == id)
+
+  val now: UIO[Long] = Clock.instant.map(_.getEpochSecond)
+
+  def isAdmin(email: String): Boolean = config.admins.contains(Grant.normalizeEmail(email))
+
+  /** Whether `email` may use the app: an admin, or a grant of everything, the app, or one of its
+    * groups.
+    */
+  def allows(email: String, app: String, groups: Set[String]): Task[Boolean] =
+    if isAdmin(email) then ZIO.succeed(true)
+    else
+      val accepted = Set("all", s"app:$app") ++ groups.map(g => s"group:$g")
+      grants.targetsFor(email).map(_.exists(accepted.contains))
+
+  /** A one-time code saying `email` signed in, for `app` only, valid for a minute. */
+  def issueCode(email: String, app: RegisteredApp): UIO[String] =
+    now.map(t => signer.sign(Purpose.Code, SignInCode(email, app.name, app.callbackUrl, t + CodeSeconds, Signer.randomNonce())))
+
+  /** The email a code speaks for, if it is genuine, for this app and callback, unexpired and
+    * unused. Each code works once.
+    */
+  def redeemCode(code: String, app: RegisteredApp): IO[String, String] =
+    for
+      t       <- now
+      grant   <- ZIO.fromEither(signer.verify[SignInCode](Purpose.Code, code))
+      _       <- ZIO.fail("the code is for another app").unless(grant.app == app.name)
+      _       <- ZIO.fail("the code is for another address").unless(grant.redirectUri == app.callbackUrl)
+      _       <- ZIO.fail("the code has expired").unless(grant.expiresAt >= t)
+      fresh   <- usedCodes.modify { used =>
+                   val live = used.filter((_, expiresAt) => expiresAt >= t)
+                   if live.contains(grant.nonce) then (false, live) else (true, live.updated(grant.nonce, grant.expiresAt))
+                 }
+      _       <- ZIO.fail("the code was already used").unless(fresh)
+    yield grant.email
+
+object AuthCore:
+  val CodeSeconds: Long    = 60
+  val PendingSeconds: Long = 10 * 60
+  val SessionSeconds: Long = 30L * 24 * 60 * 60
+
+  /** Cookies on the auth server. */
+  val CentralCookie = "bs_auth"
+  val LoginCookie   = "bs_login"
+
+  /** Cookies on each app: host-only, so no app ever sees another's. */
+  val SessionCookie = "bs_session"
+  val StateCookie   = "bs_state"
+
+  /** Where an app receives its sign-in code, and where it signs out. */
+  val CallbackPath = "/auth/callback"
+  val LogoutPath   = "/auth/logout"
+
+  def make(
+    config: AuthConfig,
+    grants: GrantStore,
+    providers: List[LoginProvider],
+    authUrl: String,
+    secureCookies: Boolean,
+    apps: List[RegisteredApp],
+  ): UIO[AuthCore] =
+    Ref.make(Map.empty[String, Long]).map(used =>
+      AuthCore(config, Signer(config.signingKey), grants, providers, authUrl.stripSuffix("/"), secureCookies,
+        apps.map(a => a.name -> a).toMap, used)
+    )

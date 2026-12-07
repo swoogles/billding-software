@@ -3,6 +3,8 @@ service open-spaces on scala {
   call api.open-meteo.com
   call client-id
   call github.com
+  call oauth2.googleapis.com
+  call openidconnect.googleapis.com
   call slack.com
   call webhook-url
   write database-url
@@ -12,6 +14,8 @@ external api.github.com outside
 external api.open-meteo.com outside
 external client-id outside
 external github.com outside
+external oauth2.googleapis.com outside
+external openidconnect.googleapis.com outside
 external slack.com outside
 external webhook-url outside
 actor operator {

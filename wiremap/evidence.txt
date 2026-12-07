@@ -5,6 +5,8 @@ service open-spaces {
   call api.open-meteo.com at apps/openspaces/server/src/main/scala/co/wtf/openspaces/weather/WeatherService.scala | URL.decode("https://api.open-meteo.com/v1/forecast").getOrElse(throw new Exception("Bad Open-Meteo URL"))
   call client-id at apps/openspaces/server/src/main/scala/co/wtf/openspaces/mcp/oauth/ClientResolver.scala | response <- ZIO.scoped(client.request(Request.get(target).addHeader(Header.Accept(MediaType.application.json))))
   call github.com at apps/openspaces/server/src/main/scala/co/wtf/openspaces/BackendAuth.scala | .decode("https://github.com/login/oauth/access_token")
+  call oauth2.googleapis.com at platform/auth/src/main/scala/com/billding/platform/auth/LoginProvider.scala | tokenUrl <- ZIO.fromEither(URL.decode("https://oauth2.googleapis.com/token"))
+  call openidconnect.googleapis.com at platform/auth/src/main/scala/com/billding/platform/auth/LoginProvider.scala | infoUrl  <- ZIO.fromEither(URL.decode("https://openidconnect.googleapis.com/v1/userinfo"))
   call slack.com at apps/openspaces/server/src/main/scala/co/wtf/openspaces/slack/SlackClient.scala | private val slackApiUrl = URL.decode("https://slack.com/api").getOrElse(throw new Exception("Bad Slack API URL"))
   call webhook-url at apps/openspaces/server/src/main/scala/co/wtf/openspaces/mcp/ScheduleEvents.scala | McpEvents.withWebhooks(config)(handlers*).orDieWith(e => IllegalStateException(e.toString))
   write database-url at apps/openspaces/server/src/main/scala/co/wtf/openspaces/db/DbConfig.scala | HikariDataSource(hikariConfig)

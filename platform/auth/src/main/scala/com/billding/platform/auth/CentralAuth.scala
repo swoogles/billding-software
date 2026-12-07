@@ -1,0 +1,47 @@
+package com.billding.platform.auth
+
+import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.hosting.{Access, HostConfig, HostedApp}
+import zio.*
+import zio.http.*
+
+/** Everything a host needs for central sign-in: the auth server app and the gate for
+  * members-only apps.
+  */
+final case class CentralAuth(app: AuthApp, gate: AuthGate, core: AuthCore)
+
+object CentralAuth:
+  val Subdomain = "auth"
+
+  /** Builds central sign-in for `apps` from the environment. Fails at startup, naming each bad
+    * variable, rather than serving a half-working sign-in.
+    */
+  def fromEnv(host: HostConfig, env: Map[String, String], apps: List[HostedApp]): ZIO[Scope, Throwable, CentralAuth] =
+    for
+      config   <- ZIO.fromEither(AuthConfig.fromEnv(env, host.isLocal))
+                    .tapError(problems => ZIO.foreachDiscard(problems)(p => ZIO.logError(p) @@ ZIOAspect.annotated("stage", "auth-config")))
+                    .mapError(problems => IllegalStateException(s"Auth configuration: ${problems.mkString("; ")}"))
+      settings <- ZIO.fromEither(DbSettings.fromEnv(env))
+                    .tapError(problem => ZIO.logError(problem) @@ ZIOAspect.annotated("stage", "db-config"))
+                    .mapError(IllegalStateException(_))
+      pool     <- Database.pool(settings)
+      _        <- Database.migrate(pool, "auth")
+      client   <- Client.default.build.map(_.get[Client])
+      core     <- make(host, config, GrantStore.Postgres(pool), client, apps)
+    yield CentralAuth(AuthApp(core), AuthGate(core), core)
+
+  /** Central sign-in with the given grants: also what tests use. */
+  def make(host: HostConfig, config: AuthConfig, grants: GrantStore, client: Client, apps: List[HostedApp]): UIO[AuthCore] =
+    val providers =
+      config.google.map(LoginProvider.Google(_, client)).toList ++
+        config.github.map(LoginProvider.GitHub(_, client)).toList
+    val registered = apps.collect { case app if app.access != Access.Public =>
+      val groups = app.access match
+        case Access.Members(groups) => groups
+        case Access.Public          => Set.empty[String]
+      RegisteredApp(app.name, groups, s"${host.publicUrl(app.subdomain)}${AuthCore.CallbackPath}")
+    }
+    ZIO.logInfo(
+      s"Central sign-in: ${(providers.map(_.label) ++ Option.when(config.devLogin)("dev login")).mkString(", ")}; " +
+        s"members-only apps: ${registered.map(_.name).mkString(", ")}"
+    ) *> AuthCore.make(config, grants, providers, host.publicUrl(Subdomain), secureCookies = !host.isLocal, registered)

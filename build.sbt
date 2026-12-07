@@ -64,6 +64,23 @@ lazy val platformHosting = (project in file("platform/hosting"))
     libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging),
   )
 
+// The shared Postgres database: a connection pool and per-app schema migrations.
+lazy val platformDb = (project in file("platform/db"))
+  .settings(commonSettings)
+  .settings(
+    name := "platform-db",
+    libraryDependencies ++= Seq(Deps.zio, Deps.postgres, Deps.hikari, Deps.flyway, Deps.flywayPostgres),
+  )
+
+// Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
+lazy val platformAuth = (project in file("platform/auth"))
+  .dependsOn(platformHosting, platformDb)
+  .settings(commonSettings)
+  .settings(
+    name := "platform-auth",
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test),
+  )
+
 // ---------------------------------------------------------------------------------------------
 // OpenSpaces (apps/openspaces)
 // ---------------------------------------------------------------------------------------------
@@ -217,18 +234,20 @@ lazy val familyhelloServer = (project in file("apps/familyhello/server"))
 
 lazy val host = (project in file("host"))
   .enablePlugins(JavaAppPackaging, AshScriptPlugin)
-  .dependsOn(platformHosting, openspacesServer, familyhelloServer)
+  .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer)
   .settings(commonSettings)
   .settings(
     name                := "host",
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.
     run / fork          := true,
-    // Every app's apps/<app>/.env, merged. Locally the apps are at http://<subdomain>.localhost:8080.
+    // The repo's own .env (host and auth settings), then every app's apps/<app>/.env, merged.
+    // Locally the apps are at http://<subdomain>.localhost:8080.
     run / envVars := {
       val log  = streams.value.log
-      val apps = (baseDirectory.value.getParentFile / "apps").listFiles().toList.filter(_.isDirectory).sortBy(_.getName)
-      apps.foldLeft(Map("PORT" -> "8080"))((env, app) => env ++ Dotenv.load(app / ".env", log))
+      val root = baseDirectory.value.getParentFile
+      val apps = (root / "apps").listFiles().toList.filter(_.isDirectory).sortBy(_.getName)
+      apps.foldLeft(Map("PORT" -> "8080") ++ Dotenv.load(root / ".env", log))((env, app) => env ++ Dotenv.load(app / ".env", log))
     },
     // Production packaging uses full optimized frontend artifacts
     stage := (stage
@@ -247,6 +266,8 @@ lazy val host = (project in file("host"))
 lazy val root = (project in file("."))
   .aggregate(
     platformHosting,
+    platformDb,
+    platformAuth,
     openspacesShared.js,
     openspacesShared.jvm,
     openspacesClient,

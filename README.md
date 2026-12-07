@@ -5,7 +5,8 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 | App | Path | Status |
 |---|---|---|
 | OpenSpaces | `apps/openspaces` | `openspaces.<domain>`. Moved in from swoogles/OpenSpaces; its own docs live in that folder |
-| Family hello | `apps/familyhello` | `hello.family.<domain>`. A placeholder, and the smallest example of an app |
+| Family hello | `apps/familyhello` | `hello.family.<domain>`, family only. A placeholder, and the smallest example of an app |
+| Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 
 ## Layout
 
@@ -13,8 +14,20 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 - `build.sbt`: every app's subprojects. Subproject ids carry the app's name as a prefix (`openspacesServer`, `openspacesClient`, ...).
 - `apps/<app>/`: one folder per app, with its docs, its local `.env` (gitignored), and its subprojects.
 - `platform/hosting`: the `HostedApp` contract and the host that picks an app by the request's `Host` header.
+- `platform/auth`: central sign-in (the auth server, grants, and the gate in front of members-only apps).
+- `platform/db`: the shared Postgres pool; each app migrates its own schema from `classpath:db/<schema>`.
 - `host/`: the one deployable (`com.billding.host.Main`), listing every app. `Dockerfile` and `fly.toml` build and run it.
 - `wiremap/`: the architecture model, checked on every pull request.
+
+## Who can use what
+
+Each app declares `access`: `Access.Public` (it handles sign-in itself, or needs none) or `Access.Members(groups)`. The host puts every members-only app behind central sign-in, so an app can't forget to.
+
+- People sign in once at `auth.<domain>` (Google or GitHub; locally, any email with `AUTH_DEV_LOGIN=true`). Each app then gets its own host-only session cookie, so no app sees another's.
+- Access is checked on every request against the `auth.grants` table: `all`, `group:<group>` (e.g. `group:family`) or `app:<name>`. Admins (`AUTH_ADMIN_EMAILS`) can use everything and manage grants at `auth.<domain>/admin`.
+- A members-only app reads who is signed in with `SignedInUser.email(request)`.
+
+Settings are listed in `.env.example`.
 
 ## Adding an app
 
@@ -28,7 +41,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 
 ```bash
 sbt test                          # every app's tests (builds the JS bundles the E2E suite needs)
-sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://hello.family.localhost:8080
+sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://hello.family.localhost:8080, http://auth.localhost:8080
 sbt ~openspacesServer/runReload   # OpenSpaces alone, on any hostname (with Caddy and ngrok, as before)
 sbt stage                         # production build of the deployable
 ```

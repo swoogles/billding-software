@@ -11,6 +11,7 @@ object HostSpec extends ZIOSpecDefault:
       val name                = appName
       val subdomain           = sub
       override val extraHosts = extra
+      val access              = Access.Public
       def routes(context: AppContext) =
         ZIO.succeed(Routes(Method.GET / "whoami" -> handler(Response.text(s"$appName ${context.publicUrl}"))))
 
@@ -22,7 +23,7 @@ object HostSpec extends ZIOSpecDefault:
   def spec = suite("Host")(
     test("sends each request to the app whose subdomain matches, ignoring port and case") {
       for
-        routes <- Host.build(local, List(app("a", "alpha"), app("b", "hello.family")))
+        routes <- Host.build(local, gatekeeper = Gatekeeper.none, apps = List(app("a", "alpha"), app("b", "hello.family")))
         alpha  <- get(routes, "alpha.localhost:8080")
         family <- get(routes, "Hello.Family.LOCALHOST:8080")
       yield assertTrue(
@@ -32,18 +33,42 @@ object HostSpec extends ZIOSpecDefault:
     },
     test("answers 404 for a hostname no app serves") {
       for
-        routes   <- Host.build(local, List(app("a", "alpha")))
+        routes   <- Host.build(local, gatekeeper = Gatekeeper.none, apps = List(app("a", "alpha")))
         response <- routes.runZIO(Request.get(URL.root / "whoami").addHeader(Header.Host("nobody.localhost")))
       yield assertTrue(response.status == Status.NotFound)
     },
     test("serves an app's extra hostnames too") {
       for
-        routes <- Host.build(local, List(app("a", "alpha", extra = Set("legacy.example.com"))))
+        routes <- Host.build(local, gatekeeper = Gatekeeper.none, apps = List(app("a", "alpha", extra = Set("legacy.example.com"))))
         body   <- get(routes, "legacy.example.com")
       yield assertTrue(body.startsWith("a "))
     },
     test("refuses to start when two apps claim the same hostname") {
-      for exit <- Host.build(local, List(app("a", "same"), app("b", "same"))).exit
+      for exit <- Host.build(local, gatekeeper = Gatekeeper.none, apps = List(app("a", "same"), app("b", "same"))).exit
+      yield assertTrue(exit.isFailure)
+    },
+    test("wraps members-only apps with the gatekeeper and leaves public ones alone") {
+      val marking = new Gatekeeper:
+        def protect(app: HostedApp, groups: Set[String], publicUrl: String, routes: Routes[Any, Response]) =
+          Routes(Method.GET / "whoami" -> handler(Response.text(s"gated ${app.name} ${groups.mkString(",")}")))
+      val members = new HostedApp:
+        val name      = "fam"
+        val subdomain = "fam"
+        val access    = Access.Members(Set("family"))
+        def routes(context: AppContext) = ZIO.succeed(Routes.empty)
+      for
+        routes <- Host.build(local, List(app("a", "alpha"), members), marking)
+        open   <- get(routes, "alpha.localhost")
+        gated  <- get(routes, "fam.localhost")
+      yield assertTrue(open.startsWith("a "), gated == "gated fam family")
+    },
+    test("refuses to start a members-only app with no gatekeeper") {
+      val members = new HostedApp:
+        val name      = "fam"
+        val subdomain = "fam"
+        val access    = Access.Members(Set("family"))
+        def routes(context: AppContext) = ZIO.succeed(Routes.empty)
+      for exit <- Host.build(local, List(members), Gatekeeper.none).exit
       yield assertTrue(exit.isFailure)
     },
     test("uses HTTPS without a port outside localhost") {

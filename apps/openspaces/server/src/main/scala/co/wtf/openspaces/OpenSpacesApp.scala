@@ -9,7 +9,7 @@ import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.activities.ActivityService
 import co.wtf.openspaces.location.LocationService
 import co.wtf.openspaces.slack._
-import com.billding.platform.hosting.{AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, HostedApp}
 import zio._
 import zio.http._
 import zio.http.endpoint.openapi._
@@ -18,6 +18,9 @@ import zio.http.endpoint.openapi._
 object OpenSpacesApp extends HostedApp {
   val name      = "openspaces"
   val subdomain = "openspaces"
+  // For now OpenSpaces keeps its own GitHub sign-in and approval list. Moving it to central
+  // sign-in comes later.
+  val access    = Access.Public
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] = {
     // The app's public URL: MCP's OAuth issuer and resource, and where the schedule view loads from.

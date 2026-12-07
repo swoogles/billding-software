@@ -12,12 +12,18 @@ object Host:
   /** Builds every app, checks no two claim the same hostname, and returns the combined routes.
     * The apps' resources and background jobs live until the given Scope closes.
     */
-  def build(config: HostConfig, apps: List[HostedApp]): ZIO[Scope, Throwable, Routes[Any, Response]] =
+  def build(config: HostConfig, apps: List[HostedApp], gatekeeper: Gatekeeper): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       mounted <- ZIO.foreach(apps) { app =>
                    val hostnames = app.extraHosts.map(_.toLowerCase) + s"${app.subdomain}.${config.baseDomain}".toLowerCase
-                   ZIO.logInfo(s"Starting app ${app.name} at ${hostnames.toList.sorted.mkString(", ")}") *>
-                     app.routes(AppContext(config.publicUrl(app.subdomain)))
+                   val publicUrl = config.publicUrl(app.subdomain)
+                   ZIO.logInfo(s"Starting app ${app.name} at ${hostnames.toList.sorted.mkString(", ")} (${app.access})") *>
+                     app.routes(AppContext(publicUrl))
+                       .flatMap(routes =>
+                         app.access match
+                           case Access.Public          => ZIO.succeed(routes)
+                           case Access.Members(groups) => ZIO.attempt(gatekeeper.protect(app, groups, publicUrl, routes))
+                       )
                        .map(Mounted(app.name, hostnames, _))
                        .tapErrorCause(cause =>
                          ZIO.logErrorCause(s"App ${app.name} failed to start", cause)
@@ -38,7 +44,9 @@ object Host:
     Routes(
       RoutePattern.any -> Handler.fromFunctionHandler[Request] { request =>
         val hostname = hostnameOf(request)
+        // Only the gate may say who is signed in: drop any claim the client sent.
         byHost.getOrElse(hostname, notFound(hostname))
+          .contramap[Request](_.removeHeader(SignedInUser.HeaderName))
       }
     )
 
@@ -69,10 +77,10 @@ object Host:
     )
 
   /** Builds the apps and serves them until the process stops. */
-  def serve(config: HostConfig, apps: List[HostedApp]): ZIO[Any, Throwable, Nothing] =
+  def serve(config: HostConfig, apps: List[HostedApp], gatekeeper: Gatekeeper): ZIO[Any, Throwable, Nothing] =
     ZIO.scoped {
       for
-        routes  <- build(config, apps)
+        routes  <- build(config, apps, gatekeeper)
         _       <- ZIO.logInfo(s"Serving ${apps.size} app(s) on port ${config.port} under ${config.baseDomain}")
         nothing <- Server.serve(routes @@ requestLogAnnotations)
       yield nothing

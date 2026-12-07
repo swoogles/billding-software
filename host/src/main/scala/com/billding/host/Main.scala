@@ -2,11 +2,13 @@ package com.billding.host
 
 import co.wtf.openspaces.OpenSpacesApp
 import com.billding.familyhello.FamilyHelloApp
+import com.billding.platform.auth.CentralAuth
 import com.billding.platform.hosting.{Host, HostConfig, HostLogging, HostedApp}
 import zio.*
 
-/** The one deployable: every app, each at its own subdomain. Adding an app means adding it here
-  * and to the `host` project's dependencies in build.sbt.
+/** The one deployable: every app, each at its own subdomain, with central sign-in at
+  * auth.<domain>. Adding an app means adding it here and to the `host` project's dependencies in
+  * build.sbt.
   */
 object Main extends ZIOAppDefault:
 
@@ -18,8 +20,12 @@ object Main extends ZIOAppDefault:
   override val bootstrap: ZLayer[ZIOAppArgs, Any, Any] = HostLogging.bootstrap
 
   override def run =
-    ZIO
-      .fromEither(HostConfig.fromEnv(sys.env))
-      .mapError(problem => IllegalStateException(s"Host configuration: $problem"))
-      .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "host-config"))
-      .flatMap(config => Host.serve(config, apps))
+    ZIO.scoped {
+      for
+        config <- ZIO.fromEither(HostConfig.fromEnv(sys.env))
+                    .mapError(problem => IllegalStateException(s"Host configuration: $problem"))
+                    .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "host-config"))
+        auth   <- CentralAuth.fromEnv(config, sys.env, apps)
+        served <- Host.serve(config, auth.app :: apps, auth.gate)
+      yield served
+    }

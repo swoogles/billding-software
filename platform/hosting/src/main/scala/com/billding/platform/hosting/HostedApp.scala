@@ -9,7 +9,7 @@ import zio.http.*
   * each request to the app whose subdomain matches the request's `Host` header.
   */
 trait HostedApp:
-  /** Short name used in logs. */
+  /** Short name used in logs and in grants (`app:<name>`). */
   def name: String
 
   /** The label(s) in front of the base domain, e.g. "openspaces" or "hello.family". */
@@ -17,6 +17,11 @@ trait HostedApp:
 
   /** Further full hostnames this app answers on, e.g. a legacy custom domain. */
   def extraHosts: Set[String] = Set.empty
+
+  /** Who may use the app. No default, so every app states it. The host enforces it: a members-only
+    * app's routes only ever see signed-in people with a grant for it.
+    */
+  def access: Access
 
   /** Acquires the app's resources and starts its background jobs, then returns its routes.
     *
@@ -26,8 +31,26 @@ trait HostedApp:
     */
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]]
 
+/** Who may use an app. */
+enum Access:
+  /** Anyone. The app does its own sign-in, or needs none. */
+  case Public
+
+  /** Signed-in people granted this app, one of these groups, or everything. */
+  case Members(groups: Set[String])
+
 /** What the host tells an app about where it is served. */
 final case class AppContext(
   /** The app's public origin, with no trailing slash, e.g. "https://openspaces.billdingsoftware.com". */
   publicUrl: String,
 )
+
+/** Puts members-only apps behind sign-in. The host wraps every such app's routes with it. */
+trait Gatekeeper:
+  def protect(app: HostedApp, groups: Set[String], publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response]
+
+object Gatekeeper:
+  /** For hosts with only public apps (and tests): refuses to serve a members-only app at all. */
+  val none: Gatekeeper = new Gatekeeper:
+    def protect(app: HostedApp, groups: Set[String], publicUrl: String, routes: Routes[Any, Response]) =
+      throw IllegalStateException(s"App ${app.name} is members-only, but this host has no sign-in")
