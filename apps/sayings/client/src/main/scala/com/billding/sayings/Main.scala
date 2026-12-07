@@ -8,7 +8,7 @@ import scala.concurrent.{Future, Promise}
 import scala.scalajs.js
 import scala.scalajs.js.Thenable.Implicits.*
 
-/** Morgan's sayings: write one down, and read them all back. */
+/** Our daughter's sayings: write one down, and read them all back. */
 object Main:
 
   final case class Saying(id: String, text: String, authorName: String, createdAt: String, photos: List[String], mine: Boolean)
@@ -21,6 +21,8 @@ object Main:
   private var loaded   = false
   private val count    = Var(Option.empty[Int])
   private val birthDate = Var(Option.empty[js.Date])
+  // From the server (SAYINGS_CHILD_NAME), so her name isn't in this public code.
+  private val title    = Var("Sayings")
   private val random   = Var(Option.empty[Saying])
   // The saying just written, shown on the home view in place of the random one.
   private val justSaved = Var(Option.empty[Saying])
@@ -64,6 +66,7 @@ object Main:
   private def loadAbout(): Unit =
     getJson("/api/about").onComplete(_.foreach { d =>
       count.set(Some(d.count.asInstanceOf[Int]))
+      d.title.asInstanceOf[js.UndefOr[String]].foreach { t => title.set(t); dom.document.title = t }
       d.birthDate.asInstanceOf[js.UndefOr[String]].toOption.foreach(b => birthDate.set(Some(new js.Date(s"${b}T00:00:00"))))
     })
 
@@ -199,7 +202,7 @@ object Main:
   private def app: HtmlElement =
     div(
       cls := "page",
-      h1(a(href := "#", "Morgan's sayings")),
+      h1(a(href := "#", child.text <-- title.signal)),
       child.maybe <-- error.signal.map(_.map(e => p(cls := "error", e, onClick --> (_ => error.set(None))))),
       child <-- showAll.signal.map(if _ then allView else homeView),
     )

@@ -8,14 +8,15 @@ import zio.http.*
 import java.nio.file.{Files, Path, Paths}
 import scala.util.Try
 
-/** Things Morgan says, written down by her parents, at sayings.family.<domain>. Replaces an
+/** Things our daughter says, written down by her parents, at sayings.family.<domain>. Replaces an
   * email thread: one entry per saying, with who wrote it, when, and any photos.
   */
 object SayingsApp extends HostedApp:
   val name      = "sayings"
   val subdomain = "sayings.family"
-  override val title       = "Morgan's sayings"
-  override val description = "The funny and sweet things Morgan says"
+  // Her name is the SAYINGS_CHILD_NAME secret, not code: the repo is public.
+  override def title: String       = titleFor(childName(sys.env))
+  override val description: String = "The funny and sweet things she says"
   val access    = Access.Members(Set("family"))
 
   val Schema = "sayings"
@@ -36,7 +37,7 @@ object SayingsApp extends HostedApp:
       store     = SayingsStore(pool, dir)
       _        <- Importer.run(store, dir)
       _        <- ZIO.logInfo(s"Sayings photos are kept in $dir/photos")
-    yield Api(store, birthDate(sys.env)).routes
+    yield Api(store, birthDate(sys.env), childName(sys.env)).routes
 
   /** SAYINGS_DIR: where photos (and any import) live. Required in production, where it must be on
     * the persistent volume; locally it defaults to ~/.billding/sayings.
@@ -52,6 +53,11 @@ object SayingsApp extends HostedApp:
     */
   def birthDate(env: Map[String, String]): Option[java.time.LocalDate] =
     env.get("SAYINGS_BIRTHDATE").map(_.trim).flatMap(d => Try(java.time.LocalDate.parse(d)).toOption)
+
+  /** SAYINGS_CHILD_NAME: whose sayings these are, for the title. Optional. */
+  def childName(env: Map[String, String]): Option[String] = env.get("SAYINGS_CHILD_NAME").map(_.trim).filter(_.nonEmpty)
+
+  def titleFor(name: Option[String]): String = name.fold("Sayings")(n => s"$n's sayings")
 
   private def isLocal(context: AppContext) =
     val host = java.net.URI(context.publicUrl).getHost

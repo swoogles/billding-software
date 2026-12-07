@@ -10,7 +10,7 @@ import java.util.UUID
 /** The page and its API. Only family gets this far (the gate checks), and who is writing comes
   * from the gate, never from the request.
   */
-final class Api(store: SayingsStore, birthDate: Option[java.time.LocalDate] = None):
+final class Api(store: SayingsStore, birthDate: Option[java.time.LocalDate] = None, childName: Option[String] = None):
   import Api.*
 
   /** Ends a request early with this response. */
@@ -45,7 +45,7 @@ final class Api(store: SayingsStore, birthDate: Option[java.time.LocalDate] = No
     for
       _       <- email(request)
       entries <- store.all
-    yield Response.json(About(entries.size, birthDate.map(_.toString)).toJson)
+    yield Response.json(About(entries.size, birthDate.map(_.toString), SayingsApp.titleFor(childName)).toJson)
 
   /** One saying at random, other than `not` when there's a choice: the landing page's surprise. */
   private def random(request: Request) =
@@ -149,11 +149,11 @@ final class Api(store: SayingsStore, birthDate: Option[java.time.LocalDate] = No
 object Api:
   val MaxPhotoBytes: Int = 9 * 1024 * 1024
 
-  final case class About(count: Int, birthDate: Option[String]) derives JsonEncoder
+  final case class About(count: Int, birthDate: Option[String], title: String) derives JsonEncoder
 
   final case class EntryView(id: String, text: String, authorName: String, createdAt: String, photos: List[String], mine: Boolean)
       derives JsonEncoder
 
-  /** A first name from an email: "hali.frasure@…" is "Hali", "bill@…" is "Bill". */
+  /** A first name from an email: "jane.doe@…" is "Jane", "bill@…" is "Bill". */
   def nameFrom(email: String): String =
     email.takeWhile(c => c != '@' && c != '.' && c != '+').capitalize

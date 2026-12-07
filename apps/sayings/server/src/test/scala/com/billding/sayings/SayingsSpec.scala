@@ -19,8 +19,14 @@ object SayingsSpec extends ZIOSpecDefault:
         SayingsApp.birthDate(Map("SAYINGS_BIRTHDATE" -> "Jan 31")).isEmpty,
       )
     },
+    test("the title names her only when SAYINGS_CHILD_NAME is set") {
+      assertTrue(
+        SayingsApp.titleFor(SayingsApp.childName(Map("SAYINGS_CHILD_NAME" -> "Ada"))) == "Ada's sayings",
+        SayingsApp.titleFor(SayingsApp.childName(Map.empty)) == "Sayings",
+      )
+    },
     test("a writer's name comes from their email until they pick one") {
-      assertTrue(Api.nameFrom("hali.frasure@example.com") == "Hali", Api.nameFrom("bill@example.com") == "Bill")
+      assertTrue(Api.nameFrom("jane.doe@example.com") == "Jane", Api.nameFrom("bill@example.com") == "Bill")
     },
     test("imported photos get their type from the file name") {
       assertTrue(Importer.contentTypeOf("IMG_1.JPG") == "image/jpeg", Importer.contentTypeOf("a.png") == "image/png")

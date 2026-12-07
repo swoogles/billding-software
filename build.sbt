@@ -240,7 +240,7 @@ lazy val distributeddiscussionServer = (project in file("apps/distributeddiscuss
   )
 
 // ---------------------------------------------------------------------------------------------
-// Morgan's sayings (apps/sayings): the family's notebook of things Morgan says
+// Sayings (apps/sayings): the family's notebook of things our daughter says
 // ---------------------------------------------------------------------------------------------
 
 lazy val sayingsClient = (project in file("apps/sayings/client"))
