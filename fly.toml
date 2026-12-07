@@ -35,7 +35,7 @@ primary_region = "sjc"     # San Jose: nearest to Neon aws-us-west-2
     hard_limit = 1000
 
   [[http_service.checks]]
-    grace_period = "90s"   # JVM startup + three schemas' migrations (+ a sleeping Neon waking up)
+    grace_period = "60s"   # Fly's maximum. JVM startup + three schemas' migrations (+ a sleeping Neon waking up)
     interval = "30s"
     timeout = "5s"
     method = "GET"
