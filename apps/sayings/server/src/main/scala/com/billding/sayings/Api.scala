@@ -10,7 +10,7 @@ import java.util.UUID
 /** The page and its API. Only family gets this far (the gate checks), and who is writing comes
   * from the gate, never from the request.
   */
-final class Api(store: SayingsStore):
+final class Api(store: SayingsStore, birthDate: Option[java.time.LocalDate] = None):
   import Api.*
 
   /** Ends a request early with this response. */
@@ -39,6 +39,25 @@ final class Api(store: SayingsStore):
 
   private def view(e: Entry, me: String) =
     EntryView(e.id.toString, e.text, e.authorName, e.createdAt.toString, e.photos.map(_.id.toString), e.authorEmail == me)
+
+  /** What the landing page needs: how many sayings there are, and her birthday for ages. */
+  private def about(request: Request) =
+    for
+      _       <- email(request)
+      entries <- store.all
+    yield Response.json(About(entries.size, birthDate.map(_.toString)).toJson)
+
+  /** One saying at random, other than `not` when there's a choice: the landing page's surprise. */
+  private def random(request: Request) =
+    for
+      me      <- email(request)
+      entries <- store.all
+      not      = request.queryParam("not")
+      pool     = entries.filterNot(e => not.contains(e.id.toString)) match
+                   case Nil  => entries
+                   case some => some
+      pick    <- ZIO.randomWith(_.nextIntBounded(pool.size.max(1)))
+    yield pool.lift(pick).fold(Response.json("null"))(e => Response.json(view(e, me).toJson))
 
   private def list(request: Request) =
     for
@@ -118,6 +137,8 @@ final class Api(store: SayingsStore):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                                         -> handler(resource("index.html", MediaType.text.html)),
     Method.GET / "client.js"                                -> handler(resource("client.js", MediaType.application.javascript)),
+    Method.GET / "api" / "about"                            -> handler((r: Request) => handle("sayings-about")(about(r))),
+    Method.GET / "api" / "entries" / "random"               -> handler((r: Request) => handle("sayings-random")(random(r))),
     Method.GET / "api" / "entries"                          -> handler((r: Request) => handle("sayings-list")(list(r))),
     Method.POST / "api" / "entries"                         -> handler((r: Request) => handle("sayings-add")(add(r))),
     Method.POST / "api" / "entries" / string("id") / "photos" -> handler((id: String, r: Request) => handle("sayings-photos")(addPhotos(id, r))),
@@ -127,6 +148,8 @@ final class Api(store: SayingsStore):
 
 object Api:
   val MaxPhotoBytes: Int = 9 * 1024 * 1024
+
+  final case class About(count: Int, birthDate: Option[String]) derives JsonEncoder
 
   final case class EntryView(id: String, text: String, authorName: String, createdAt: String, photos: List[String], mine: Boolean)
       derives JsonEncoder

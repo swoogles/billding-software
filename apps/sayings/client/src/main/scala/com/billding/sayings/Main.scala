@@ -15,8 +15,16 @@ object Main:
 
   private val NameKey = "sayings.authorName"
 
+  // The full list loads only when someone asks for it (the #all view).
   private val sayings  = Var(List.empty[Saying])
-  private val loading  = Var(true)
+  private val loading  = Var(false)
+  private var loaded   = false
+  private val count    = Var(Option.empty[Int])
+  private val birthDate = Var(Option.empty[js.Date])
+  private val random   = Var(Option.empty[Saying])
+  // The saying just written, shown on the home view in place of the random one.
+  private val justSaved = Var(Option.empty[Saying])
+  private val showAll  = Var(dom.window.location.hash == "#all")
   private val error    = Var(Option.empty[String])
   private val draft    = Var("")
   private val files    = Var(List.empty[dom.File])
@@ -27,7 +35,13 @@ object Main:
   private val fileInputKey = Var(0)
 
   def main(args: Array[String]): Unit =
-    load()
+    loadAbout()
+    loadRandom()
+    if showAll.now() then loadAll()
+    dom.window.addEventListener("hashchange", (_: dom.Event) => {
+      showAll.set(dom.window.location.hash == "#all")
+      if showAll.now() then loadAll()
+    })
     render(dom.document.getElementById("app"), app)
 
   // ---- Talking to the server ----
@@ -44,14 +58,31 @@ object Main:
       Future.failed(Exception(message))
     }
 
-  private def load(): Unit =
-    dom.fetch("/api/entries").toFuture
-      .flatMap(r => if r.ok then r.json().toFuture else failure(r))
-      .map(_.asInstanceOf[js.Array[js.Dynamic]].toList.map(parse))
-      .onComplete { result =>
-        loading.set(false)
-        result.fold(e => error.set(Some(s"Couldn't load the sayings: ${e.getMessage}")), sayings.set)
-      }
+  private def getJson(url: String): Future[js.Dynamic] =
+    dom.fetch(url).toFuture.flatMap(r => if r.ok then r.json().toFuture else failure(r)).map(_.asInstanceOf[js.Dynamic])
+
+  private def loadAbout(): Unit =
+    getJson("/api/about").onComplete(_.foreach { d =>
+      count.set(Some(d.count.asInstanceOf[Int]))
+      d.birthDate.asInstanceOf[js.UndefOr[String]].toOption.foreach(b => birthDate.set(Some(new js.Date(s"${b}T00:00:00"))))
+    })
+
+  private def loadRandom(): Unit =
+    val not = random.now().fold("")(s => s"?not=${s.id}")
+    getJson(s"/api/entries/random$not").onComplete(_.fold(
+      e => error.set(Some(s"Couldn't load a saying: ${e.getMessage}")),
+      d => random.set(Option(d).filterNot(js.isUndefined).filter(_ != null).map(parse)),
+    ))
+
+  private def loadAll(): Unit =
+    if !loaded then
+      loading.set(true)
+      getJson("/api/entries")
+        .map(_.asInstanceOf[js.Array[js.Dynamic]].toList.map(parse))
+        .onComplete { result =>
+          loading.set(false)
+          result.fold(e => error.set(Some(s"Couldn't load the sayings: ${e.getMessage}")), all => { loaded = true; sayings.set(all) })
+        }
 
   /** Phone photos are big: shrink each to at most 2000 pixels on its longest side, as a JPEG. */
   private def shrink(file: dom.File): Future[dom.Blob] =
@@ -98,7 +129,10 @@ object Main:
           result.fold(
             e => error.set(Some(s"Not saved: ${e.getMessage}")),
             created => {
-              sayings.update(parse(created.asInstanceOf[js.Dynamic]) :: _)
+              val saying = parse(created.asInstanceOf[js.Dynamic])
+              if loaded then sayings.update(saying :: _)
+              justSaved.set(Some(saying))
+              count.update(_.map(_ + 1))
               draft.set("")
               files.set(Nil)
               fileInputKey.update(_ + 1)
@@ -118,7 +152,11 @@ object Main:
         .flatMap(r => if r.ok then r.json().toFuture else failure(r))
         .onComplete(_.fold(
           e => error.set(Some(s"Photo not added: ${e.getMessage}")),
-          updated => { val u = parse(updated.asInstanceOf[js.Dynamic]); sayings.update(_.map(s => if s.id == u.id then u else s)) },
+          updated => {
+            val u = parse(updated.asInstanceOf[js.Dynamic])
+            def swap(o: Option[Saying]) = o.map(s => if s.id == u.id then u else s)
+            sayings.update(_.map(s => if s.id == u.id then u else s)); random.update(swap); justSaved.update(swap)
+          },
         ))
 
   private def delete(saying: Saying): Unit =
@@ -127,7 +165,12 @@ object Main:
       init.method = dom.HttpMethod.DELETE
       dom.fetch(s"/api/entries/${saying.id}", init).toFuture
         .flatMap(r => if r.ok then Future.unit else failure(r))
-        .onComplete(_.fold(e => error.set(Some(s"Not deleted: ${e.getMessage}")), _ => sayings.update(_.filterNot(_.id == saying.id))))
+        .onComplete(_.fold(e => error.set(Some(s"Not deleted: ${e.getMessage}")), _ => {
+          sayings.update(_.filterNot(_.id == saying.id))
+          count.update(_.map(_ - 1))
+          if random.now().exists(_.id == saying.id) then loadRandom()
+          if justSaved.now().exists(_.id == saying.id) then justSaved.set(None)
+        }))
 
   private def rename(): Unit =
     Option(dom.window.prompt("Your name, shown on what you write:", name.now())).map(_.trim).filter(_.nonEmpty).foreach { n =>
@@ -141,12 +184,45 @@ object Main:
     new js.Date(iso).asInstanceOf[js.Dynamic]
       .toLocaleString(js.undefined, js.Dynamic.literal(dateStyle = "medium", timeStyle = "short")).asInstanceOf[String]
 
+  /** How old she was on that date: "2 years, 4 months old", or "5 months old" before her first. */
+  private def ageOn(iso: String, born: js.Date): String =
+    val d      = new js.Date(iso)
+    var months = (d.getFullYear() - born.getFullYear()) * 12 + (d.getMonth() - born.getMonth())
+    if d.getDate() < born.getDate() then months -= 1
+    val (y, m) = (months.toInt / 12, months.toInt % 12)
+    def plural(n: Int, unit: String) = s"$n $unit${if n == 1 then "" else "s"}"
+    if months < 0 then "before she was born"
+    else if y == 0 then s"${plural(m, "month")} old"
+    else if m == 0 then s"${plural(y, "year")} old"
+    else s"${plural(y, "year")}, ${plural(m, "month")} old"
+
   private def app: HtmlElement =
     div(
       cls := "page",
-      h1("Morgan's sayings"),
-      compose,
+      h1(a(href := "#", "Morgan's sayings")),
       child.maybe <-- error.signal.map(_.map(e => p(cls := "error", e, onClick --> (_ => error.set(None))))),
+      child <-- showAll.signal.map(if _ then allView else homeView),
+    )
+
+  private def homeView: HtmlElement =
+    div(
+      compose,
+      child.maybe <-- justSaved.signal.map(_.map(s => div(h2("Saved"), card(s)))),
+      div(
+        cls := "section-head",
+        h2("From the archive"),
+        button(cls := "small", "Another", onClick --> (_ => loadRandom())),
+      ),
+      child <-- random.signal.map(_.fold[HtmlElement](p(cls := "muted", "Nothing written down yet."))(card)),
+      a(
+        cls := "see-all", href := "#all",
+        child.text <-- count.signal.map(_.fold("See all the sayings")(n => s"See all $n sayings")),
+      ),
+    )
+
+  private def allView: HtmlElement =
+    div(
+      a(href := "#", cls := "back", "← Write one down"),
       div(
         cls := "toolbar",
         input(
@@ -203,13 +279,18 @@ object Main:
   private def card(s: Saying): HtmlElement =
     div(
       cls := "card",
+      div(
+        cls := "when",
+        span(cls := "date", when(s.createdAt)),
+        child.maybe <-- birthDate.signal.map(_.map(b => span(cls := "age", ageOn(s.createdAt, b)))),
+      ),
       Option.when(s.text.nonEmpty)(p(cls := "text", s.text)),
       Option.when(s.photos.nonEmpty)(
         div(cls := "photos", s.photos.map(id => a(href := s"/photos/$id", target := "_blank", img(src := s"/photos/$id", loadingAttr := "lazy", alt := "photo"))))
       ),
       div(
         cls := "meta",
-        span(s"${s.authorName} · ${when(s.createdAt)}"),
+        span(s"written by ${s.authorName}"),
         label(cls := "link", "add photo",
           input(typ := "file", accept := "image/*", multiple := true, display := "none",
             onChange.mapToFiles --> (fs => addPhotos(s, fs.toList)))),

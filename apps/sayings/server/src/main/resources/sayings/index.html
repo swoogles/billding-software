@@ -6,7 +6,10 @@
   <title>Morgan's sayings</title>
   <meta name="theme-color" content="#7a4bd1">
   <style>
-    :root { color-scheme: light dark; --accent: #7a4bd1; --line: #ddd; --muted: #777; }
+    :root { color-scheme: light dark; --accent: #7a4bd1; --accent-soft: #efe7fb; --line: #e2e2e2; --muted: #777; --card: #fff; }
+    @media (prefers-color-scheme: dark) { :root { --accent: #b59af0; --accent-soft: #2d2342; --line: #3a3a3a; --card: #1e1e1e; } }
+    body { background: #f6f4fa; }
+    @media (prefers-color-scheme: dark) { body { background: #121212; } }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; line-height: 1.45; }
     .page { max-width: 36rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
     h1 { font-size: 1.6rem; margin: .5rem 0 1rem; color: var(--accent); }
@@ -20,12 +23,24 @@
     .save:disabled { opacity: .45; cursor: default; }
     .muted, .count { color: var(--muted); font-size: .9rem; }
     .error { background: #fde2e2; color: #8a1c1c; padding: .6rem; border-radius: .5rem; }
-    .toolbar { display: flex; align-items: center; gap: .8rem; margin: 1.4rem 0 .4rem; }
+    .toolbar { display: flex; align-items: center; gap: .8rem; margin: 1rem 0 .8rem; }
     .search { flex: 1; font: inherit; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: .6rem; }
-    .card { border-bottom: 1px solid var(--line); padding: .9rem 0; }
-    .text { white-space: pre-wrap; margin: 0 0 .4rem; font-size: 1.05rem; }
-    .photos { display: flex; flex-wrap: wrap; gap: .4rem; margin: .3rem 0 .5rem; }
-    .photos img { height: 7rem; border-radius: .4rem; object-fit: cover; }
+    h1 a { color: inherit; text-decoration: none; }
+    h2 { font-size: 1rem; margin: 0; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; margin: 1.8rem 0 .6rem; }
+    .small { font: inherit; font-size: .9rem; padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 999px;
+      background: transparent; color: inherit; cursor: pointer; }
+    .see-all { display: block; text-align: center; margin: 1.4rem 0; padding: .7rem; border: 1px solid var(--accent);
+      border-radius: .6rem; color: var(--accent); text-decoration: none; font-weight: 600; }
+    .back { display: inline-block; margin: .2rem 0; color: var(--accent); text-decoration: none; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: .9rem; padding: 1rem 1.1rem;
+      margin: 0 0 1rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .when { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin-bottom: .55rem; }
+    .date { font-weight: 600; }
+    .age { font-size: .85rem; padding: .1rem .55rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+    .text { white-space: pre-wrap; margin: 0 0 .6rem; font-size: 1.08rem; }
+    .photos { display: flex; flex-wrap: wrap; gap: .4rem; margin: .3rem 0 .6rem; }
+    .photos img { height: 7rem; border-radius: .5rem; object-fit: cover; }
     .meta { display: flex; gap: .9rem; color: var(--muted); font-size: .85rem; }
     .link { color: var(--muted); cursor: pointer; text-decoration: underline; }
   </style>

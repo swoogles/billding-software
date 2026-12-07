@@ -27,13 +27,16 @@ object SayingsApp extends HostedApp:
                     Files.createDirectories(dir)
                     Files.delete(Files.createTempFile(dir, ".write-check", ""))
                   }.mapError(e => configError(s"SAYINGS_DIR $dir isn't a writable directory: ${e.getMessage}")).tapError(logConfigError)
+      _        <- ZIO.fail(configError("SAYINGS_BIRTHDATE must be a date like 2020-01-31"))
+                    .when(sys.env.get("SAYINGS_BIRTHDATE").exists(_.trim.nonEmpty) && birthDate(sys.env).isEmpty)
+                    .tapError(logConfigError)
       settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
       pool     <- Database.pool(settings.inSchema(Schema))
       _        <- Database.migrate(pool, Schema)
       store     = SayingsStore(pool, dir)
       _        <- Importer.run(store, dir)
       _        <- ZIO.logInfo(s"Sayings photos are kept in $dir/photos")
-    yield Api(store).routes
+    yield Api(store, birthDate(sys.env)).routes
 
   /** SAYINGS_DIR: where photos (and any import) live. Required in production, where it must be on
     * the persistent volume; locally it defaults to ~/.billding/sayings.
@@ -43,6 +46,12 @@ object SayingsApp extends HostedApp:
       case Some(d) => Try(Paths.get(d)).toOption.filter(_.isAbsolute).toRight(s"SAYINGS_DIR must be an absolute path, not $d")
       case None if isLocal => Right(Paths.get(java.lang.System.getProperty("user.home"), ".billding", "sayings"))
       case None => Left("SAYINGS_DIR is not set: point it at the persistent volume that holds the photos")
+
+  /** SAYINGS_BIRTHDATE (YYYY-MM-DD): her birthday, so each saying can show how old she was. A
+    * secret rather than code, because the repo is public. Optional: without it, no ages.
+    */
+  def birthDate(env: Map[String, String]): Option[java.time.LocalDate] =
+    env.get("SAYINGS_BIRTHDATE").map(_.trim).flatMap(d => Try(java.time.LocalDate.parse(d)).toOption)
 
   private def isLocal(context: AppContext) =
     val host = java.net.URI(context.publicUrl).getHost

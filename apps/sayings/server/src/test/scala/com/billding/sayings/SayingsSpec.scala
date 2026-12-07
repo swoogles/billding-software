@@ -12,6 +12,13 @@ object SayingsSpec extends ZIOSpecDefault:
         SayingsApp.dataDir(Map("SAYINGS_DIR" -> "/data/sayings"), isLocal = false).exists(_.toString == "/data/sayings"),
       )
     },
+    test("the birthday for ages comes from SAYINGS_BIRTHDATE, and is optional") {
+      assertTrue(
+        SayingsApp.birthDate(Map("SAYINGS_BIRTHDATE" -> "2020-01-31")).contains(java.time.LocalDate.of(2020, 1, 31)),
+        SayingsApp.birthDate(Map.empty).isEmpty,
+        SayingsApp.birthDate(Map("SAYINGS_BIRTHDATE" -> "Jan 31")).isEmpty,
+      )
+    },
     test("a writer's name comes from their email until they pick one") {
       assertTrue(Api.nameFrom("hali.frasure@example.com") == "Hali", Api.nameFrom("bill@example.com") == "Bill")
     },
