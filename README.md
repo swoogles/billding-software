@@ -51,6 +51,7 @@ Settings are listed in `.env.example`.
 1. Create `apps/<app>/server` with an object extending `HostedApp`: a name, a subdomain, and its routes.
 2. Add its subproject to `build.sbt` (depending on `platformHosting`), add it to the `host` project's `dependsOn` and to `root`'s aggregate.
 3. Add it to the `apps` list in `host/src/main/scala/com/billding/host/Main.scala`.
+4. For production, `fly certs add <subdomain>.billdingsoftware.com` (see [DEPLOY.md](DEPLOY.md)).
 
 `apps/familyhello` is the template.
 

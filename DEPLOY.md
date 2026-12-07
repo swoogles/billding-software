@@ -9,8 +9,8 @@ app by subdomain of `billdingsoftware.com`, with a **Neon** Postgres database ne
 | Fly app | `billding-software`, one machine, 1 GB, shared CPU (`fly.toml`) |
 | Recordings (DistributedDiscussion) | Fly volume `dd_audio` (1 GB), mounted at `/data` |
 | Database | Neon project `my-first-project`, branch `production`, database `billding` (direct, not pooled) |
-| TLS | Fly certificate for `*.billdingsoftware.com` |
-| DNS | Name.com: `*` A/AAAA to the Fly app, plus the `_acme-challenge` CNAME the wildcard certificate needs |
+| TLS | One Fly certificate per app hostname (`auth.`, `openspaces.`, `discuss.`, `hello.family.`) |
+| DNS | Netlify DNS (team EvolveCoworking, where the domain is also registered): `*` A and AAAA records to the Fly app |
 | Sign-in | Google OAuth client and GitHub OAuth app "Billding Software", both calling back to `https://auth.billdingsoftware.com/callback/{google,github}` |
 
 **Why exactly one machine:** OpenSpaces' WebSocket sessions and scheduler, sign-in state and
@@ -67,10 +67,15 @@ What was done once, in order, should it need redoing:
    `https://auth.billdingsoftware.com/callback/google`) and the GitHub OAuth app (callback URL
    `https://auth.billdingsoftware.com/callback/github`). Put both ids and secrets in `deploy.secrets.env`.
 5. Fill in the rest of `deploy.secrets.env` (see Settings), import it, and deploy.
-6. `fly certs add "*.billdingsoftware.com"`. It prints the DNS records to create at Name.com:
-   `A` and `AAAA` for `*`, and a `CNAME` for `_acme-challenge`. Leave the existing MX records, the
-   apex and `www` forwarding, and the `OSSRH-66331` TXT record (Maven Central verification) as they are.
-   `fly certs check "*.billdingsoftware.com"` shows when the certificate is issued.
+6. In Netlify DNS, add `A *` and `AAAA *` records with the app's addresses (`fly ips list`). Leave
+   the MX records, the apex and `www` (Netlify's own site), and the `OSSRH-66331` TXT record (Maven
+   Central verification) as they are.
+7. `fly certs add <subdomain>.billdingsoftware.com` for each app. Fly validates them over HTTPS once
+   the app runs; `fly certs list` shows their status.
+
+Not a wildcard certificate: that needs an `_acme-challenge` CNAME pointing at Fly, and Netlify renews
+its own certificate (which covers `*.billdingsoftware.com` and the apex) through that same name, so
+the apex site could lose HTTPS. **A new app's subdomain needs its own `fly certs add`.**
 
 ## After a deploy: smoke test
 
