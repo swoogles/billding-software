@@ -84,16 +84,16 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         redirectUri <- Web.query(request, "redirect_uri")
         state       <- Web.query(request, "state")
         app         <- core.app(appName)
-        if app.callbackUrl == redirectUri
-      yield (app, state)
+        if app.allowsCallback(redirectUri)
+      yield (app, redirectUri, state)
     requested match
       case None =>
         ZIO.logWarning("Refused a sign-in request for an unknown app or address") @@ ZIOAspect.annotated("stage", "authorize") as
           Web.page("Can't sign in", "<p>That sign-in link isn't for an app this server knows.</p>", Status.BadRequest)
-      case Some((app, state)) =>
+      case Some((app, redirectUri, state)) =>
         centralEmail(request).flatMap {
-          case Some(email) => sendToApp(email, AppReturn(app.name, app.callbackUrl, state))
-          case None        => loginPage(Some(AppReturn(app.name, app.callbackUrl, state)), None, app.preferredLogin)
+          case Some(email) => sendToApp(email, AppReturn(app.name, redirectUri, state))
+          case None        => loginPage(Some(AppReturn(app.name, redirectUri, state)), None, app.preferredLogin)
         }
 
   private def loginPage(returnTo: Option[AppReturn], resume: Option[String], preferred: Option[String]): UIO[Response] =
@@ -327,9 +327,9 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
 
   private def sendToApp(email: String, returnTo: AppReturn): UIO[Response] =
     core.app(returnTo.app) match
-      case Some(app) if app.callbackUrl == returnTo.redirectUri =>
-        core.issueCode(email, app).map(code =>
-          Web.redirect(s"${app.callbackUrl}?code=${Web.encode(code)}&state=${Web.encode(returnTo.state)}")
+      case Some(app) if app.allowsCallback(returnTo.redirectUri) =>
+        core.issueCode(email, app, returnTo.redirectUri).map(code =>
+          Web.redirect(s"${returnTo.redirectUri}?code=${Web.encode(code)}&state=${Web.encode(returnTo.state)}")
         )
       case _ => ZIO.succeed(Web.page("Can't sign in", "<p>That app isn't known here.</p>", Status.BadRequest))
 

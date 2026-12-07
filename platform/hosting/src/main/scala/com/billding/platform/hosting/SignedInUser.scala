@@ -11,6 +11,13 @@ object SignedInUser:
   val HeaderName       = "X-Billding-Email"
   val GitHubLoginHeader = "X-Billding-GitHub-Login"
   val GrantedHeader     = "X-Billding-Granted"
+  /** Set by an app on a response to say this person is waiting for access it can't give itself
+    * (OpenSpaces' pending screen). The gate records it for the admin page and strips it.
+    */
+  val AccessRequestHeader = "X-Billding-Access-Request"
+
+  /** Marks a response: the signed-in person is asking for access to this app. */
+  def askForAccess(response: Response): Response = response.addHeader(AccessRequestHeader, "1")
 
   def email(request: Request): Option[String] = request.headers.get(HeaderName)
 

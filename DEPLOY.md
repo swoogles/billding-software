@@ -74,8 +74,9 @@ What was done once, in order, should it need redoing:
    two-level name such as `hello.family.billdingsoftware.com`. `fly certs list` shows their status.
 
 **A new app at `<name>.billdingsoftware.com` needs no DNS or certificate step:** the wildcard covers
-it. Only a two-level subdomain (`<name>.family.…`) needs its own `fly certs add`. `www.` redirects to the
-apex, which serves the launcher (every app the signed-in person may open).
+it. Only a two-level subdomain (`<name>.family.…`) needs its own `fly certs add`. The apex serves the
+launcher (every app the signed-in person may open), and so does `www.`: not a redirect, because
+browsers that cached Netlify's old permanent apex -> www redirect would loop.
 
 ## After a deploy: smoke test
 

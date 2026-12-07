@@ -20,8 +20,21 @@ final case class RegisteredApp(
   title: String = "",
   /** For a SignedIn app: what a grant adds. Empty: a grant changes nothing there. */
   grantGives: String = "",
+  /** Callbacks on the app's other hostnames (the launcher's www.), each as exact as callbackUrl. */
+  otherCallbackUrls: Set[String] = Set.empty,
 ):
   def displayName: String = if title.nonEmpty then title else name
+
+  /** Codes only ever go to one of the app's own registered callback URLs. */
+  def allowsCallback(url: String): Boolean = url == callbackUrl || otherCallbackUrls.contains(url)
+
+  /** The registered callback on `hostname`, so a sign-in returns to the host it started on (its
+    * state cookie lives there); the main one if none is.
+    */
+  def callbackOn(hostname: String): String =
+    (callbackUrl :: otherCallbackUrls.toList.sorted)
+      .find(url => scala.util.Try(java.net.URI(url).getHost.toLowerCase).toOption.contains(hostname.toLowerCase))
+      .getOrElse(callbackUrl)
 
 /** What the auth server and every app's gate share. One per host process. */
 final class AuthCore(
@@ -80,19 +93,21 @@ final class AuthCore(
       val accepted = Set("all", s"app:${app.name}") ++ app.groups.map(g => s"group:$g")
       grants.targetsFor(email).map(_.exists(accepted.contains))
 
-  /** A one-time code saying `email` signed in, for `app` only, valid for a minute. */
-  def issueCode(email: String, app: RegisteredApp): UIO[String] =
-    now.map(t => signer.sign(Purpose.Code, SignInCode(email, app.name, app.callbackUrl, t + CodeSeconds, Signer.randomNonce())))
+  /** A one-time code saying `email` signed in, for `app` only and for one of its callbacks,
+    * valid for a minute.
+    */
+  def issueCode(email: String, app: RegisteredApp, redirectUri: String): UIO[String] =
+    now.map(t => signer.sign(Purpose.Code, SignInCode(email, app.name, redirectUri, t + CodeSeconds, Signer.randomNonce())))
 
   /** The email a code speaks for, if it is genuine, for this app and callback, unexpired and
     * unused. Each code works once.
     */
-  def redeemCode(code: String, app: RegisteredApp): IO[String, String] =
+  def redeemCode(code: String, app: RegisteredApp, callbackUrl: String): IO[String, String] =
     for
       t       <- now
       grant   <- ZIO.fromEither(signer.verify[SignInCode](Purpose.Code, code))
       _       <- ZIO.fail("the code is for another app").unless(grant.app == app.name)
-      _       <- ZIO.fail("the code is for another address").unless(grant.redirectUri == app.callbackUrl)
+      _       <- ZIO.fail("the code is for another address").unless(grant.redirectUri == callbackUrl && app.allowsCallback(callbackUrl))
       _       <- ZIO.fail("the code has expired").unless(grant.expiresAt >= t)
       fresh   <- firstUse(grant.nonce, grant.expiresAt)
       _       <- ZIO.fail("the code was already used").unless(fresh)

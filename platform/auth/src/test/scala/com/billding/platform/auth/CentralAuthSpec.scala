@@ -26,6 +26,8 @@ object CentralAuthSpec extends ZIOSpecDefault:
           )),
           Method.POST / "change" -> handler((r: Request) => Response.text("changed")),
           Method.GET / "granted" -> handler((r: Request) => Response.text(SignedInUser.isGranted(r).toString)),
+          // Like OpenSpaces' pending screen: signed in, but waiting for the app's own approval.
+          Method.GET / "waiting" -> handler((r: Request) => SignedInUser.askForAccess(Response.text("pending"))),
         ))
 
   private val publicApp: HostedApp = new HostedApp:
@@ -252,6 +254,35 @@ object CentralAuthSpec extends ZIOSpecDefault:
         targets.isEmpty,
         location(sneaky).contains("/admin"),
       )
+    },
+    test("a signed-in-only app's own pending screen puts the person under 'Asking to get in' until granted") {
+      val Csrf = """name="csrf" value="([^"]+)"""".r
+      for
+        (routes, _) <- world(Map.empty)
+        attendee    <- browser(routes)
+        _           <- signIn(attendee, Conference, "attendee@example.com")
+        waiting     <- attendee.get(s"$Conference/waiting")
+        bill        <- browser(routes)
+        _           <- signIn(bill, Conference, "bill@example.com")
+        before      <- bill.get(s"$Auth/admin").flatMap(text)
+        _           <- bill.postForm(s"$Auth/admin/grants", "csrf" -> Csrf.findFirstMatchIn(before).map(_.group(1)).get,
+                         "action" -> "add", "email" -> "attendee@example.com", "target" -> "app:conference", "back" -> "/admin")
+        after       <- bill.get(s"$Auth/admin").flatMap(text)
+      yield assertTrue(
+        waiting.headers.get(SignedInUser.AccessRequestHeader).isEmpty,
+        before.contains("wants conference"),
+        before.contains("Let into conference"),
+        !after.contains("Asking to get in"),
+      )
+    },
+    test("the base domain's app signs people in on www too, and comes back to www") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        landed      <- signIn(b, "http://www.localhost:8080", "someone@example.com").flatMap(text)
+        apex        <- browser(routes)
+        apexLanded  <- signIn(apex, Home, "someone@example.com").flatMap(text)
+      yield assertTrue(landed.contains("Signed in as someone@example.com"), apexLanded.contains("Signed in as someone@example.com"))
     },
     test("a signed-in-only app lets in anyone signed in, with no grant") {
       for

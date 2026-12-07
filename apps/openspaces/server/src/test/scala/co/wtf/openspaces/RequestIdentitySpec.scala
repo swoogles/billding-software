@@ -21,4 +21,14 @@ object RequestIdentitySpec extends ZIOSpecDefault:
         result  <- applied.get
       yield assertTrue(result == List("granted@example.com", "octodev"))
     },
+    test("people still waiting ask for access on their responses; granted people don't") {
+      val routes = RequestIdentity.middleware(Routes(Method.GET / "" -> handler(Response.ok)), isPending = _ => ZIO.succeed(true))
+      for
+        waiting <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "pending@example.com", None))
+        granted <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "granted@example.com", None, granted = true))
+      yield assertTrue(
+        waiting.headers.get(SignedInUser.AccessRequestHeader).contains("1"),
+        granted.headers.get(SignedInUser.AccessRequestHeader).isEmpty,
+      )
+    },
   )

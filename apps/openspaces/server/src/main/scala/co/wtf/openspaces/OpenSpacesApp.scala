@@ -48,7 +48,25 @@ object OpenSpacesApp extends HostedApp {
     } yield RequestIdentity.middleware(
       routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty),
       onGranted = approveGranted(env.get[UserRepository], seen),
+      isPending = pending(env.get[UserRepository], env.get[AdminConfig], seen),
     )
+  }
+
+  /** Signed in but not approved yet (nor an admin). Approval is remembered in `seen`, so approved
+    * people cost no query after the first.
+    */
+  private def pending(users: UserRepository, admins: AdminConfig, seen: Ref[Set[Person]])(person: Person): UIO[Boolean] = {
+    import neotype.unwrap
+    if (admins.isAdmin(person.unwrap)) ZIO.succeed(false)
+    else
+      seen.get.flatMap { known =>
+        if (known.contains(person)) ZIO.succeed(false)
+        else
+          users.isApproved(person.unwrap)
+            .tap(approved => ZIO.when(approved)(seen.update(_ + person)))
+            .map(!_)
+            .orElseSucceed(false)
+      }
   }
 
   /** Someone holding a central grant for OpenSpaces is approved on its own list, once per person

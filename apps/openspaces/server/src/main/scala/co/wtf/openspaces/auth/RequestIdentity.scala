@@ -30,13 +30,23 @@ object RequestIdentity:
     * cookie in step with the verified identity. `onGranted` runs first for someone the admin has
     * granted OpenSpaces centrally (auth.<domain>/admin), so the request already sees them approved.
     */
-  def middleware(routes: Routes[Any, Response], onGranted: Person => UIO[Unit] = _ => ZIO.unit): Routes[Any, Response] =
+  def middleware(
+    routes: Routes[Any, Response],
+    onGranted: Person => UIO[Unit] = _ => ZIO.unit,
+    /** Someone signed in but still waiting for approval: their responses ask for access (see
+      * SignedInUser.askForAccess), which lists them on the central admin page.
+      */
+    isPending: Person => UIO[Boolean] = _ => ZIO.succeed(false),
+  ): Routes[Any, Response] =
     routes.transform { handler =>
       Handler.fromFunctionZIO[Request] { request =>
         val person = personOf(request)
         ZIO.foreachDiscard(person.filter(_ => SignedInUser.isGranted(request)))(onGranted) *> ZIO.scoped(
           current.locally(person)(AdminGuard.caller.locally(person.map(Person.unwrap))(handler(request)))
-        ).map { response =>
+        ).flatMap { response =>
+          val granted = SignedInUser.isGranted(request)
+          ZIO.foldLeft(person.filterNot(_ => granted))(response)((r, p) => isPending(p).map(waiting => if waiting then SignedInUser.askForAccess(r) else r))
+        }.map { response =>
           person match
             case Some(p) if request.cookie(NameCookie).map(_.content).forall(_ != Person.unwrap(p)) =>
               response.addCookie(Cookie.Response(NameCookie, Person.unwrap(p), path = Some(Path.root), isHttpOnly = false,

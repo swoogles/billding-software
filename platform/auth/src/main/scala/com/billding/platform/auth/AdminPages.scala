@@ -65,7 +65,13 @@ final class AdminPages(core: AuthCore, centralEmail: Request => UIO[Option[Strin
         csrf     <- csrfField(admin)
         people   <- everyone
         requests <- core.identities.requests
-        pending  <- ZIO.filter(requests)(r => core.app(r.app).fold(ZIO.succeed(false))(app => core.allows(r.email, app).map(!_)))
+        // Still waiting: kept out of a members-only app, or with no grant yet for a SignedIn app
+        // that asked on their behalf (OpenSpaces' approval list).
+        pending  <- ZIO.filter(requests)(r =>
+                      core.app(r.app).fold(ZIO.succeed(false))(app =>
+                        (if app.anyoneSignedIn then core.hasGrant(r.email, app) else core.allows(r.email, app)).map(!_)
+                      )
+                    )
         now      <- Clock.instant
       yield
         val asking =
