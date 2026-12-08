@@ -8,16 +8,18 @@ import zio.http.*
 import java.nio.file.{Files, Path, Paths}
 import scala.util.Try
 
-/** Things our daughter says, written down by her parents, at sayings.family.<domain>. Replaces an
-  * email thread: one entry per saying, with who wrote it, when, and any photos.
+/** The funny and sweet things kids say, written down by their families, at sayings.<domain>.
+  * Families are made here, not by the sign-in service: anyone signed in can open it, but sees only
+  * the families they've been invited into (and what those families have chosen to see of others').
   */
 object SayingsApp extends HostedApp:
   val name      = "sayings"
-  val subdomain = "sayings.family"
-  // Her name is the SAYINGS_CHILD_NAME secret, not code: the repo is public.
-  override def title: String       = titleFor(childName(sys.env))
-  override val description: String = "The funny and sweet things she says"
-  val access    = Access.Members(Set("family"))
+  val subdomain = "sayings"
+  override val title       = "Sayings"
+  override val description = "The funny and sweet things your kids say"
+  val access    = Access.SignedIn
+  // People in the family group can start a family without an invite, and join ours automatically.
+  override val grantGroups: Set[String] = Set("family")
 
   val Schema = "sayings"
 
@@ -34,13 +36,20 @@ object SayingsApp extends HostedApp:
       settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
       pool     <- Database.pool(settings.inSchema(Schema))
       _        <- Database.migrate(pool, Schema)
-      store     = SayingsStore(pool, dir)
-      _        <- Importer.run(store, dir)
+      families  = FamilyStore(pool)
+      adopted  <- families.adoptOrphans(
+                    sys.env.get("SAYINGS_FAMILY_NAME").map(_.trim).filter(_.nonEmpty).getOrElse("Our family"),
+                    childName(sys.env).map(n => (n, birthDate(sys.env))),
+                  )
+      _        <- adopted.fold(ZIO.unit)((entries, members) =>
+                    ZIO.logInfo(s"Moved $entries sayings from before families into the founding family; $members member(s) added") @@
+                      ZIOAspect.annotated("stage", "sayings-migrate")
+                  )
       _        <- ZIO.logInfo(s"Sayings photos are kept in $dir/photos")
-    yield Api(store, birthDate(sys.env), childName(sys.env)).routes
+    yield Api(SayingsStore(pool, dir), families, context.publicUrl).routes
 
-  /** SAYINGS_DIR: where photos (and any import) live. Required in production, where it must be on
-    * the persistent volume; locally it defaults to ~/.billding/sayings.
+  /** SAYINGS_DIR: where photos live. Required in production, where it must be on the persistent
+    * volume; locally it defaults to ~/.billding/sayings.
     */
   def dataDir(env: Map[String, String], isLocal: Boolean): Either[String, Path] =
     env.get("SAYINGS_DIR").map(_.trim).filter(_.nonEmpty) match
@@ -48,16 +57,14 @@ object SayingsApp extends HostedApp:
       case None if isLocal => Right(Paths.get(java.lang.System.getProperty("user.home"), ".billding", "sayings"))
       case None => Left("SAYINGS_DIR is not set: point it at the persistent volume that holds the photos")
 
-  /** SAYINGS_BIRTHDATE (YYYY-MM-DD): her birthday, so each saying can show how old she was. A
-    * secret rather than code, because the repo is public. Optional: without it, no ages.
+  /** SAYINGS_CHILD_NAME and SAYINGS_BIRTHDATE (YYYY-MM-DD): the first kid of the founding family,
+    * used once, when the sayings from before families move in. Kids live in the database after
+    * that; these are secrets rather than code because the repo is public.
     */
   def birthDate(env: Map[String, String]): Option[java.time.LocalDate] =
     env.get("SAYINGS_BIRTHDATE").map(_.trim).flatMap(d => Try(java.time.LocalDate.parse(d)).toOption)
 
-  /** SAYINGS_CHILD_NAME: whose sayings these are, for the title. Optional. */
   def childName(env: Map[String, String]): Option[String] = env.get("SAYINGS_CHILD_NAME").map(_.trim).filter(_.nonEmpty)
-
-  def titleFor(name: Option[String]): String = name.fold("Sayings")(n => s"$n's sayings")
 
   private def isLocal(context: AppContext) =
     val host = java.net.URI(context.publicUrl).getHost
@@ -66,3 +73,22 @@ object SayingsApp extends HostedApp:
   private def configError(problem: String) = IllegalStateException(s"Sayings settings: $problem")
 
   private def logConfigError(e: Throwable) = ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "sayings-config")
+
+/** Sayings' old address, from when it was only our family's: forwards every path to the new one,
+  * so bookmarks and installed copies keep working.
+  */
+object SayingsOldAddress extends HostedApp:
+  val name      = "sayings-old-address"
+  val subdomain = "sayings.family"
+  val access    = Access.Public
+
+  def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
+    val target = context.publicUrl.replace("://sayings.family.", "://sayings.")
+    ZIO.succeed(
+      Routes(
+        RoutePattern.any -> handler((request: Request) =>
+          val query = request.url.queryParams.encode
+          Response.redirect(URL.decode(s"$target${request.url.path.encode}$query").toOption.getOrElse(URL.root), isPermanent = true)
+        )
+      )
+    )

@@ -3,7 +3,7 @@ package com.billding.host
 import co.wtf.openspaces.OpenSpacesApp
 import com.billding.dd.DistributedDiscussionApp
 import com.billding.familyhello.FamilyHelloApp
-import com.billding.sayings.SayingsApp
+import com.billding.sayings.{SayingsApp, SayingsOldAddress}
 import com.billding.feasts.FeastsApp
 import com.billding.school.SchoolApp
 import com.billding.platform.auth.CentralAuth
@@ -21,6 +21,7 @@ object Main extends ZIOAppDefault:
     FamilyHelloApp,
     DistributedDiscussionApp,
     SayingsApp,
+    SayingsOldAddress,
     FeastsApp,
     SchoolApp,
   )

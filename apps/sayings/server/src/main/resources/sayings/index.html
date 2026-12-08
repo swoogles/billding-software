@@ -43,6 +43,38 @@
     .photos img { height: 7rem; border-radius: .5rem; object-fit: cover; }
     .meta { display: flex; gap: .9rem; color: var(--muted); font-size: .85rem; }
     .link { color: var(--muted); cursor: pointer; text-decoration: underline; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+    .top h1 { margin: .5rem 0 1rem; min-width: 0; }
+    .top-tools { display: flex; align-items: center; gap: .5rem; }
+    .switcher { font: inherit; font-size: .9rem; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .6rem;
+      background: var(--card); color: inherit; max-width: 11rem; }
+    .gear { font-size: 1.35rem; color: var(--muted); text-decoration: none; padding: .2rem .35rem; }
+    .kid-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 0; }
+    .chip { font: inherit; font-size: .95rem; padding: .35rem .9rem; border: 1px solid var(--line); border-radius: 999px;
+      background: var(--card); color: inherit; cursor: pointer; }
+    .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .from { font-size: .8rem; font-weight: 600; color: var(--accent); margin-bottom: .3rem; }
+    .their-name { margin: 1rem 0 .2rem; }
+    .settings section { margin: 1.6rem 0; }
+    .settings h2, .page > div > h2 { margin-bottom: .6rem; }
+    .field { font: inherit; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--card);
+      color: inherit; min-width: 0; flex: 1; box-sizing: border-box; }
+    .field.date { flex: 0 0 auto; width: 9.5rem; }
+    .kid-row .field:not(.date) { flex: 1 1 8rem; min-width: 8rem; }
+    .kid-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .45rem 0; }
+    .plain { list-style: none; margin: 0 0 .8rem; padding: 0; }
+    .person { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .45rem 0;
+      border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .link-button { font: inherit; font-size: .9rem; background: none; border: 0; padding: .3rem 0; color: var(--accent);
+      cursor: pointer; text-decoration: underline; white-space: nowrap; }
+    .linkbox { background: var(--accent-soft); border-radius: .9rem; padding: .8rem 1rem; margin: 1rem 0; }
+    .linkbox input { width: 100%; box-sizing: border-box; font: inherit; font-size: .85rem; padding: .5rem; border: 1px solid var(--line);
+      border-radius: .5rem; background: var(--card); color: inherit; }
+    .linkbox .save { margin-left: 0; }
+    .new-family label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; margin: .6rem 0; }
+    .new-family .save { margin: .8rem 0 0; }
+    .signed-in { margin-top: 2rem; }
+    button.save:not(:disabled):hover, .small:hover { filter: brightness(1.05); }
   </style>
 </head>
 <body>

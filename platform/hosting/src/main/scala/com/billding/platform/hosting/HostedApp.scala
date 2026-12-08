@@ -45,6 +45,12 @@ trait HostedApp:
   /** The sign-in method to offer first, e.g. "github". The others stay available. */
   def preferredLogin: Option[String] = None
 
+  /** For an `Access.SignedIn` app: groups whose members the gate marks as granted
+    * (`SignedInUser.isGranted`), as `Access.Members` apps do. The app decides what that allows,
+    * such as starting something others need an invite for. Ignored for other kinds of access.
+    */
+  def grantGroups: Set[String] = Set.empty
+
   /** Acquires the app's resources and starts its background jobs, then returns its routes.
     *
     * Anything acquired here should be tied to the given Scope, which closes when the host shuts

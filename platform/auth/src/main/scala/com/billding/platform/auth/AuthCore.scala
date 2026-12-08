@@ -7,7 +7,7 @@ import zio.*
   */
 final case class RegisteredApp(
   name: String,
-  /** Groups whose grants admit people. Ignored when `anyoneSignedIn`. */
+  /** Groups whose grants admit people; for an `anyoneSignedIn` app, whose grants mark people granted. */
   groups: Set[String],
   callbackUrl: String,
   /** The app's MCP URL, e.g. https://hello.family.billdingsoftware.com/mcp, when it serves MCP. */

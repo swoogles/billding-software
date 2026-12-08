@@ -2,90 +2,161 @@ package com.billding.sayings
 
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
+import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.{Future, Promise}
 import scala.scalajs.js
 import scala.scalajs.js.Thenable.Implicits.*
+import scala.util.Try
 
-/** Our daughter's sayings: write one down, and read them all back. */
+/** Kids' sayings, for any family: write one down, read them back, and manage the family. */
 object Main:
 
-  final case class Saying(id: String, text: String, authorName: String, createdAt: String, photos: List[String], mine: Boolean)
+  // ---- What the server sends ----
 
-  private val NameKey = "sayings.authorName"
+  final case class Kid(id: String, name: String, birthDate: Option[String]) derives JsonCodec
+  final case class Family(id: String, name: String, kids: List[Kid], count: Int) derives JsonCodec
+  final case class Me(email: String, families: List[Family], canStartFamily: Boolean) derives JsonCodec
+  final case class Saying(
+    id: String, text: String, authorName: String, createdAt: String, photos: List[String], mine: Boolean,
+    kidId: Option[String], kidName: Option[String], kidBirthDate: Option[String], fromFamily: Option[String],
+  ) derives JsonCodec
+  final case class Member(email: String, joinedAt: String, me: Boolean) derives JsonCodec
+  final case class Invite(token: String, kind: String, url: String, expiresAt: String) derives JsonCodec
+  final case class InviteInfo(kind: String, familyName: String, status: String, alreadyMember: Boolean) derives JsonCodec
+  final case class Ref(id: String, name: String, count: Int) derives JsonCodec
+  final case class Shares(seeing: List[Ref], sharingWith: List[Ref]) derives JsonCodec
+  final case class NewKid(name: String, birthDate: Option[String]) derives JsonCodec
 
-  // The full list loads only when someone asks for it (the #all view).
-  private val sayings  = Var(List.empty[Saying])
-  private val loading  = Var(false)
-  private var loaded   = false
-  private val count    = Var(Option.empty[Int])
-  private val birthDate = Var(Option.empty[js.Date])
-  // From the server (SAYINGS_CHILD_NAME), so her name isn't in this public code.
-  private val title    = Var("Sayings")
-  private val random   = Var(Option.empty[Saying])
-  // The saying just written, shown on the home view in place of the random one.
+  // ---- Where we are ----
+
+  enum View:
+    case Home, All, Settings
+    case Theirs(familyId: String)
+    case Invited(token: String)
+
+  private def viewOf(): View =
+    dom.window.location.pathname.split("/").toList.filter(_.nonEmpty) match
+      case List("invite", token) => View.Invited(token)
+      case _ =>
+        dom.window.location.hash match
+          case "#all"                          => View.All
+          case "#settings"                     => View.Settings
+          case h if h.startsWith("#family/")   => View.Theirs(h.stripPrefix("#family/"))
+          case _                               => View.Home
+
+  private val view = Var(viewOf())
+
+  private def goHome(): Unit =
+    if dom.window.location.pathname != "/" then dom.window.history.pushState(null, "", "/")
+    else dom.window.location.hash = ""
+    view.set(View.Home)
+
+  // ---- State ----
+
+  private val NameKey    = "sayings.authorName"
+  private val FamilyKey  = "sayings.family"
+  private def kidKey(f: String) = s"sayings.kid.$f"
+
+  private val me        = Var(Option.empty[Me])
+  private val familyId  = Var(Option(dom.window.localStorage.getItem(FamilyKey)))
+  private val family: Signal[Option[Family]] =
+    me.signal.combineWith(familyId.signal).map((m, id) => m.flatMap(m => id.flatMap(i => m.families.find(_.id == i)).orElse(m.families.headOption)))
+  private def current: Option[Family] =
+    me.now().flatMap(m => familyId.now().flatMap(i => m.families.find(_.id == i)).orElse(m.families.headOption))
+
+  private val sayings   = Var(List.empty[Saying])
+  private val loading   = Var(false)
+  private var loadedFor = Option.empty[String]
+  private val random    = Var(Option.empty[Saying])
   private val justSaved = Var(Option.empty[Saying])
-  private val showAll  = Var(dom.window.location.hash == "#all")
-  private val error    = Var(Option.empty[String])
-  private val draft    = Var("")
-  private val files    = Var(List.empty[dom.File])
-  private val saving   = Var(false)
-  private val search   = Var("")
-  private val name     = Var(Option(dom.window.localStorage.getItem(NameKey)).getOrElse(""))
+  private val error     = Var(Option.empty[String])
+  private val draft     = Var("")
+  private val files     = Var(List.empty[dom.File])
+  private val saving    = Var(false)
+  private val search    = Var("")
+  private val name      = Var(Option(dom.window.localStorage.getItem(NameKey)).getOrElse(""))
+  private val kidChoice = Var(Option.empty[String])
   // Bumped to clear the file input after a save (its value can't be bound).
   private val fileInputKey = Var(0)
 
   def main(args: Array[String]): Unit =
-    loadAbout()
-    loadRandom()
-    if showAll.now() then loadAll()
-    dom.window.addEventListener("hashchange", (_: dom.Event) => {
-      showAll.set(dom.window.location.hash == "#all")
-      if showAll.now() then loadAll()
-    })
+    dom.window.addEventListener("hashchange", (_: dom.Event) => onView(viewOf()))
+    dom.window.addEventListener("popstate", (_: dom.Event) => onView(viewOf()))
+    loadMe()
     render(dom.document.getElementById("app"), app)
+
+  private def onView(v: View): Unit =
+    view.set(v)
+    if v == View.All then loadAll()
 
   // ---- Talking to the server ----
 
-  private def parse(d: js.Dynamic): Saying =
-    Saying(
-      d.id.asInstanceOf[String], d.text.asInstanceOf[String], d.authorName.asInstanceOf[String], d.createdAt.asInstanceOf[String],
-      d.photos.asInstanceOf[js.Array[String]].toList, d.mine.asInstanceOf[Boolean],
-    )
-
   private def failure(response: dom.Response): Future[Nothing] =
-    response.json().toFuture.recover(_ => js.Dynamic.literal()).flatMap { body =>
-      val message = body.asInstanceOf[js.Dynamic].error.asInstanceOf[js.UndefOr[String]].getOrElse(s"error ${response.status}")
-      Future.failed(Exception(message))
+    response.text().toFuture.recover(_ => "").flatMap { text =>
+      val message = text.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"error ${response.status}")
+      Future.failed(Exception(message.capitalize))
     }
 
-  private def getJson(url: String): Future[js.Dynamic] =
-    dom.fetch(url).toFuture.flatMap(r => if r.ok then r.json().toFuture else failure(r)).map(_.asInstanceOf[js.Dynamic])
+  private def request(method: dom.HttpMethod, url: String, json: Option[String] = None): Future[String] =
+    val init = new dom.RequestInit {}
+    init.method = method
+    json.foreach { j =>
+      init.headers = js.Dictionary("Content-Type" -> "application/json")
+      init.body = j
+    }
+    dom.fetch(url, init).toFuture.flatMap(r => if r.ok then r.text().toFuture else failure(r))
 
-  private def loadAbout(): Unit =
-    getJson("/api/about").onComplete(_.foreach { d =>
-      count.set(Some(d.count.asInstanceOf[Int]))
-      d.title.asInstanceOf[js.UndefOr[String]].foreach { t => title.set(t); dom.document.title = t }
-      d.birthDate.asInstanceOf[js.UndefOr[String]].toOption.foreach(b => birthDate.set(Some(new js.Date(s"${b}T00:00:00"))))
-    })
+  private def get[A: JsonDecoder](url: String): Future[A] =
+    request(dom.HttpMethod.GET, url).flatMap(t => t.fromJson[A].fold(e => Future.failed(Exception(e)), Future.successful))
 
-  private def loadRandom(): Unit =
-    val not = random.now().fold("")(s => s"?not=${s.id}")
-    getJson(s"/api/entries/random$not").onComplete(_.fold(
-      e => error.set(Some(s"Couldn't load a saying: ${e.getMessage}")),
-      d => random.set(Option(d).filterNot(js.isUndefined).filter(_ != null).map(parse)),
+  private def fam(path: String): Option[String] = current.map(f => s"/api/families/${f.id}$path")
+
+  private def loadMe(andThen: () => Unit = () => ()): Unit =
+    get[Me]("/api/me").onComplete(_.fold(
+      e => error.set(Some(s"Couldn't load your families: ${e.getMessage}")),
+      m => {
+        me.set(Some(m))
+        if !familyId.now().exists(id => m.families.exists(_.id == id)) then familyId.set(m.families.headOption.map(_.id))
+        onFamilyChanged()
+        andThen()
+      },
     ))
 
+  private def chooseFamily(id: String): Unit =
+    familyId.set(Some(id))
+    dom.window.localStorage.setItem(FamilyKey, id)
+    onFamilyChanged()
+
+  private def onFamilyChanged(): Unit =
+    random.set(None)
+    justSaved.set(None)
+    sayings.set(Nil)
+    loadedFor = None
+    current.foreach { f =>
+      dom.document.title = titleOf(f)
+      kidChoice.set(Option(dom.window.localStorage.getItem(kidKey(f.id))).filter(k => f.kids.exists(_.id == k)))
+      loadRandom()
+      if view.now() == View.All then loadAll()
+    }
+
+  private def loadRandom(): Unit =
+    fam("/random" + random.now().fold("")(s => s"?not=${s.id}")).foreach(url =>
+      request(dom.HttpMethod.GET, url).onComplete(_.fold(
+        e => error.set(Some(s"Couldn't load a saying: ${e.getMessage}")),
+        t => random.set(t.fromJson[Saying].toOption),
+      ))
+    )
+
   private def loadAll(): Unit =
-    if !loaded then
+    current.filterNot(f => loadedFor.contains(f.id)).foreach { f =>
       loading.set(true)
-      getJson("/api/entries")
-        .map(_.asInstanceOf[js.Array[js.Dynamic]].toList.map(parse))
-        .onComplete { result =>
-          loading.set(false)
-          result.fold(e => error.set(Some(s"Couldn't load the sayings: ${e.getMessage}")), all => { loaded = true; sayings.set(all) })
-        }
+      get[List[Saying]](s"/api/families/${f.id}/entries").onComplete { result =>
+        loading.set(false)
+        result.fold(e => error.set(Some(s"Couldn't load the sayings: ${e.getMessage}")), all => { loadedFor = Some(f.id); sayings.set(all) })
+      }
+    }
 
   /** Phone photos are big: shrink each to at most 2000 pixels on its longest side, as a JPEG. */
   private def shrink(file: dom.File): Future[dom.Blob] =
@@ -111,31 +182,31 @@ object Main:
       form
     }
 
+  private def postForm(url: String, form: dom.FormData): Future[String] =
+    val init = new dom.RequestInit {}
+    init.method = dom.HttpMethod.POST
+    init.body = form
+    dom.fetch(url, init).toFuture.flatMap(r => if r.ok then r.text().toFuture else failure(r))
+
   private def save(): Unit =
     val text = draft.now().trim
-    if text.nonEmpty || files.now().nonEmpty then
+    for f <- current if text.nonEmpty || files.now().nonEmpty do
       saving.set(true)
       error.set(None)
       val form = dom.FormData()
       form.append("text", text)
       form.append("authorName", name.now().trim)
+      kidChoice.now().foreach(k => form.append("kidId", k))
       withPhotos(form, files.now())
-        .flatMap { f =>
-          val init = new dom.RequestInit {}
-          init.method = dom.HttpMethod.POST
-          init.body = f
-          dom.fetch("/api/entries", init).toFuture
-        }
-        .flatMap(r => if r.ok then r.json().toFuture else failure(r))
+        .flatMap(postForm(s"/api/families/${f.id}/entries", _))
         .onComplete { result =>
           saving.set(false)
           result.fold(
             e => error.set(Some(s"Not saved: ${e.getMessage}")),
-            created => {
-              val saying = parse(created.asInstanceOf[js.Dynamic])
-              if loaded then sayings.update(saying :: _)
+            created => created.fromJson[Saying].foreach { saying =>
+              if loadedFor.contains(f.id) then sayings.update(saying :: _)
               justSaved.set(Some(saying))
-              count.update(_.map(_ + 1))
+              bumpCount(f.id, 1)
               draft.set("")
               files.set(Nil)
               fileInputKey.update(_ + 1)
@@ -143,34 +214,25 @@ object Main:
           )
         }
 
+  private def bumpCount(id: String, by: Int): Unit =
+    me.update(_.map(m => m.copy(families = m.families.map(f => if f.id == id then f.copy(count = f.count + by) else f))))
+
+  private def replace(u: Saying): Unit =
+    def swap(o: Option[Saying]) = o.map(s => if s.id == u.id then u else s)
+    sayings.update(_.map(s => if s.id == u.id then u else s)); random.update(swap); justSaved.update(swap)
+
   private def addPhotos(saying: Saying, chosen: List[dom.File]): Unit =
-    if chosen.nonEmpty then
+    for f <- current if chosen.nonEmpty do
       withPhotos(dom.FormData(), chosen)
-        .flatMap { f =>
-          val init = new dom.RequestInit {}
-          init.method = dom.HttpMethod.POST
-          init.body = f
-          dom.fetch(s"/api/entries/${saying.id}/photos", init).toFuture
-        }
-        .flatMap(r => if r.ok then r.json().toFuture else failure(r))
-        .onComplete(_.fold(
-          e => error.set(Some(s"Photo not added: ${e.getMessage}")),
-          updated => {
-            val u = parse(updated.asInstanceOf[js.Dynamic])
-            def swap(o: Option[Saying]) = o.map(s => if s.id == u.id then u else s)
-            sayings.update(_.map(s => if s.id == u.id then u else s)); random.update(swap); justSaved.update(swap)
-          },
-        ))
+        .flatMap(postForm(s"/api/families/${f.id}/entries/${saying.id}/photos", _))
+        .onComplete(_.fold(e => error.set(Some(s"Photo not added: ${e.getMessage}")), t => t.fromJson[Saying].foreach(replace)))
 
   private def delete(saying: Saying): Unit =
-    if dom.window.confirm("Delete this saying? This can't be undone.") then
-      val init = new dom.RequestInit {}
-      init.method = dom.HttpMethod.DELETE
-      dom.fetch(s"/api/entries/${saying.id}", init).toFuture
-        .flatMap(r => if r.ok then Future.unit else failure(r))
+    for f <- current if dom.window.confirm("Delete this saying? This can't be undone.") do
+      request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/entries/${saying.id}")
         .onComplete(_.fold(e => error.set(Some(s"Not deleted: ${e.getMessage}")), _ => {
           sayings.update(_.filterNot(_.id == saying.id))
-          count.update(_.map(_ - 1))
+          bumpCount(f.id, -1)
           if random.now().exists(_.id == saying.id) then loadRandom()
           if justSaved.now().exists(_.id == saying.id) then justSaved.set(None)
         }))
@@ -181,30 +243,75 @@ object Main:
       name.set(n)
     }
 
-  // ---- The page ----
+  // ---- Words ----
+
+  /** "Morgan's sayings", "Morgan & Ellie's sayings", or the family's name for more kids or none. */
+  private def titleOf(f: Family): String = f.kids.map(_.name) match
+    case List(a)    => s"$a's sayings"
+    case List(a, b) => s"$a & $b's sayings"
+    case _          => f.name
 
   private def when(iso: String): String =
     new js.Date(iso).asInstanceOf[js.Dynamic]
       .toLocaleString(js.undefined, js.Dynamic.literal(dateStyle = "medium", timeStyle = "short")).asInstanceOf[String]
 
-  /** How old she was on that date: "2 years, 4 months old", or "5 months old" before her first. */
-  private def ageOn(iso: String, born: js.Date): String =
+  /** How old they were on that date: "2 years, 4 months old", or "5 months old" before their first. */
+  private def ageOn(iso: String, bornIso: String): String =
+    val born   = new js.Date(s"${bornIso}T00:00:00")
     val d      = new js.Date(iso)
     var months = (d.getFullYear() - born.getFullYear()) * 12 + (d.getMonth() - born.getMonth())
     if d.getDate() < born.getDate() then months -= 1
     val (y, m) = (months.toInt / 12, months.toInt % 12)
     def plural(n: Int, unit: String) = s"$n $unit${if n == 1 then "" else "s"}"
-    if months < 0 then "before she was born"
+    if months < 0 then "before they were born"
     else if y == 0 then s"${plural(m, "month")} old"
     else if m == 0 then s"${plural(y, "year")} old"
     else s"${plural(y, "year")}, ${plural(m, "month")} old"
 
+  private def kidLabel(kids: List[Kid], id: Option[String]) = id.flatMap(i => kids.find(_.id == i)).map(_.name)
+
+  // ---- The page ----
+
   private def app: HtmlElement =
     div(
       cls := "page",
-      h1(a(href := "#", child.text <-- title.signal)),
-      child.maybe <-- error.signal.map(_.map(e => p(cls := "error", e, onClick --> (_ => error.set(None))))),
-      child <-- showAll.signal.map(if _ then allView else homeView),
+      child <-- me.signal.combineWith(view.signal).map {
+        case (_, View.Invited(token)) => invitePage(token)
+        case (None, _)                => p(cls := "muted", "Loading…")
+        case (Some(m), _) if m.families.isEmpty => welcome(m)
+        case (Some(_), v) =>
+          div(
+            header,
+            errorBanner,
+            v match
+              case View.All          => allView
+              case View.Settings     => settingsView
+              case View.Theirs(id)   => theirView(id)
+              case _                 => homeView
+          )
+      },
+    )
+
+  private def errorBanner: Modifier[HtmlElement] =
+    child.maybe <-- error.signal.map(_.map(e => p(cls := "error", e, onClick --> (_ => error.set(None)))))
+
+  private def header: HtmlElement =
+    div(
+      cls := "top",
+      h1(a(href := "#", child.text <-- family.map(_.fold("Sayings")(titleOf)))),
+      div(
+        cls := "top-tools",
+        child.maybe <-- me.signal.combineWith(family).map { (m, f) =>
+          m.filter(_.families.size > 1).map(m =>
+            select(
+              cls := "switcher", aria.label := "Family",
+              m.families.map(x => option(value := x.id, selected := f.exists(_.id == x.id), x.name)),
+              onChange.mapToValue --> (id => chooseFamily(id)),
+            )
+          )
+        },
+        a(href := "#settings", cls := "gear", aria.label := "Family settings", title := "Family settings", "⚙︎"),
+      ),
     )
 
   private def homeView: HtmlElement =
@@ -219,7 +326,7 @@ object Main:
       child <-- random.signal.map(_.fold[HtmlElement](p(cls := "muted", "Nothing written down yet."))(card)),
       a(
         cls := "see-all", href := "#all",
-        child.text <-- count.signal.map(_.fold("See all the sayings")(n => s"See all $n sayings")),
+        child.text <-- family.map(_.fold("See all the sayings")(f => if f.count == 0 then "See all the sayings" else s"See all ${f.count} sayings")),
       ),
     )
 
@@ -232,28 +339,75 @@ object Main:
           typ := "search", cls := "search", placeholder := "Search",
           controlled(value <-- search.signal, onInput.mapToValue --> search),
         ),
-        span(cls := "count", text <-- filtered.map(f => s"${f.size} of ${sayings.now().size}")),
+        span(cls := "count", text <-- filtered.combineWith(sayings.signal).map((f, all) => s"${f.size} of ${all.size}")),
       ),
       child <-- loading.signal.map(l => if l then p(cls := "muted", "Loading…") else emptyNode),
       div(children <-- filtered.map(_.map(card))),
     )
 
+  private def matches(s: Saying, q: String) =
+    val needle = q.trim.toLowerCase
+    needle.isEmpty || s.text.toLowerCase.contains(needle) || s.authorName.toLowerCase.contains(needle) ||
+      s.kidName.exists(_.toLowerCase.contains(needle))
+
   private val filtered: Signal[List[Saying]] =
-    sayings.signal.combineWith(search.signal).map { (all, q) =>
-      val needle = q.trim.toLowerCase
-      if needle.isEmpty then all else all.filter(s => s.text.toLowerCase.contains(needle) || s.authorName.toLowerCase.contains(needle))
-    }
+    sayings.signal.combineWith(search.signal).map((all, q) => all.filter(matches(_, q)))
+
+  /** Another family's sayings, read-only, while they share with this one. */
+  private def theirView(otherId: String): HtmlElement =
+    val list  = Var(Option.empty[Either[String, List[Saying]]])
+    val query = Var("")
+    current.foreach(f =>
+      get[List[Saying]](s"/api/families/${f.id}/seeing/$otherId/entries").onComplete(r => list.set(Some(r.toEither.left.map(_.getMessage))))
+    )
+    div(
+      a(href := "#settings", cls := "back", "← Family settings"),
+      child <-- list.signal.combineWith(query.signal).map {
+        case (None, _)           => p(cls := "muted", "Loading…")
+        case (Some(Left(e)), _)  => p(cls := "error", e)
+        case (Some(Right(all)), q) =>
+          div(
+            h2(cls := "their-name", all.headOption.flatMap(_.fromFamily).fold("Their sayings")(n => s"From $n")),
+            div(
+              cls := "toolbar",
+              input(typ := "search", cls := "search", placeholder := "Search", controlled(value <-- query.signal, onInput.mapToValue --> query)),
+              span(cls := "count", s"${all.count(matches(_, q))} of ${all.size}"),
+            ),
+            div(all.filter(matches(_, q)).map(card)),
+          )
+      },
+    )
 
   private def compose: HtmlElement =
     div(
       cls := "compose",
       textArea(
-        placeholder := "What did she say?",
         rows := 4,
+        placeholder <-- family.combineWith(kidChoice.signal).map { (f, k) =>
+          f.flatMap(f => kidLabel(f.kids, k).orElse(Option.when(f.kids.size == 1)(f.kids.head.name))).fold("What did they say?")(n => s"What did $n say?")
+        },
         controlled(value <-- draft.signal, onInput.mapToValue --> draft),
         // Cmd/Ctrl+Enter saves, for typing on a laptop.
         onKeyDown.filter(e => e.key == "Enter" && (e.metaKey || e.ctrlKey)) --> (_ => save()),
       ),
+      // With two or more kids: who said it. Remembered for next time.
+      child.maybe <-- family.map(_.filter(_.kids.size > 1).map(f =>
+        div(
+          cls := "kid-chips", role := "radiogroup", aria.label := "Who said it",
+          f.kids.map(k =>
+            button(
+              typ := "button", cls := "chip",
+              cls("on") <-- kidChoice.signal.map(_.contains(k.id)),
+              aria.checked <-- kidChoice.signal.map(_.contains(k.id).toString),
+              role := "radio", k.name,
+              onClick --> { _ =>
+                kidChoice.set(Some(k.id))
+                dom.window.localStorage.setItem(kidKey(f.id), k.id)
+              },
+            )
+          ),
+        )
+      )),
       div(
         cls := "row",
         child <-- fileInputKey.signal.map(_ =>
@@ -267,7 +421,10 @@ object Main:
         child.text <-- files.signal.map(fs => if fs.isEmpty then "" else s"${fs.size} photo${if fs.size == 1 then "" else "s"}"),
         button(
           cls := "save",
-          disabled <-- saving.signal.combineWith(draft.signal, files.signal).map((s, d, f) => s || (d.trim.isEmpty && f.isEmpty)),
+          disabled <-- saving.signal.combineWith(draft.signal, files.signal).combineWith(family.combineWith(kidChoice.signal)).map {
+            case (s, d, fs, f, k) =>
+              s || (d.trim.isEmpty && fs.isEmpty) || f.exists(f => f.kids.size > 1 && !k.exists(id => f.kids.exists(_.id == id)))
+          },
           child.text <-- saving.signal.map(if _ then "Saving…" else "Save"),
           onClick --> (_ => save()),
         ),
@@ -280,12 +437,19 @@ object Main:
     )
 
   private def card(s: Saying): HtmlElement =
+    val own = s.fromFamily.isEmpty
     div(
       cls := "card",
+      s.fromFamily.fold(emptyNode)(n => div(cls := "from", s"From $n")),
       div(
         cls := "when",
         span(cls := "date", when(s.createdAt)),
-        child.maybe <-- birthDate.signal.map(_.map(b => span(cls := "age", ageOn(s.createdAt, b)))),
+        (s.kidName, s.kidBirthDate) match
+          case (Some(n), Some(b)) =>
+            val many = current.exists(_.kids.size > 1) || !own
+            span(cls := "age", if many then s"$n, ${ageOn(s.createdAt, b)}" else ageOn(s.createdAt, b))
+          case (Some(n), None) if !own || current.exists(_.kids.size > 1) => span(cls := "age", n)
+          case _ => emptyNode,
       ),
       Option.when(s.text.nonEmpty)(p(cls := "text", s.text)),
       Option.when(s.photos.nonEmpty)(
@@ -294,11 +458,315 @@ object Main:
       div(
         cls := "meta",
         span(s"written by ${s.authorName}"),
-        label(cls := "link", "add photo",
+        Option.when(own)(label(cls := "link", "add photo",
           input(typ := "file", accept := "image/*", multiple := true, display := "none",
-            onChange.mapToFiles --> (fs => addPhotos(s, fs.toList)))),
+            onChange.mapToFiles --> (fs => addPhotos(s, fs.toList))))),
         Option.when(s.mine)(a(href := "#", cls := "link", "delete", onClick.preventDefault --> (_ => delete(s)))),
       ),
     )
 
   private val loadingAttr = htmlAttr("loading", com.raquo.laminar.codecs.StringAsIsCodec)
+
+  // ---- A link to pass on ----
+
+  /** A link someone else opens: the phone's share sheet where there is one, else copied. */
+  private def linkBox(invite: Invite, what: String): HtmlElement =
+    val copied = Var(false)
+    val nav    = dom.window.navigator.asInstanceOf[js.Dynamic]
+    val days   = math.max(1, math.round((new js.Date(invite.expiresAt).getTime() - js.Date.now()) / 86400000.0).toInt)
+    div(
+      cls := "linkbox",
+      p(cls := "muted", s"$what It works once, for the next $days days."),
+      input(typ := "text", readOnly := true, value := invite.url, onFocus --> (e => e.target.asInstanceOf[dom.html.Input].select())),
+      div(
+        cls := "row",
+        if !js.isUndefined(nav.share) then
+          button(cls := "save", "Share…", onClick --> (_ =>
+            nav.share(js.Dynamic.literal(title = "Sayings", text = what, url = invite.url)).asInstanceOf[js.Promise[Unit]].toFuture.failed.foreach(_ => ())
+          ))
+        else emptyNode,
+        button(cls := "small", child.text <-- copied.signal.map(if _ then "Copied" else "Copy link"), onClick --> (_ =>
+          dom.window.navigator.clipboard.writeText(invite.url).toFuture.foreach(_ => copied.set(true))
+        )),
+      ),
+    )
+
+  // ---- Settings ----
+
+  private def settingsView: HtmlElement =
+    val f = current.get
+    val members = Var(List.empty[Member])
+    val invites = Var(List.empty[Invite])
+    val shares  = Var(Shares(Nil, Nil))
+    val fresh   = Var(Option.empty[(Invite, String)]) // a link just made, and what it's for
+    val problem = Var(Option.empty[String])
+    def reload(): Unit =
+      get[List[Member]](s"/api/families/${f.id}/members").foreach(members.set)
+      get[List[Invite]](s"/api/families/${f.id}/invites").foreach(invites.set)
+      get[Shares](s"/api/families/${f.id}/shares").foreach(shares.set)
+    def act(work: Future[?], after: () => Unit = () => ()): Unit =
+      problem.set(None)
+      work.onComplete(_.fold(e => problem.set(Some(e.getMessage)), _ => { reload(); after() }))
+    def makeLink(kind: String, what: String): Unit =
+      problem.set(None)
+      request(dom.HttpMethod.POST, s"/api/families/${f.id}/invites", Some(Map("kind" -> kind).toJson)).onComplete(_.fold(
+        e => problem.set(Some(e.getMessage)),
+        t => t.fromJson[Invite].foreach { i => fresh.set(Some((i, what))); reload() },
+      ))
+    reload()
+
+    val familyName = Var(f.name)
+    div(
+      cls := "settings",
+      a(href := "#", cls := "back", "← Back to the sayings"),
+      child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),
+
+      sectionTag(
+        h2("Family"),
+        div(
+          cls := "row",
+          input(typ := "text", cls := "field", aria.label := "Family name", maxLength := 60, controlled(value <-- familyName, onInput.mapToValue --> familyName)),
+          button(cls := "small", "Save", disabled <-- familyName.signal.map(n => n.trim.isEmpty || n.trim == f.name), onClick --> (_ =>
+            act(request(dom.HttpMethod.PUT, s"/api/families/${f.id}", Some(Map("name" -> familyName.now().trim).toJson)), () => loadMe())
+          )),
+        ),
+        p(cls := "muted", "Shown to families you share with."),
+      ),
+
+      sectionTag(
+        h2("Kids"),
+        f.kids.map(k => kidRow(Some(k), f, (body, method, url) => act(request(method, url, body), () => loadMe()))),
+        kidRow(None, f, (body, method, url) => act(request(method, url, body), () => loadMe())),
+      ),
+
+      sectionTag(
+        h2("People"),
+        ul(cls := "plain", children <-- members.signal.map(_.map(m =>
+          li(
+            cls := "person",
+            span(m.email, if m.me then span(cls := "muted", " (you)") else emptyNode),
+            button(cls := "link-button", if m.me then "Leave" else "Remove", onClick --> { _ =>
+              val ask = if m.me then s"Leave ${f.name}? You'll need a new invite to come back." else s"Remove ${m.email} from ${f.name}?"
+              if dom.window.confirm(ask) then
+                act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/members/${js.URIUtils.encodeURIComponent(m.email)}"),
+                  () => if m.me then { familyId.set(None); dom.window.localStorage.removeItem(FamilyKey); goHome(); loadMe() })
+            }),
+          )
+        ))),
+        button(cls := "save", "Invite someone to the family", onClick --> (_ =>
+          makeLink("join", s"Join ${f.name} on Sayings, with whatever account you like.")
+        )),
+      ),
+
+      child.maybe <-- fresh.signal.map(_.map((i, what) => linkBox(i, what))),
+
+      sectionTag(
+        h2("Sharing"),
+        child <-- shares.signal.map { s =>
+          div(
+            if s.seeing.isEmpty then p(cls := "muted", "No other families share with you yet.")
+            else
+              div(
+                p(cls := "muted", "Their sayings come up in your random ones, and you can read their list."),
+                ul(cls := "plain", s.seeing.map(o =>
+                  li(cls := "person", a(href := s"#family/${o.id}", s"${o.name} (${o.count})"),
+                    button(cls := "link-button", "Stop including", onClick --> (_ =>
+                      if dom.window.confirm(s"Stop seeing ${o.name}'s sayings? They'd need to send a new link to undo this.") then
+                        act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/seeing/${o.id}"), () => loadRandom())
+                    ))))),
+              ),
+            if s.sharingWith.isEmpty then emptyNode
+            else
+              div(
+                p(cls := "muted", "You share your sayings with:"),
+                ul(cls := "plain", s.sharingWith.map(o =>
+                  li(cls := "person", span(o.name),
+                    button(cls := "link-button", "Stop sharing", onClick --> (_ =>
+                      if dom.window.confirm(s"Stop sharing your sayings with ${o.name}?") then
+                        act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/sharing/${o.id}"))
+                    ))))),
+              ),
+          )
+        },
+        button(cls := "small", "Share our sayings with another family", onClick --> (_ =>
+          makeLink("share", s"${f.name} would like to share their kids' sayings with your family.")
+        )),
+        p(cls := "muted", "Their photos and yours stay private either way."),
+      ),
+
+      child.maybe <-- invites.signal.map(list => Option.when(list.nonEmpty)(
+        sectionTag(
+          h2("Unused links"),
+          ul(cls := "plain", list.map(i =>
+            li(cls := "person",
+              span(i.kind match
+                case "join"       => "Join the family"
+                case "share"      => "See our sayings"
+                case _            => "Start a family"
+              , span(cls := "muted", s" · until ${new js.Date(i.expiresAt).toLocaleDateString()}")),
+              button(cls := "link-button", "Cancel", onClick --> (_ => act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/invites/${i.token}")))),
+            ))),
+        )
+      )),
+
+      sectionTag(
+        h2("Friends"),
+        p(cls := "muted", "Sayings is invite-only. Send a friend a link to start their own family's sayings."),
+        button(cls := "small", "Invite a friend to start their own", onClick --> (_ =>
+          makeLink("new_family", "Start your family's own Sayings: a place to write down the funny and sweet things your kids say.")
+        )),
+      ),
+
+      child.maybe <-- me.signal.map(_.filter(_.canStartFamily).map(_ =>
+        sectionTag(h2("Another family"), newFamilyForm(None))
+      )),
+
+      p(cls := "muted signed-in", child.text <-- me.signal.map(_.fold("")(m => s"Signed in as ${m.email}. ")), a(href := "/auth/logout", "Sign out")),
+    )
+
+  /** One kid's name and birthday, saved on its own; `None` is the row for adding one. */
+  private def kidRow(kid: Option[Kid], f: Family, send: (Option[String], dom.HttpMethod, String) => Unit): HtmlElement =
+    val kidName = Var(kid.fold("")(_.name))
+    val born    = Var(kid.flatMap(_.birthDate).getOrElse(""))
+    val changed = kidName.signal.combineWith(born.signal).map((n, b) => n.trim.nonEmpty && kid.forall(k => n.trim != k.name || b != k.birthDate.getOrElse("")))
+    def body = Some(NewKid(kidName.now().trim, Option(born.now()).filter(_.nonEmpty)).toJson)
+    div(
+      cls := "kid-row",
+      input(typ := "text", cls := "field", placeholder := (if kid.isEmpty then "Add a kid: name" else "Name"), maxLength := 40, aria.label := "Kid's name",
+        controlled(value <-- kidName, onInput.mapToValue --> kidName)),
+      input(typ := "date", cls := "field date", aria.label := "Birthday", controlled(value <-- born, onInput.mapToValue --> born)),
+      button(cls := "small", if kid.isEmpty then "Add" else "Save", disabled <-- changed.map(!_), onClick --> { _ =>
+        kid match
+          case Some(k) => send(body, dom.HttpMethod.PUT, s"/api/families/${f.id}/kids/${k.id}")
+          case None    => send(body, dom.HttpMethod.POST, s"/api/families/${f.id}/kids"); kidName.set(""); born.set("")
+      }),
+      kid.fold(emptyNode)(k =>
+        button(cls := "link-button", "Remove", onClick --> (_ =>
+          if dom.window.confirm(s"Remove ${k.name}? Their sayings stay, without a name or age.") then
+            send(None, dom.HttpMethod.DELETE, s"/api/families/${f.id}/kids/${k.id}")
+        ))
+      ),
+    )
+
+  // ---- Starting a family ----
+
+  /** A family's name and its kids. With an invite token, the new family comes from that link. */
+  private def newFamilyForm(token: Option[String]): HtmlElement =
+    val familyName = Var("")
+    val kids       = Var(List(("", "")))
+    val busy       = Var(false)
+    val problem    = Var(Option.empty[String])
+    def submit(): Unit =
+      val body = s"""{"name":${familyName.now().trim.toJson},"kids":${kids.now().filter(_._1.trim.nonEmpty).map((n, b) => NewKid(n.trim, Option(b).filter(_.nonEmpty))).toJson}}"""
+      busy.set(true)
+      problem.set(None)
+      val url = token.fold("/api/families")(t => s"/api/invites/$t/accept")
+      request(dom.HttpMethod.POST, url, Some(body)).onComplete { r =>
+        busy.set(false)
+        r.fold(
+          e => problem.set(Some(e.getMessage)),
+          t => {
+            val id = t.fromJson[Map[String, String]].toOption.flatMap(_.get("familyId"))
+              .orElse(t.fromJson[Family].toOption.map(_.id))
+            loadMe(() => { id.foreach(chooseFamily); goHome() })
+          },
+        )
+      }
+    div(
+      cls := "new-family",
+      label("Your family's name", input(typ := "text", cls := "field", placeholder := "The Smiths", maxLength := 60,
+        controlled(value <-- familyName, onInput.mapToValue --> familyName))),
+      p(cls := "muted", "Kids (you can add more later):"),
+      children <-- kids.signal.map(_.zipWithIndex.map { case ((n, b), i) =>
+        div(
+          cls := "kid-row",
+          input(typ := "text", cls := "field", placeholder := "Name", maxLength := 40, value := n,
+            onInput.mapToValue --> (v => kids.update(_.updated(i, (v, kids.now()(i)._2))))),
+          input(typ := "date", cls := "field date", aria.label := "Birthday", value := b,
+            onInput.mapToValue --> (v => kids.update(_.updated(i, (kids.now()(i)._1, v))))),
+        )
+      }),
+      button(cls := "link-button", "+ Another kid", onClick --> (_ => kids.update(_ :+ ("", "")))),
+      child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),
+      button(cls := "save", disabled <-- busy.signal.combineWith(familyName.signal).map((b, n) => b || n.trim.isEmpty),
+        child.text <-- busy.signal.map(if _ then "Starting…" else "Start our family's sayings"), onClick --> (_ => submit())),
+    )
+
+  /** Signed in, but in no family yet. */
+  private def welcome(m: Me): HtmlElement =
+    div(
+      h1("Sayings"),
+      p("A place to write down the funny and sweet things your kids say, and read them back years later."),
+      if m.canStartFamily then div(h2("Start your family"), newFamilyForm(None))
+      else
+        div(
+          p(cls := "muted", "Sayings is invite-only. Ask someone in your family for a link to join, or a friend for a link to start your own."),
+          p(cls := "muted signed-in", s"Signed in as ${m.email}. ", a(href := "/auth/logout", "Use a different account")),
+        ),
+    )
+
+  // ---- Opening an invite link ----
+
+  private def invitePage(token: String): HtmlElement =
+    val info    = Var(Option.empty[Either[String, InviteInfo]])
+    val busy    = Var(false)
+    val problem = Var(Option.empty[String])
+    val into    = Var(Option.empty[String])
+    get[InviteInfo](s"/api/invites/$token").onComplete(r => info.set(Some(r.toEither.left.map(_.getMessage))))
+    def accept(body: String): Unit =
+      busy.set(true)
+      problem.set(None)
+      request(dom.HttpMethod.POST, s"/api/invites/$token/accept", Some(body)).onComplete { r =>
+        busy.set(false)
+        r.fold(
+          e => problem.set(Some(e.getMessage)),
+          t => {
+            val id = t.fromJson[Map[String, String]].toOption.flatMap(_.get("familyId"))
+            loadMe(() => { id.foreach(chooseFamily); goHome() })
+          },
+        )
+      }
+    val home = a(href := "/", "Go to Sayings", onClick.preventDefault --> (_ => goHome()))
+    div(
+      h1("Sayings"),
+      child <-- info.signal.combineWith(me.signal).map {
+        case (None, _) => p(cls := "muted", "Loading…")
+        case (Some(Left(e)), _) => p(cls := "error", e)
+        case (Some(Right(i)), _) if i.status != "ok" =>
+          div(p(i.status match
+            case "used"    => "That invite link has already been used. Ask for a new one."
+            case "expired" => "That invite link has expired. Ask for a new one."
+            case _         => "That invite link isn't valid. Check you have the whole link."
+          ), home)
+        case (Some(Right(i)), m) =>
+          i.kind match
+            case "join" if i.alreadyMember => div(p(s"You're already in ${i.familyName}."), home)
+            case "join" =>
+              div(
+                p(s"You've been invited to join ", strong(i.familyName), " on Sayings: a place to write down the funny and sweet things the kids say."),
+                button(cls := "save", disabled <-- busy, child.text <-- busy.signal.map(if _ then "Joining…" else s"Join ${i.familyName}"),
+                  onClick --> (_ => accept("{}"))),
+              )
+            case "share" =>
+              val mine = m.fold(List.empty[Family])(_.families)
+              if mine.isEmpty then
+                div(p(strong(i.familyName), " would like to share their kids' sayings with your family, but you don't have a family on Sayings yet. Ask whoever sent this for a link to start one."))
+              else
+                if into.now().isEmpty then into.set(Some(mine.head.id))
+                div(
+                  p(strong(i.familyName), " would like to share their kids' sayings with your family. If you include them, their sayings come up in your random ones, and you can read their list. Your sayings stay private unless you share them too."),
+                  if mine.size > 1 then
+                    label("Include them in", select(cls := "switcher", mine.map(f => option(value := f.id, f.name)), onChange.mapToValue --> (v => into.set(Some(v)))))
+                  else emptyNode,
+                  button(cls := "save", disabled <-- busy, child.text <-- busy.signal.map(if _ then "Including…" else s"Include ${i.familyName}'s sayings"),
+                    onClick --> (_ => accept(Map("familyId" -> into.now().getOrElse("")).toJson))),
+                  p(home),
+                )
+            case _ =>
+              div(
+                p(strong(i.familyName), " invited you to start your own family's Sayings: a place to write down the funny and sweet things your kids say."),
+                newFamilyForm(Some(token)),
+              )
+      },
+      child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),
+    )

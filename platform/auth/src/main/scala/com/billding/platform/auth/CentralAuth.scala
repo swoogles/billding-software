@@ -49,7 +49,8 @@ object CentralAuth:
     val registered = apps.collect { case app if app.access != Access.Public =>
       val groups = app.access match
         case Access.Members(groups) => groups
-        case _                      => Set.empty[String]
+        case Access.SignedIn        => app.grantGroups
+        case Access.Public          => Set.empty[String]
       val base = host.publicUrl(app.subdomain)
       RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp)(s"$base${AuthCore.McpPath}"),
         anyoneSignedIn = app.access == Access.SignedIn, preferredLogin = app.preferredLogin, title = app.title,
