@@ -362,19 +362,22 @@ object Main:
     )
     div(
       a(href := "#settings", cls := "back", "← Family settings"),
+      // The search box sits outside what re-renders, so typing in it never replaces it.
+      child.maybe <-- list.signal.map(_.flatMap(_.toOption).map(all =>
+        h2(cls := "their-name", all.headOption.flatMap(_.fromFamily).fold("Their sayings")(n => s"From $n"))
+      )),
+      div(
+        cls := "toolbar",
+        input(typ := "search", cls := "search", placeholder := "Search", controlled(value <-- query.signal, onInput.mapToValue --> query)),
+        span(cls := "count", child.text <-- list.signal.combineWith(query.signal).map {
+          case (Some(Right(all)), q) => s"${all.count(matches(_, q))} of ${all.size}"
+          case _                     => ""
+        }),
+      ),
       child <-- list.signal.combineWith(query.signal).map {
-        case (None, _)           => p(cls := "muted", "Loading…")
-        case (Some(Left(e)), _)  => p(cls := "error", e)
-        case (Some(Right(all)), q) =>
-          div(
-            h2(cls := "their-name", all.headOption.flatMap(_.fromFamily).fold("Their sayings")(n => s"From $n")),
-            div(
-              cls := "toolbar",
-              input(typ := "search", cls := "search", placeholder := "Search", controlled(value <-- query.signal, onInput.mapToValue --> query)),
-              span(cls := "count", s"${all.count(matches(_, q))} of ${all.size}"),
-            ),
-            div(all.filter(matches(_, q)).map(card)),
-          )
+        case (None, _)             => p(cls := "muted", "Loading…")
+        case (Some(Left(e)), _)    => p(cls := "error", e)
+        case (Some(Right(all)), q) => div(all.filter(matches(_, q)).map(card))
       },
     )
 
@@ -653,11 +656,14 @@ object Main:
   /** A family's name and its kids. With an invite token, the new family comes from that link. */
   private def newFamilyForm(token: Option[String]): HtmlElement =
     val familyName = Var("")
-    val kids       = Var(List(("", "")))
+    // Each row keeps its own name and birthday, so typing changes only that row's values and never
+    // rebuilds the rows (which would replace the box being typed in and close a phone's keyboard).
+    final case class KidDraft(name: Var[String], born: Var[String])
+    val kids       = Var(List(KidDraft(Var(""), Var(""))))
     val busy       = Var(false)
     val problem    = Var(Option.empty[String])
     def submit(): Unit =
-      val body = s"""{"name":${familyName.now().trim.toJson},"kids":${kids.now().filter(_._1.trim.nonEmpty).map((n, b) => NewKid(n.trim, Option(b).filter(_.nonEmpty))).toJson}}"""
+      val body = s"""{"name":${familyName.now().trim.toJson},"kids":${kids.now().map(k => (k.name.now().trim, k.born.now())).filter(_._1.nonEmpty).map((n, b) => NewKid(n, Option(b).filter(_.nonEmpty))).toJson}}"""
       busy.set(true)
       problem.set(None)
       val url = token.fold("/api/families")(t => s"/api/invites/$t/accept")
@@ -677,16 +683,16 @@ object Main:
       label("Your family's name", input(typ := "text", cls := "field", placeholder := "The Smiths", maxLength := 60,
         controlled(value <-- familyName, onInput.mapToValue --> familyName))),
       p(cls := "muted", "Kids (you can add more later):"),
-      children <-- kids.signal.map(_.zipWithIndex.map { case ((n, b), i) =>
+      // Rows are only ever added, so the list re-renders on "+ Another kid" alone.
+      children <-- kids.signal.map(_.map(k =>
         div(
           cls := "kid-row",
-          input(typ := "text", cls := "field", placeholder := "Name", maxLength := 40, value := n,
-            onInput.mapToValue --> (v => kids.update(_.updated(i, (v, kids.now()(i)._2))))),
-          input(typ := "date", cls := "field date", aria.label := "Birthday", value := b,
-            onInput.mapToValue --> (v => kids.update(_.updated(i, (kids.now()(i)._1, v))))),
+          input(typ := "text", cls := "field", placeholder := "Name", maxLength := 40, aria.label := "Kid's name",
+            controlled(value <-- k.name, onInput.mapToValue --> k.name)),
+          input(typ := "date", cls := "field date", aria.label := "Birthday", controlled(value <-- k.born, onInput.mapToValue --> k.born)),
         )
-      }),
-      button(cls := "link-button", "+ Another kid", onClick --> (_ => kids.update(_ :+ ("", "")))),
+      )),
+      button(cls := "link-button", "+ Another kid", onClick --> (_ => kids.update(_ :+ KidDraft(Var(""), Var(""))))),
       child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),
       button(cls := "save", disabled <-- busy.signal.combineWith(familyName.signal).map((b, n) => b || n.trim.isEmpty),
         child.text <-- busy.signal.map(if _ then "Starting…" else "Start our family's sayings"), onClick --> (_ => submit())),
