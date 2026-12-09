@@ -1,0 +1,24 @@
+/* OpenSpaces' stylesheet, compiled by tailwind4s into public/styles.css.
+ *
+ * New UI uses Tailwind classes, written tw"…" in the Scala code so each is checked when it
+ * compiles. The older hand-written CSS is in _legacy.css, under the utilities layer, so a
+ * Tailwind class wins wherever both style the same thing. Move a component over by giving it
+ * tw"…" classes and deleting its rules from _legacy.css.
+ */
+@import "tailwindcss";
+@import "./_legacy.css" layer(components);
+
+@theme {
+  /* From the Winter Tech Forum logo: night-sky navy and sunrise orange. */
+  --color-night-50: #f3f5fb;
+  --color-night-100: #e4e8f4;
+  --color-night-200: #c9d0e6;
+  --color-night-500: #4a5682;
+  --color-night-700: #2a3358;
+  --color-night-900: #161c36;
+  --color-sunrise-50: #fff6ec;
+  --color-sunrise-100: #ffe7cc;
+  --color-sunrise-400: #ffa44a;
+  --color-sunrise-500: #f58a1f;
+  --color-sunrise-600: #d96f0b;
+}

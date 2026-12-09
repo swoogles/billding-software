@@ -5,18 +5,18 @@
 
 :root {
     
-    --color-primary: #667eea;
-    --color-primary-dark: #764ba2;
+    --color-primary: #4553b8;
+    --color-primary-dark: #2a3358;
     
     
-    --color-text: #1a202c;
+    --color-text: #161c36;
     --color-text-secondary: #4a5568;
     --color-text-muted: #718096;
     --color-text-subtle: #64748b;
     
     
     --color-white: #ffffff;
-    --color-bg-page: #f4f8fc;
+    --color-bg-page: #f3f5fb;
     --color-bg-surface: #edf2f7;
     --color-bg-elevated: #f8fbff;
     --color-bg-dark: #0f172a;
@@ -132,18 +132,15 @@
 
 :is(
     .Card,
-    .TopicSection,
     .LightningTalk-list,
-    .LightningTalk-night,
-    .HackathonProjects-list
-) {
+    .LightningTalk-night) {
     background: var(--color-white);
     border: 1px solid var(--color-border-section);
     border-radius: var(--radius-md);
 }
 
 html {
-    background-color: var(--color-white);
+    background-color: var(--color-bg-page);
     text-align: center;
     height: 100%;
     --gap-tight: var(--pad-xs);
@@ -157,7 +154,6 @@ html {
     .loading-screen,
     .LoginScreen,
     .LoginScreen-button,
-    .ProfileIconButton,
     .TopicSubmission-button,
     .InlineEditableTitle-editBtn,
     .InlineEditableTitle-deleteBtn,
@@ -170,7 +166,6 @@ html {
     .LinearEmptySlot,
     .SwipeReveal,
     .VoteIndicator,
-    .sound-toggle,
     .emptySlotWithActiveDiscussion,
     .ConfirmationModal-overlay
 ) {
@@ -184,9 +179,7 @@ html {
     .TopicSubmission,
     .LightningTalks,
     .Menu-actions,
-    .HackathonProjects,
     .HackathonProjects-createForm,
-    .HackathonProjects-list,
     .HackathonProjectCard,
     .VoteIndicator
 ) {
@@ -221,7 +214,6 @@ html {
     .TopicsContainer,
     .HackathonProjects-createForm,
     .HackathonProjects-createFormButtons,
-    .HackathonProjects-list,
     .HackathonProjectCard,
     .HackathonProjectCard-members,
     .ConfirmationModal-buttons
@@ -232,17 +224,13 @@ html {
 :is(
     .LoginScreen-button,
     .TopicSubmission,
-    .TopicGroups,
     .LightningTalks,
-    .connection-banner,
-    .HackathonProjects
-) {
+    .connection-banner) {
     gap: var(--gap-loose);
 }
 
 :is(
-    .container,
-    .UserProfileSection,
+    .ScheduleContainer,
     .LightningTalk-list,
     .LightningTalk-night,
     .LightningTalk-row,
@@ -264,7 +252,6 @@ html {
 :is(
     .IconButton,
     .LoginScreen-button,
-    .ProfileIconButton,
     .TopicSubmission-button,
     .InlineEditableTitle-editBtn,
     .InlineEditableTitle-deleteBtn,
@@ -277,7 +264,6 @@ html {
     .AdminModeToggle-label input,
     .ViewToggle-button,
     .connection-banner-retry,
-    .sound-toggle,
     .emptySlotWithActiveDiscussion,
     .HackathonProjects-createButton,
     .HackathonProjects-submitButton,
@@ -316,7 +302,7 @@ html {
     transition: opacity 0.3s ease-out;
 }
 
-.loading-screen.hidden {
+.loading-screen.loading-screen--hidden {
     opacity: 0;
     pointer-events: none;
 }
@@ -361,7 +347,7 @@ body {
     margin: 0;
     font-size: var(--font-size-md);
     background-color: var(--color-bg-page);
-    font-family: "Roboto", serif; 
+    font-family: var(--font-sans);
     font-weight: var(--font-weight-medium);
     color: var(--color-text);
     line-height: var(--line-height-normal);
@@ -385,7 +371,6 @@ body {
     .VoteCount,
     .RoomHeader,
     .DayHeader,
-    .LinearTimeHeader,
     .VoteIndicator-icon
 ) {
     font-size: var(--font-size-subhead);
@@ -470,54 +455,22 @@ button {
     background-repeat: no-repeat;
 }
 
-.Banner {
-    background-color: var(--color-white);
-    width: 100%;
-    display: flex;
-    justify-content: space-between;
-}
-
-.LogoImg {
-    height: 70px;
-    border-radius: var(--radius-full);
-}
-
-.UserProfileSection {
-    display: flex;
-    padding-right: var(--pad-md);
-}
-
-.ProfileIconButton {
-    display: inline-flex;
-    border-radius: var(--radius-full);
-    padding: var(--pad-xs);
-    transition: box-shadow 0.2s ease, transform 0.1s ease;
-}
-
-.ProfileIconButton:hover {
-    box-shadow: 0 0 0 3px rgba(74, 144, 217, 0.3);
-}
-
-.ProfileIconButton:active {
-    transform: scale(0.95);
-}
-
 .TopicSubmission {
     padding: var(--pad-lg);
     margin: var(--pad-md) var(--pad-md) var(--pad-lg) var(--pad-md);
     background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
     border-radius: var(--radius-md);
-    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+    box-shadow: 0 4px 15px rgba(69, 83, 184, 0.3);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .TopicSubmission:hover {
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+    box-shadow: 0 6px 20px rgba(69, 83, 184, 0.4);
 }
 
 .TopicSubmission--focused {
-    box-shadow: 0 6px 25px rgba(102, 126, 234, 0.5);
+    box-shadow: 0 6px 25px rgba(69, 83, 184, 0.5);
 }
 
 .TopicSubmission-inputWrapper {
@@ -577,35 +530,6 @@ button {
 .TopicsContainer {
     display: grid;
     width: 100%;
-}
-
-.TopicGroups {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    padding: var(--pad-sm) var(--pad-md) var(--pad-lg) var(--pad-md);
-}
-
-.TopicSection {
-    padding: var(--pad-md);
-    box-shadow: var(--shadow-sm);
-}
-
-.TopicSection-title {
-    margin: 0;
-    font-weight: var(--font-weight-bold);
-}
-
-.TopicSection-subtitle {
-    margin: var(--pad-xs) 0 var(--pad-md) 0;
-    color: var(--color-text-secondary);
-}
-
-.TopicSection-empty {
-    padding: var(--pad-md) var(--pad-sm);
-    color: var(--color-text-muted);
-    background: var(--color-bg-surface);
-    border-radius: var(--radius-md);
 }
 
 .LightningTalks {
@@ -683,16 +607,16 @@ button {
 .TopicCard,
 .HackathonProjectCard,
 .LightningTalk-slot {
-    --entity-card-bg: var(--color-bg-elevated);
-    --entity-card-border-color: var(--color-border-section);
-    --entity-card-radius: var(--radius-md);
+    --entity-card-bg: var(--color-white);
+    --entity-card-border-color: var(--color-night-100);
+    --entity-card-radius: 14px;
     --entity-card-padding: var(--pad-md);
     background: var(--entity-card-bg);
     border: 1px solid var(--entity-card-border-color);
     border-radius: var(--entity-card-radius);
     padding: var(--entity-card-padding);
+    box-shadow: 0 1px 2px rgba(22, 28, 54, 0.06);
 }
-
 
 .VoteIcon {
     width: 24px;
@@ -734,7 +658,7 @@ button {
     }
 }
 
-.container {
+.ScheduleContainer {
     display: grid;
     grid-template-columns: 1fr;
     grid-template-rows: 25vh 1fr;
@@ -786,21 +710,21 @@ button {
 
 .TopicCard {
     --entity-card-padding: 0;
-    --entity-card-radius: var(--radius-sm);
     position: relative;
     /* Layout handled by later flex rules */
 }
 
 .TopicCard--neutral {
-    --entity-card-bg: var(--color-bg-page);
+    --entity-card-bg: var(--color-white);
 }
 
 .TopicCard--interested {
-    --entity-card-bg: var(--color-success-light);
+    --entity-card-bg: #eaf8ef;
+    --entity-card-border-color: #bfe8cd;
 }
 
 .TopicCard--notinterested {
-    --entity-card-bg: var(--color-border);
+    --entity-card-bg: var(--color-night-50);
 }
 
 .TopicCard--locked {
@@ -848,6 +772,7 @@ button {
 
 .MainActive {
     grid-area: MainActive;
+    font-weight: var(--font-weight-semibold);
     line-height: var(--line-height-tight);
     padding: var(--pad-sm) var(--pad-md) var(--pad-xs) var(--pad-md);
     min-width: 0;
@@ -920,7 +845,6 @@ button {
     border-color: var(--color-error);
 }
 
-
 .InlineEditableTitle-input {
     flex: 1;
     min-width: 0;
@@ -966,18 +890,21 @@ button {
 }
 
 .RoomSlot {
-    font-size: var(--font-size-note);
-    background-color: rgba(74, 144, 217, 0.15);
-    padding: var(--pad-xs) var(--pad-sm);
-    border-radius: var(--radius-sm);
-    border: 1px solid rgba(74, 144, 217, 0.3);
+    align-self: center;
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-night-700);
+    background-color: var(--color-night-50);
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--color-night-100);
 }
 
 .RoomSlot--unscheduled {
-    background-color: rgba(203, 213, 224, 0.4);
-    border-color: rgba(160, 174, 192, 0.4);
+    background-color: transparent;
+    border-style: dashed;
     color: var(--color-text-muted);
-    font-style: italic;
+    font-weight: var(--font-weight-medium);
 }
 
 .glyphicon {
@@ -1190,7 +1117,6 @@ button {
     display: block;
 }
 
-
 .AdminControls {
     display: flex;
     flex-wrap: wrap;
@@ -1354,120 +1280,7 @@ button {
    Bottom Navigation Bar (Unified)
    ============================================ */
 
-.BottomNav {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    display: flex;
-    flex-direction: row;
-    justify-content: space-around;
-    align-items: stretch;
-    background-color: var(--color-white);
-    border-top: 1px solid var(--color-border);
-    padding: var(--pad-xs) var(--pad-xs);
-    padding-bottom: max(var(--pad-xs), env(safe-area-inset-bottom));
-    z-index: 100;
-    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.1);
-}
-
-.BottomNav-tab {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: var(--pad-sm) var(--pad-xs);
-    border: none;
-    background-color: transparent;
-    color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-    cursor: pointer;
-    transition: color 0.15s ease;
-    gap: 2px;
-    min-width: 0;
-}
-
-.BottomNav-tab:hover {
-    color: var(--color-text-secondary);
-    background-color: var(--color-bg-surface);
-}
-
-.BottomNav-tab--active {
-    color: var(--color-primary);
-    background-color: rgba(102, 126, 234, 0.1);
-    border-radius: var(--radius-md);
-}
-
-.BottomNav-tab--active .BottomNav-label {
-    font-weight: var(--font-weight-semibold);
-}
-
-.BottomNav-icon {
-    font-size: 20px;
-    line-height: 1;
-}
-
-.BottomNav-iconWrapper {
-    position: relative;
-    display: inline-flex;
-}
-
-.BottomNav-badge {
-    position: absolute;
-    top: -6px;
-    right: -10px;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 10px;
-    font-weight: 700;
-    color: white;
-    background: var(--color-error);
-    border-radius: 9px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-}
-
-.BottomNav-label {
-    font-weight: var(--font-weight-medium);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 10px;
-}
-
 /* Center create button */
-.BottomNav-tab--create {
-    flex: 0 0 auto;
-    padding: var(--pad-xs);
-}
-
-.BottomNav-icon--create {
-    width: 40px;
-    height: 40px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--color-primary);
-    color: var(--color-white);
-    border-radius: var(--radius-full);
-    font-size: 24px;
-    font-weight: 300;
-    box-shadow: 0 2px 8px rgba(102, 126, 234, 0.4);
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.BottomNav-tab--create:hover .BottomNav-icon--create {
-    transform: scale(1.05);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.5);
-}
-
-.BottomNav-tab--create:active .BottomNav-icon--create {
-    transform: scale(0.95);
-}
 
 /* Admin toggles in header - compact row */
 .AdminToggles {
@@ -1511,12 +1324,6 @@ button {
     color: white;
     background: var(--color-primary);
     border-radius: 9px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .BottomNav-button {
-        transition: none;
-    }
 }
 
 .connection-connected { color: var(--color-success); }
@@ -1601,133 +1408,21 @@ button {
     }
 }
 
-.LinearScheduleView {
-    width: 100%;
-    padding: 0 var(--pad-lg) var(--pad-lg);
-}
-
-.LinearDay {
-    margin-bottom: calc(var(--pad-lg) + var(--pad-sm));
-}
-
 /* Day header scrolls inline - aligned left to match sticky position */
-.LinearDayHeader {
-    font-size: var(--font-size-title);
-    font-weight: var(--font-weight-bold);
-    padding: var(--pad-md) var(--pad-lg);
-    border-bottom: 2px solid var(--color-border);
-    margin-bottom: 0;
-    background-color: var(--color-bg-page);
-    text-align: left;
-}
 
 /* Unified context header: day on left, time on right */
-.LinearContextHeader {
-    position: relative; /* For progress bar positioning */
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--pad-sm) var(--pad-lg);
-    padding-bottom: calc(var(--pad-sm) + 3px); /* Extra space for progress bar */
-    background-color: var(--color-bg-surface);
-    border-radius: var(--radius-sm);
-    margin-top: var(--pad-sm);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
-}
-
-.LinearContextHeader-day {
-    font-size: var(--font-size-title);
-    font-weight: var(--font-weight-bold);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.LinearContextHeader-time {
-    font-size: var(--font-size-base);
-    color: var(--color-text-secondary);
-    font-weight: var(--font-weight-semibold);
-    transition: opacity 0.1s ease;
-}
 
 /* Progress bar at bottom of context header - colorblind friendly blue */
-.LinearContextHeader-progressBar {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 3px;
-    background-color: rgba(0, 0, 0, 0.1);
-    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-    overflow: hidden;
-}
-
-.LinearContextHeader-progressFill {
-    height: 100%;
-    background-color: #2563eb; /* Blue-600: excellent visibility for all color vision types */
-    transition: width 0.1s ease-out;
-}
-
-.LinearTimeSlot {
-    margin-bottom: var(--pad-lg);
-    padding-top: var(--pad-md);
-    border-top: 1px solid var(--color-border);
-}
-
-.LinearTimeSlot:first-child {
-    border-top: none;
-    padding-top: 0;
-}
 
 /* Content area wrapper */
 .LinearScheduleView-content {
     padding-top: var(--pad-md);
 }
 
-.LinearTimeSlot--lightning {
-    margin-top: var(--pad-sm);
-}
-
 /* Time header scrolls inline - aligned right to match sticky position */
-.LinearTimeHeader {
-    color: var(--color-text-secondary);
-    font-weight: var(--font-weight-semibold);
-    padding: var(--pad-sm) var(--pad-md);
-    background-color: var(--color-bg-surface);
-    border-radius: var(--radius-sm);
-    margin-bottom: var(--pad-md);
-    text-align: right;
-}
-
-.LinearTimeHeader--lightning {
-    background-color: var(--color-warning-light);
-    color: var(--color-warning-dark);
-}
 
 .LightningTalk-night--schedule {
     margin-top: var(--pad-sm);
-}
-
-.LinearRoomSlot {
-    margin-bottom: var(--pad-md);
-    padding-left: var(--pad-md);
-    border-left: 3px solid var(--color-border-strong);
-}
-
-.LinearRoomName {
-    font-size: var(--font-size-base);
-    font-weight: 600;
-    color: var(--color-text);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: var(--pad-sm);
-}
-
-.LinearEmptyTimeSlotMessage {
-    padding: var(--pad-md);
-    border-left: 3px solid var(--color-border);
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-    font-style: italic;
 }
 
 .LinearEmptySlot {
@@ -1754,13 +1449,6 @@ button {
 }
 
 /* Sticky header container (buttons + form) */
-.LinearScheduleView-stickyHeader {
-    position: sticky;
-    top: 0;
-    z-index: 25;
-    padding: var(--pad-sm) 0;
-    background-color: var(--color-bg-page);
-}
 
 /* LinearScheduleView-stickyFooter - no longer used, buttons moved to BottomNav */
 .LinearScheduleView-stickyFooter {
@@ -2334,35 +2022,6 @@ button {
     }
 }
 
-.sound-toggle {
-    display: inline-flex;
-    width: 24px;
-    height: 24px;
-    padding: var(--pad-0);
-    border: none;
-    background: transparent;
-    opacity: 0.7;
-    transition: opacity 0.2s ease, transform 0.1s ease;
-    border-radius: var(--radius-sm);
-}
-
-.sound-toggle:hover {
-    opacity: 1;
-    background-color: rgba(0, 0, 0, 0.05);
-}
-
-.sound-toggle:active {
-    transform: scale(0.9);
-}
-
-.sound-toggle--muted {
-    opacity: 0.4;
-}
-
-.sound-toggle--muted:hover {
-    opacity: 0.7;
-}
-
 .SwipeHintWiggle {
     animation: swipeHintWiggle 4s ease-in-out infinite;
 }
@@ -2412,34 +2071,9 @@ button {
     opacity: 1;
 }
 
-.HackathonProjects {
-}
-
-:is(.LightningTalks, .HackathonProjects) {
+:is(.LightningTalks) {
     width: 100%;
     padding: 0 var(--pad-md) calc(var(--pad-lg) * 4) var(--pad-md);
-}
-
-.HackathonProjects-sectionTitle {
-    margin: 0 0 var(--pad-sm) 0;
-}
-
-.HackathonProjects-subtitle {
-    color: var(--color-text-subtle);
-    margin: 0;
-}
-
-.HackathonProjects-noProject {
-    background: linear-gradient(135deg, var(--color-bg-surface) 0%, var(--color-bg-page) 100%);
-    border: 1px solid var(--color-border-section);
-    border-radius: var(--radius-md);
-    padding: var(--pad-lg);
-}
-
-.HackathonProjects-myProject {
-    border: 1px solid var(--color-success);
-    border-radius: var(--radius-md);
-    padding: var(--pad-md);
 }
 
 .HackathonProjects-create {
@@ -2450,13 +2084,13 @@ button {
     width: 100%;
     color: var(--color-white);
     background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
-    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+    box-shadow: 0 4px 15px rgba(69, 83, 184, 0.3);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .HackathonProjects-createButton:hover {
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+    box-shadow: 0 6px 20px rgba(69, 83, 184, 0.4);
 }
 
 .HackathonProjects-createForm {
@@ -2502,15 +2136,6 @@ button {
 .HackathonProjects-submitButton:hover,
 .HackathonProjects-cancelButton:hover {
     opacity: 0.9;
-}
-
-.HackathonProjects-list {
-    padding: var(--pad-md);
-}
-
-.HackathonProjects-empty {
-    color: var(--color-text-subtle);
-    padding: var(--pad-lg);
 }
 
 .HackathonProjectCard--interested {
@@ -3406,34 +3031,6 @@ button {
    ============================================ */
 
 /* Location toggle button (in nav bar) */
-.location-toggle {
-    display: inline-flex;
-    width: 24px;
-    height: 24px;
-    padding: var(--pad-0);
-    border: none;
-    background: transparent;
-    opacity: 0.7;
-    transition: opacity 0.2s ease, transform 0.1s ease;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    align-items: center;
-    justify-content: center;
-}
-
-.location-toggle:hover {
-    opacity: 1;
-    background-color: rgba(0, 0, 0, 0.05);
-}
-
-.location-toggle:active {
-    transform: scale(0.9);
-}
-
-.location-toggle--active {
-    opacity: 1;
-    animation: locationPulse 2s ease-in-out infinite;
-}
 
 @keyframes locationPulse {
     0%, 100% {
@@ -3458,7 +3055,7 @@ button {
     align-items: center;
     gap: var(--pad-md);
     padding: var(--pad-md) var(--pad-lg);
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, #2a3358 0%, #4553b8 100%);
     color: white;
 }
 

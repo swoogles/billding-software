@@ -2,6 +2,7 @@ package co.wtf.openspaces.components
 
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
+import com.jamesward.tailwind4s.tw
 import org.scalajs.dom
 import neotype.unwrap
 
@@ -86,7 +87,7 @@ object ScheduleView:
       )
 
     div(
-      cls := "container",
+      cls := "ScheduleContainer",
       div(
         cls := "Targets",
         div(
@@ -291,12 +292,14 @@ object LinearScheduleView:
 
     div(
       cls := "LinearScheduleView",
+      cls := tw"w-full px-3 pb-6",
       // Keep state vars in sync with the signals
       $discussionState --> currentStateVar.writer,
       $activityState --> currentActivityStateVar.writer,
       // Sticky container for context header AND form (at top)
       div(
         cls := "LinearScheduleView-stickyHeader",
+        cls := tw"sticky top-0 z-30 bg-night-50/90 py-2 backdrop-blur empty:bg-transparent empty:py-0",
         onMountCallback { ctx =>
           stickyHeaderRef.set(Some(ctx.thisNode.ref))
         },
@@ -305,15 +308,19 @@ object LinearScheduleView:
           case (Some(day), timeOpt, progress) =>
             div(
               cls := "LinearContextHeader",
-              div(cls := "LinearContextHeader-day", day),
+              cls := tw"relative flex items-center justify-between overflow-hidden rounded-2xl bg-night-900 px-4 pt-2.5 pb-3 text-white shadow-md",
+              div(cls := "LinearContextHeader-day", cls := tw"text-sm font-extrabold tracking-[0.18em] uppercase", day),
               div(
                 cls := "LinearContextHeader-time",
+                cls := tw"text-sm font-semibold text-night-200 tabular-nums",
                 timeOpt.getOrElse("")
               ),
               div(
                 cls := "LinearContextHeader-progressBar",
+                cls := tw"absolute inset-x-0 bottom-0 h-1 bg-white/15",
                 div(
                   cls := "LinearContextHeader-progressFill",
+                  cls := tw"h-full bg-sunrise-400 transition-[width] duration-100",
                   styleAttr := s"width: ${(progress * 100).toInt}%"
                 )
               )
@@ -420,9 +427,10 @@ object LinearScheduleView:
             def renderActivity(activity: Activity): HtmlElement =
               div(
                 cls := "LinearTimeSlot LinearTimeSlot--activity",
+                cls := SlotPanel,
                 idAttr := activitySlotId(activity.eventTime),
                 dataAttr("time") := activity.eventTime.format(activityHeaderTimeFormat),
-                div(cls := "LinearTimeHeader", activity.eventTime.format(activityHeaderTimeFormat)),
+                div(cls := "LinearTimeHeader", cls := TimeHeader, activity.eventTime.format(activityHeaderTimeFormat)),
                 ActivityCard(
                   activity = activity,
                   currentUser = name.now(),
@@ -435,8 +443,9 @@ object LinearScheduleView:
 
             div(
               cls := "LinearDay",
+              cls := tw"mb-6",
               dataAttr("day") := dayName,
-              div(cls := "LinearDayHeader", dayName),
+              div(cls := "LinearDayHeader", cls := tw"px-1 pt-3 pb-2 text-left text-2xl font-extrabold tracking-tight text-night-900 capitalize", dayName.toLowerCase),
               daySlotOpt.toList.flatMap(_.slots).flatMap { timeSlotForAllRooms =>
                 val leadingActivities = consumeActivitiesThrough(timeSlotForAllRooms.time.startTime).map(renderActivity)
                 val scheduledRooms = timeSlotForAllRooms.rooms.flatMap { room =>
@@ -447,19 +456,22 @@ object LinearScheduleView:
                 val slot =
                   div(
                     cls := "LinearTimeSlot",
+                    cls := SlotPanel,
                     idAttr := slotId(timeSlotForAllRooms.time.startTime),
                     dataAttr("time") := timeSlotForAllRooms.time.displayString,
-                    div(cls := "LinearTimeHeader", timeSlotForAllRooms.time.displayString),
+                    div(cls := "LinearTimeHeader", cls := TimeHeader, timeSlotForAllRooms.time.displayString),
                     if scheduledRooms.isEmpty then
                       div(
                         cls := "LinearEmptyTimeSlotMessage",
+                        cls := tw"rounded-2xl border border-dashed border-night-200 py-3 text-sm text-night-500",
                         "No topics scheduled yet",
                       )
                     else
                       scheduledRooms.map { (room, discussion) =>
                         div(
                           cls := "LinearRoomSlot",
-                          div(cls := "LinearRoomName", room.name),
+                          cls := tw"mt-2",
+                          div(cls := "LinearRoomName", cls := tw"mb-1 pl-1 text-left text-[11px] font-bold tracking-wider text-sunrise-600 uppercase", room.name),
                           div(
                             child <-- TopicCard(
                               name,
@@ -477,8 +489,9 @@ object LinearScheduleView:
               } ++ consumeRemainingActivities().map(renderActivity) ++ daySlotOpt.toList.flatMap(_ => maybeLightningNight.toList).map { _ =>
                 div(
                   cls := "LinearTimeSlot LinearTimeSlot--lightning",
+                  cls := SlotPanel,
                   dataAttr("time") := "8:00 PM Lightning Talks",
-                  div(cls := "LinearTimeHeader LinearTimeHeader--lightning", "8:00 PM Lightning Talks"),
+                  div(cls := "LinearTimeHeader LinearTimeHeader--lightning", cls := tw"mb-2 text-left text-sm font-bold text-sunrise-600", "⚡ 8:00 PM Lightning Talks"),
                   div(
                     cls := "LightningTalk-night LightningTalk-night--schedule",
                     (1 to 10).toList.map { slotNumber =>
@@ -512,6 +525,10 @@ object LinearScheduleView:
       ),
       // Note: Jump to Now and Add Activity buttons moved to BottomNav
     )
+
+/** Each time slot in the day's list: a white panel. */
+private val SlotPanel = tw"mb-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-night-100"
+private val TimeHeader = tw"mb-2 pl-1 text-left text-sm font-bold text-night-700 tabular-nums"
 
 /** Long-press binder for active discussion context menu.
   */

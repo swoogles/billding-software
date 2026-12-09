@@ -7,6 +7,7 @@ import co.wtf.openspaces.{AppState, ConnectionState, Person, GitHubAvatar}
 import co.wtf.openspaces.ConnectionStatusIndicator
 import co.wtf.openspaces.services.{AuthService, GeolocationService, NotificationService}
 import co.wtf.openspaces.location.LocationAction
+import com.jamesward.tailwind4s.tw
 
 object NameBadge:
   def apply(
@@ -15,21 +16,26 @@ object NameBadge:
     soundMuted: Var[Boolean],
     sendLocationAction: LocationAction => Unit,
   ) =
-    div(
+    headerTag(
       cls := "Banner",
-      img(cls := "LogoImg",
-          src := "./wtf-web-nodate.jpg",
-          role := "img",
+      cls := tw"flex items-center justify-between gap-2 border-b border-night-100 bg-white px-3 py-2",
+      img(
+        cls := "LogoImg",
+        cls := tw"size-11 rounded-full shadow-sm ring-2 ring-sunrise-100",
+        src := "./wtf-web-nodate.jpg",
+        alt := "Winter Tech Forum",
       ),
       div(
         cls := "UserProfileSection",
+        cls := tw"flex items-center gap-1",
         // Slack link button - prominent call to action for unlinked users
         SlackLinkButton(name.signal.map(_.unwrap), AppState.slackLinked.signal),
         // Location sharing toggle button
         button(
           cls := "location-toggle",
+          cls := HeaderIcon,
           cls <-- AppState.locationSharingEnabled.signal.map { sharing =>
-            if sharing then "location-toggle--active" else ""
+            if sharing then "location-toggle--active " + tw"bg-sunrise-100" else ""
           },
           title <-- AppState.locationSharingEnabled.signal.combineWith(AppState.sharersCount).map {
             case (sharing, count) =>
@@ -56,8 +62,9 @@ object NameBadge:
         // Sound toggle button
         button(
           cls := "sound-toggle",
+          cls := HeaderIcon,
           cls <-- soundMuted.signal.map { muted =>
-            if muted then "sound-toggle--muted" else ""
+            if muted then "sound-toggle--muted " + tw"opacity-60" else ""
           },
           title <-- soundMuted.signal.map { muted =>
             if muted then "Sound off - click to enable"
@@ -77,11 +84,13 @@ object NameBadge:
         // Connection status indicator dot
         ConnectionStatusIndicator.dot(connectionState),
         // Profile icon - click to logout
-        span(
+        button(
           cls := "ProfileIconButton",
-          title := "Click to logout",
+          cls := tw"ml-1 rounded-full transition active:scale-95",
+          title := "Log out",
+          aria.label := "Log out",
           child <-- name.signal.map { person =>
-            GitHubAvatar(person, "github-avatar")
+            GitHubAvatar(person, tw"size-9 rounded-full bg-night-100 object-cover ring-2 ring-white shadow-sm")
           },
           onClick --> Observer { _ =>
             if (dom.window.confirm("Log out?")) {
@@ -93,6 +102,10 @@ object NameBadge:
         ),
       ),
     )
+
+  /** The header's round emoji buttons. */
+  private val HeaderIcon =
+    tw"grid size-9 place-items-center rounded-full text-lg leading-none transition hover:bg-night-50 active:scale-95"
 
   /** Banner logo only (for simpler contexts) */
   def logo() =
@@ -144,8 +157,8 @@ object LoadingPreviewToggle:
             showLoadingPreview.set(checked)
             // Toggle the loading screen visibility
             Option(dom.document.getElementById("loading-screen")).foreach { el =>
-              if checked then el.classList.remove("hidden")
-              else el.classList.add("hidden")
+              if checked then el.classList.remove("loading-screen--hidden")
+              else el.classList.add("loading-screen--hidden")
             }
           },
         ),

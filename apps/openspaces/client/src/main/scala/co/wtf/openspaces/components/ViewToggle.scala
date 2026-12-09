@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components
 
 import com.raquo.laminar.api.L.{*, given}
+import com.jamesward.tailwind4s.tw
 import org.scalajs.dom
 import scala.scalajs.js
 import java.time.LocalDateTime
@@ -123,72 +124,61 @@ object ViewToggle:
           activityState.now().activities.values.toList
         )
 
-    div(
+    def tab(
+      view: AppView,
+      icon: String,
+      label: String,
+      badge: Option[Signal[Int]],
+      onTap: () => Unit,
+    ) =
+      val active = currentView.signal.map(_ == view)
+      button(
+        cls := "BottomNav-tab",
+        cls := tw"flex min-w-0 flex-1 flex-col items-center gap-0.5 py-1 text-[11px] font-medium transition-colors",
+        cls <-- active.map(if _ then "BottomNav-tab--active " + tw"font-semibold text-night-900" else tw"text-night-500"),
+        aria.current <-- active.map(if _ then "page" else "false"),
+        onClick --> Observer(_ => onTap()),
+        span(
+          cls := "BottomNav-iconWrapper",
+          cls := tw"relative grid h-8 w-14 place-items-center rounded-full transition-colors",
+          cls <-- active.map(if _ then tw"bg-sunrise-100" else ""),
+          span(cls := "BottomNav-icon", cls := tw"text-xl leading-none", icon),
+          badge.map { count =>
+            child.maybe <-- count.map { n =>
+              Option.when(n > 0)(
+                span(
+                  cls := "BottomNav-badge",
+                  cls := tw"absolute -top-1 right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-white",
+                  if n > 99 then "99+" else n.toString,
+                )
+              )
+            }
+          },
+        ),
+        span(cls := "BottomNav-label", cls := tw"max-w-full truncate", label),
+      )
+
+    navTag(
       cls := "BottomNav",
-      // Single row of 5 buttons: Topics | Activities | + | Hack | Schedule
-      // Admin button shown in header when enabled, not in nav
-      button(
-        cls := "BottomNav-tab",
-        cls <-- currentView.signal.map { view =>
-          if view == AppView.Topics then "BottomNav-tab--active" else ""
-        },
-        onClick --> Observer(_ => AppState.navigateTo(AppView.Topics)),
-        span(
-          cls := "BottomNav-iconWrapper",
-          span(cls := "BottomNav-icon", "💬"),
-          child.maybe <-- unjudgedTopicCount.map { count =>
-            Option.when(count > 0)(
-              span(
-                cls := "BottomNav-badge",
-                if count > 99 then "99+" else count.toString,
-              )
-            )
-          },
+      cls := tw"fixed inset-x-0 bottom-0 z-50 border-t border-night-100 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur",
+      div(
+        cls := tw"mx-auto flex max-w-[420px] items-center px-1 pt-1.5 pb-1.5",
+        // Topics | Activities | + | Hack | Schedule
+        tab(AppView.Topics, "💬", "Topics", Some(unjudgedTopicCount), () => AppState.navigateTo(AppView.Topics)),
+        tab(AppView.LightningTalks, "🎤", "Activities", Some(unjudgedActivityCount), () => AppState.navigateTo(AppView.LightningTalks)),
+        // Create a topic, activity, talk or project
+        button(
+          cls := "BottomNav-tab BottomNav-tab--create",
+          cls := tw"flex flex-none flex-col items-center px-2",
+          aria.label := "Create",
+          onClick --> Observer(_ => AppState.openCreateSheet()),
+          span(
+            cls := "BottomNav-icon BottomNav-icon--create",
+            cls := tw"-mt-6 grid size-14 place-items-center rounded-full bg-sunrise-500 text-3xl leading-none font-light text-white shadow-lg shadow-sunrise-500/40 ring-4 ring-white transition active:scale-95",
+            "+",
+          ),
         ),
-        span(cls := "BottomNav-label", "Topics"),
-      ),
-      button(
-        cls := "BottomNav-tab",
-        cls <-- currentView.signal.map { view =>
-          if view == AppView.LightningTalks then "BottomNav-tab--active" else ""
-        },
-        onClick --> Observer(_ => AppState.navigateTo(AppView.LightningTalks)),
-        span(
-          cls := "BottomNav-iconWrapper",
-          span(cls := "BottomNav-icon", "🎤"),
-          child.maybe <-- unjudgedActivityCount.map { count =>
-            Option.when(count > 0)(
-              span(
-                cls := "BottomNav-badge",
-                if count > 99 then "99+" else count.toString,
-              )
-            )
-          },
-        ),
-        span(cls := "BottomNav-label", "Activities"),
-      ),
-      // Center plus button for creating new entities
-      button(
-        cls := "BottomNav-tab BottomNav-tab--create",
-        onClick --> Observer(_ => AppState.openCreateSheet()),
-        span(cls := "BottomNav-icon BottomNav-icon--create", "+"),
-      ),
-      button(
-        cls := "BottomNav-tab",
-        cls <-- currentView.signal.map { view =>
-          if view == AppView.Hackathon then "BottomNav-tab--active" else ""
-        },
-        onClick --> Observer(_ => AppState.navigateTo(AppView.Hackathon)),
-        span(cls := "BottomNav-icon", "🛠"),
-        span(cls := "BottomNav-label", "Hack"),
-      ),
-      button(
-        cls := "BottomNav-tab",
-        cls <-- currentView.signal.map { view =>
-          if view == AppView.Schedule then "BottomNav-tab--active" else ""
-        },
-        onClick --> Observer(_ => jumpToNow()),
-        span(cls := "BottomNav-icon", "📅"),
-        span(cls := "BottomNav-label", "Schedule"),
+        tab(AppView.Hackathon, "🛠", "Hack", None, () => AppState.navigateTo(AppView.Hackathon)),
+        tab(AppView.Schedule, "📅", "Schedule", None, () => jumpToNow()),
       ),
     )

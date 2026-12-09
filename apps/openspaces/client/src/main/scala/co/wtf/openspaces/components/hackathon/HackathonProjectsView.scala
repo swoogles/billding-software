@@ -1,6 +1,8 @@
 package co.wtf.openspaces.components.hackathon
 
 import com.raquo.laminar.api.L.{*, given}
+import com.jamesward.tailwind4s.tw
+import co.wtf.openspaces.components.Ui
 import neotype.*
 import org.scalajs.dom
 
@@ -132,6 +134,7 @@ object HackathonProjectsView:
 
     div(
       cls := "HackathonProjects",
+      cls := Ui.Stack,
       
       // Confirmation modal for joining
       child <-- pendingJoin.signal.map {
@@ -219,7 +222,9 @@ object HackathonProjectsView:
         case Some(project) =>
           div(
             cls := "HackathonProjects-myProject",
-            h3(cls := "HackathonProjects-sectionTitle", "Your Project"),
+            cls := Ui.Section,
+            cls := tw"ring-2 ring-emerald-300",
+            h3(cls := "HackathonProjects-sectionTitle", cls := Ui.SectionTitle, cls := tw"mb-3", "Your Project"),
             HackathonProjectCard(
               project = project,
               currentUser = name.now(),
@@ -231,8 +236,10 @@ object HackathonProjectsView:
         case None =>
           div(
             cls := "HackathonProjects-noProject",
-            h3(cls := "HackathonProjects-sectionTitle", "You haven't joined a project yet"),
-            p(cls := "HackathonProjects-subtitle", "Create your own or join one below!"),
+            cls := Ui.Section,
+            cls := tw"bg-gradient-to-br from-sunrise-50 to-white",
+            h3(cls := "HackathonProjects-sectionTitle", cls := Ui.SectionTitle, cls := tw"mb-3", "You haven't joined a project yet"),
+            p(cls := "HackathonProjects-subtitle", cls := tw"-mt-2 text-sm text-night-500", "Create your own or join one below!"),
           )
       },
       
@@ -242,8 +249,9 @@ object HackathonProjectsView:
           // No projects exist at all - show call to action
           div(
             cls := "HackathonProjects-list",
-            h3(cls := "HackathonProjects-sectionTitle", "All Projects"),
-            div(cls := "HackathonProjects-empty", "No projects yet. Be the first to propose one!"),
+            cls := Ui.Section,
+            h3(cls := "HackathonProjects-sectionTitle", cls := Ui.SectionTitle, cls := tw"mb-3", "All Projects"),
+            div(cls := "HackathonProjects-empty", cls := Ui.EmptyNote, "No projects yet. Be the first to propose one!"),
           )
         else if otherProjects.isEmpty then
           // User is in the only project - don't show the "All Projects" section at all
@@ -252,7 +260,8 @@ object HackathonProjectsView:
           // Show other projects
           div(
             cls := "HackathonProjects-list",
-            h3(cls := "HackathonProjects-sectionTitle", "All Projects"),
+            cls := Ui.Section,
+            h3(cls := "HackathonProjects-sectionTitle", cls := Ui.SectionTitle, cls := tw"mb-3", "All Projects"),
             div(
               otherProjects.map { project =>
                 HackathonProjectCard(

@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components.lightning_talks
 
 import com.raquo.laminar.api.L.{*, given}
+import com.jamesward.tailwind4s.tw
 import neotype.unwrap
 
 import co.wtf.openspaces.*
@@ -29,6 +30,8 @@ object LightningTalksView:
 
     div(
       cls := "LightningTalks",
+      // Nothing to show until you sign up for a talk.
+      cls := tw"empty:hidden",
       // Show user's current lightning talk status (if signed up)
       child.maybe <-- $myProposal.map {
         case Some(proposal) =>

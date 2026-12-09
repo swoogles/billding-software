@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components
 
 import com.raquo.laminar.api.L.{*, given}
+import com.jamesward.tailwind4s.tw
 
 /** Button component for linking/unlinking Slack account.
   * Shows "Connect Slack" when not linked, "Slack Connected" with unlink option when linked.
@@ -16,10 +17,12 @@ object SlackLinkButton:
         if linked then
           div(
             cls := "SlackLinkButton--linked",
-            img(src := "/icons/slack.svg", cls := "SlackIcon"),
-            span("Slack Connected"),
+            cls := tw"flex items-center gap-1.5 rounded-full bg-night-50 py-1 pr-1 pl-2.5 text-xs text-night-700",
+            img(src := "/icons/slack.svg", cls := "SlackIcon", cls := tw"size-4"),
+            span("Slack"),
             button(
               cls := "SlackLinkButton-unlink",
+              cls := tw"rounded-full bg-white px-2 py-0.5 text-[11px] text-night-500 shadow-sm",
               "Unlink",
               onClick --> { _ =>
                 // POST to /slack/unlink endpoint
@@ -38,9 +41,10 @@ object SlackLinkButton:
           a(
             href <-- username.map(u => s"/slack/auth?github_username=$u"),
             cls := "SlackLinkButton--unlinked",
-            img(src := "/icons/slack.svg", cls := "SlackIcon"),
+            cls := tw"flex items-center gap-1.5 rounded-full border border-night-100 bg-white py-1.5 pr-3 pl-2 text-xs font-semibold text-night-700 no-underline shadow-sm active:scale-95",
+            title := "Connect Slack to get @mentions",
+            img(src := "/icons/slack.svg", cls := "SlackIcon", cls := tw"size-4"),
             span("Connect Slack"),
-            span(cls := "SlackLinkButton-hint", "Enable @mentions"),
           )
       }
     )

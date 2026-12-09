@@ -135,10 +135,13 @@ lazy val openspacesShared =
     )
 
 lazy val openspacesClient = (project in file("apps/openspaces/client"))
-  .enablePlugins(ScalaJSPlugin)
+  .enablePlugins(ScalaJSPlugin, Tailwind4sPlugin)
   .dependsOn(openspacesShared.js)
   .settings(commonSettings)
   .settings(
+    // tw"…" here is checked against the server's theme; the CSS is in the server's stylesheet.
+    tailwind4sSource := (LocalRootProject / baseDirectory).value / "apps" / "openspaces" / "server" / "src" / "main" / "tailwind",
+    tailwind4sCompile / skip := true,
     jsZioPin,
     skipZioHttpIrCheck,
     name := "openspaces-client",
@@ -182,9 +185,13 @@ lazy val openspacesServiceworker = (project in file("apps/openspaces/servicework
 
 // OpenSpaces' server side, as a HostedApp. It runs inside the host (host/), not on its own.
 lazy val openspacesServer = (project in file("apps/openspaces/server"))
+  .enablePlugins(Tailwind4sPlugin)
   .dependsOn(openspacesShared.jvm, platformHosting)
   .settings(commonSettings)
   .settings(
+    // public/styles.css is compiled from src/main/tailwind, with the client's classes too.
+    tailwind4sScan += (openspacesClient / Compile / classDirectory).value,
+    tailwind4sScan := tailwind4sScan.dependsOn(openspacesClient / Compile / compile).value,
     name := "openspaces-server",
     // The E2E and WebSocket suites load the JS bundles from the server's resources, which git
     // doesn't track, so every test run (test, testOnly, testQuick) builds them first.

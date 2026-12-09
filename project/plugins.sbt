@@ -9,3 +9,6 @@ addSbtPlugin("com.github.sbt" % "sbt-native-packager" % "1.13.0")
 // NOTE: sbt-dotenv plugin hacks java.lang.ProcessEnvironment (breaks on JDK 17/21).
 // We use a tiny project-local Dotenv loader instead (see project/Dotenv.scala).
 // addSbtPlugin("io.github.swoogles" % "sbt-codeartifact" % "0.25.0")
+// Type-checked Tailwind 4 classes (tw"…") and the stylesheet compiled in the build, no Node.
+// OpenSpaces uses it; see apps/openspaces/server/src/main/tailwind/.
+addSbtPlugin("com.jamesward" % "sbt-tailwind4s" % "0.0.4")

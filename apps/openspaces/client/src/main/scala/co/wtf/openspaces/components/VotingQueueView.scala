@@ -2,6 +2,7 @@ package co.wtf.openspaces.components
 
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
+import com.jamesward.tailwind4s.tw
 
 import co.wtf.openspaces.Person
 
@@ -69,11 +70,14 @@ object VotingQueueView:
 
     div(
       cls := "VotingQueueView",
+      cls := Ui.Stack,
       // Unvoted section - shows one at a time
       div(
         cls := "VotingQueueView-pending",
+        cls := Ui.Section,
         h3(
           cls := "TopicSection-title",
+          cls := Ui.SectionTitle,
           child.text <-- $unvotedCount.map { count =>
             if count == 0 then emptyQueueMessage
             else queueTitle(count)
@@ -84,6 +88,7 @@ object VotingQueueView:
           else
             p(
               cls := "TopicSection-subtitle",
+              cls := Ui.SectionSubtitle,
               queueSubtitle,
             )
         },
@@ -106,10 +111,11 @@ object VotingQueueView:
       // Voted section - shows all voted items
       div(
         cls := "VotingQueueView-viewed",
-        h3(cls := "TopicSection-title", viewedTitle),
+        cls := Ui.Section,
+        h3(cls := "TopicSection-title", cls := Ui.SectionTitle, cls := tw"mb-3", viewedTitle),
         child.maybe <-- $hasVoted.map { hasVoted =>
           if hasVoted then None
-          else Some(div(cls := "TopicSection-empty", "Nothing here yet."))
+          else Some(div(cls := "TopicSection-empty", cls := Ui.EmptyNote, "What you've voted on lands here."))
         },
         div(
           cls := "TopicsContainer",

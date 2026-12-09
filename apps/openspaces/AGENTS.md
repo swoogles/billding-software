@@ -14,3 +14,5 @@ Log failures so an agent can diagnose them from `fly logs --app openspaces --no-
 - Never turn a failed result into a placeholder (`"Not found"`, empty string) and carry on: fail right there with the real reason.
 - Validate configuration at startup (`ConfigCheck`) and log each problem by variable name.
 - Never log secret values, tokens or connection strings; their names, lengths and shapes are fine.
+
+Styling is Tailwind 4 through tailwind4s: write classes as `tw"…"` (import `com.jamesward.tailwind4s.tw`), checked when the code compiles against the theme in `server/src/main/tailwind/styles.css`. Keep the existing semantic class (e.g. `cls := "BottomNav-tab"`) beside the `tw"…"` one; tests and scroll code find elements by it. Shared panel styles are in `components/Ui.scala`. The older hand-written CSS is `server/src/main/tailwind/_legacy.css`, layered under Tailwind's utilities: when you move a component to `tw"…"`, delete its rules there. To see the UI with sample data and no database: `sbt "openspacesServer/Test/runMain co.wtf.openspaces.PreviewServer"`, then open http://127.0.0.1:18090/api/test/auth?username=preview.

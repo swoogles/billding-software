@@ -2,6 +2,7 @@ package co.wtf.openspaces
 
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
+import com.jamesward.tailwind4s.tw
 import org.scalajs.dom
 import org.scalajs.dom.window
 import zio.json.*
@@ -179,9 +180,11 @@ object FrontEnd extends ZIOAppDefault{
 
     div(
       cls := "TopicGroups",
+      cls := components.Ui.Stack,
         div(
           cls := "TopicSection",
-          h3(cls := "TopicSection-title", 
+          cls := components.Ui.Section,
+          h3(cls := "TopicSection-title", cls := components.Ui.SectionTitle,
           child.text <-- $unjudgedCount.map { count =>
             if count == 0 then "Thank you for giving feedback on everything! Check back later for more topics!"
             else if count == 1 then "1 topic needs your feedback!"
@@ -192,6 +195,7 @@ object FrontEnd extends ZIOAppDefault{
             if (count == 0) p()
             else  p(
               cls := "TopicSection-subtitle",
+              cls := components.Ui.SectionSubtitle,
               "Swipe to Vote. Vote to reveal the next. Swiping will not hurt feelings or data integrity. Everything can be remedied.",
             )
           },
@@ -209,10 +213,15 @@ object FrontEnd extends ZIOAppDefault{
         ),
         div(
           cls := "TopicSection",
-          h3(cls := "TopicSection-title", "Viewed Topics"),
+          cls := components.Ui.Section,
+          h3(cls := "TopicSection-title", cls := components.Ui.SectionTitle, cls := tw"mb-3", "Viewed Topics"),
           child.maybe <-- $hasVotedTopics.map { hasVoted =>
             if hasVoted then None
-            else Some(div(cls := "TopicSection-empty", "No voted topics yet."))
+            else Some(div(
+              cls := "TopicSection-empty",
+              cls := components.Ui.EmptyNote,
+              "Topics you've voted on land here.",
+            ))
           },
           DiscussionSubview(
             $votedTopics,
@@ -279,7 +288,7 @@ object FrontEnd extends ZIOAppDefault{
       // Hide loading screen when app mounts and fetch auth status
       onMountCallback { _ =>
         Option(dom.document.getElementById("loading-screen")).foreach { el =>
-          el.classList.add("hidden")
+          el.classList.add("loading-screen--hidden")
         }
         val params = new dom.URLSearchParams(dom.window.location.search)
         val authError = Option(params.get("auth_error")).map(_.trim).filter(_.nonEmpty)
