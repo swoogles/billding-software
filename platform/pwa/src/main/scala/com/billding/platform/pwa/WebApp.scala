@@ -70,7 +70,7 @@ final case class WebApp(
     ) ++ Chunk.fromIterable(share) ++ Chunk.fromIterable(orientation.map(o => "orientation" -> Json.Str(o)))).toJsonPretty
 
   /** Everything the service worker keeps; the page is stored under "/". */
-  def shellFiles: List[String] = ("/" :: shell ::: List("/icon.svg", ManifestPath)).distinct
+  def shellFiles: List[String] = ("/" :: shell ::: List("/icon.svg", ManifestPath, PlatformCssPath)).distinct
 
   /** The offline cache's name. With [[Updates.WhenAsked]] it names the release: a digest of the
     * shell files as they are on the classpath, so every deploy that changes one is a new service
@@ -92,6 +92,7 @@ final case class WebApp(
   private def shellBytes(path: String): Option[Array[Byte]] = path match
     case "/"          => resourceBytes(folder, "index.html")
     case ManifestPath => Some(manifest.getBytes("UTF-8"))
+    case PlatformCssPath => resourceBytes("platform", "platform.css")
     case other        => resourceBytes(folder, other.stripPrefix("/"))
 
   def serviceWorker: String =
@@ -110,6 +111,8 @@ final case class WebApp(
       Response(body = Body.fromString(serviceWorker), headers = Headers(Header.ContentType(MediaType.application.javascript), Header.CacheControl.NoCache))
     ),
     Method.GET / "icon.svg" -> handler(resource("icon.svg", MediaType.image.`svg+xml`)),
+    // Styles every app shares (platform/pwa's resources): load before the app's own stylesheet.
+    Method.GET / "platform.css" -> handler(WebApp.resource("platform", "platform.css", MediaType.text.css)),
     Method.GET / "icons" / string("file") -> handler((file: String, _: Request) =>
       if file.matches("""[a-z0-9-]+\.png""") then resource(s"icons/$file", MediaType.image.png) else Response.status(Status.NotFound)
     ),
@@ -117,6 +120,8 @@ final case class WebApp(
 
 object WebApp:
   val ManifestPath = "/manifest.webmanifest"
+  /** The stylesheet every app shares (tokens, app bar, buttons, inputs, cards). */
+  val PlatformCssPath = "/platform.css"
   val SharePath    = "/share"
 
   /** How a new version of the app reaches people who already have it. */

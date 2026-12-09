@@ -1,13 +1,12 @@
 package com.billding.school
 
-import com.billding.platform.client.{AllApps, Pwa}
+import com.billding.platform.client.{AppBar, Http, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.scalajs.js
-import scala.scalajs.js.Thenable.Implicits.*
 import scala.util.Try
 
 /** School in the browser: the coming lunches as week rows, and adding a month's menu. */
@@ -32,17 +31,13 @@ object Main:
     Try(Option(dom.window.localStorage.getItem(CacheKey))).toOption.flatten.flatMap(_.fromJson[Lunch].toOption).foreach(l => lunch.set(Some(l)))
 
   private def refresh(): Unit =
-    dom.fetch("/api/lunch").toFuture
-      .flatMap(r => if r.ok then r.text().toFuture else scala.concurrent.Future.failed(Exception(s"error ${r.status}")))
-      .onComplete(_.fold(
-        _ => if lunch.now().isEmpty then problem.set(Some("Could not load the menu.")),
-        text =>
-          text.fromJson[Lunch].foreach { l =>
-            lunch.set(Some(l))
-            problem.set(None)
-            Try(dom.window.localStorage.setItem(CacheKey, text))
-          },
-      ))
+    Http.get[Lunch]("/api/lunch").foreach {
+      case Left(_) => if lunch.now().isEmpty then problem.set(Some("Could not load the menu."))
+      case Right(l) =>
+        lunch.set(Some(l))
+        problem.set(None)
+        Try(dom.window.localStorage.setItem(CacheKey, l.toJson))
+    }
 
   private def findLink(text: String): Option[String] =
     """https?://[^\s<>"']+""".r.findFirstIn(text).map(_.replaceAll("""[).,;!?]+$""", ""))
@@ -54,23 +49,13 @@ object Main:
         linkText.set(link)
         reading.set(true)
         result.set(None)
-        val init = new dom.RequestInit {}
-        init.method = dom.HttpMethod.POST
-        init.headers = js.Dictionary("Content-Type" -> "application/json")
-        init.body = Map("url" -> link).toJson
-        dom.fetch("/api/menus", init).toFuture
-          .flatMap(r => r.text().toFuture.map(t => (r.ok, t)))
-          .onComplete { done =>
-            reading.set(false)
-            done.toOption match
-              case Some((true, t)) =>
-                result.set(Some(t.fromJson[MenuRead].left.map(_ => "Read it, but the reply was odd. Reload to see it.")))
-                linkText.set("")
-                refresh()
-              case Some((false, t)) =>
-                result.set(Some(Left(t.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse("Could not read that menu."))))
-              case None => result.set(Some(Left("Could not reach the server. Check your connection and try again.")))
-          }
+        Http.post[MenuRead]("/api/menus", Map("url" -> link).toJson).foreach { done =>
+          reading.set(false)
+          result.set(Some(done))
+          if done.isRight then
+            linkText.set("")
+            refresh()
+        }
 
   def main(args: Array[String]): Unit =
     dom.window.addEventListener("online", (_: dom.Event) => { online.set(true); refresh() })
@@ -93,11 +78,7 @@ object Main:
 
   private def app: HtmlElement =
     div(
-      headerTag(
-        cls := "bar",
-        span(cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 26, heightAttr := 26), " School"),
-        span(cls := "bar-links", Pwa.Offline.updateButton(), AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
-      ),
+      AppBar("School"),
       mainTag(
         child.maybe <-- online.signal.map(on => Option.unless(on)(p(cls := "note", role := "status", "No signal. This is the menu as last loaded."))),
         child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),

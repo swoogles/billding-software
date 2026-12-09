@@ -30,7 +30,7 @@ object TrafficAppSpec extends ZIOSpecDefault:
       )
     },
     test("every file the worker saves is one the server has") {
-      assertTrue(TrafficApp.web.shellFiles.filterNot(_ == "/").filterNot(_ == WebApp.ManifestPath).forall(p => get(p).status == Status.Ok))
+      assertTrue(TrafficApp.web.shellFiles.filterNot(_ == "/").filterNot(_ == WebApp.ManifestPath).filterNot(_ == WebApp.PlatformCssPath).forall(p => get(p).status == Status.Ok))
     },
     test("platform/pwa's worker keeps each release whole (WhenAsked) and lists the bundle") {
       for

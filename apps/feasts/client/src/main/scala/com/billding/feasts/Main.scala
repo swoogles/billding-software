@@ -1,6 +1,6 @@
 package com.billding.feasts
 
-import com.billding.platform.client.{AllApps, Pwa}
+import com.billding.platform.client.{AppBar, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -185,12 +185,10 @@ object Main:
 
   private def shell: HtmlElement =
     div(
-      headerTag(
-        cls := "bar",
+      AppBar.withWordmark(
         link(Route.Home(None, ""), cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 28, heightAttr := 28), " Family Feasts"),
-        span(cls := "bar-links", Pwa.Offline.updateButton(), FullScreen.button("link"), AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
-        CookMode.cookingBar(inCookMode = false),
-      ),
+        FullScreen.button("link"),
+      ).amend(CookMode.cookingBar(inCookMode = false)),
       mainTag(
         child.maybe <-- online.signal.map(on =>
           Option.unless(on)(p(cls := "offline-note", role := "status", "No signal. Your saved recipes still work; editing needs a connection."))

@@ -38,7 +38,7 @@ object WebAppSpec extends ZIOSpecDefault:
       yield assertTrue(
         response.header(Header.CacheControl).isDefined,
         body.contains("const CACHE = 'demo-shell-v1'"),
-        body.contains("""const SHELL = ["/", "/client.js", "/app.css", "/icon.svg", "/manifest.webmanifest"]"""),
+        body.contains("""const SHELL = ["/", "/client.js", "/app.css", "/icon.svg", "/manifest.webmanifest", "/platform.css"]"""),
         !body.contains("__"),
       )
     },

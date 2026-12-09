@@ -45,7 +45,7 @@ object CbBusAppSpec extends ZIOSpecDefault:
       )
     },
     test("every file the worker saves is one the server has") {
-      assertTrue(CbBusApp.web.shellFiles.filterNot(_ == "/").filterNot(_ == WebApp.ManifestPath).forall(p => get(p).status == Status.Ok))
+      assertTrue(CbBusApp.web.shellFiles.filterNot(_ == "/").filterNot(_ == WebApp.ManifestPath).filterNot(_ == WebApp.PlatformCssPath).forall(p => get(p).status == Status.Ok))
     },
     test("a missing file is a 404, and nothing outside the app's folder is reachable") {
       assertTrue(

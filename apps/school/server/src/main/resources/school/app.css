@@ -1,33 +1,13 @@
-:root {
-  --bg: #f7f5f0; --card: #ffffff; --ink: #1d2433; --muted: #5f6878; --line: #e3e0d8;
-  --accent: #1f3a5f; --on-accent: #ffffff; --sun: #f2c14e; --sun-soft: #fdf3d6; --danger: #b3261e; --veg: #2e7d4f;
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #12161d; --card: #1b212b; --ink: #e8ebf0; --muted: #9aa3b2; --line: #2a313d;
-    --accent: #8fb3e0; --on-accent: #10161f; --sun-soft: #3a321b; --danger: #f2b8b5; --veg: #7fcf9f; }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink);
-  font: 17px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
-main { max-width: 34rem; margin: 0 auto; padding: 0.5rem 1rem calc(2rem + var(--safe-bottom)); }
-h1 { font-size: 1.6rem; margin: 0.75rem 0 0.25rem; }
-a { color: var(--accent); }
-.muted { color: var(--muted); }
-.error { color: var(--danger); }
-.note { background: var(--sun-soft); padding: 0.5rem 0.75rem; border-radius: 10px; }
-
-.bar { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center;
-  padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 1rem 0.5rem; background: var(--bg); border-bottom: 1px solid var(--line); }
-.wordmark { display: flex; align-items: center; gap: 0.4rem; font-weight: 700; }
-.link { color: var(--muted); font-size: 0.9rem; }
+:root { --accent: #1f3a5f; --sun: #f2c14e; --veg: #2e7d4f; }
+@media (prefers-color-scheme: dark) { :root { --accent: #8fb3e0; --veg: #7fcf9f; } }
+/* The rest of the page's look is platform/pwa's /platform.css. */
+main { max-width: 34rem; }
 
 .daily { font-size: 0.85rem; margin: 0 0 0.5rem; }
 
 .days { list-style: none; margin: 0; padding: 0; }
 .week { margin: 1.1rem 0 0.35rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.day { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0.35rem; }
+.day { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0.35rem; }
 .day.today { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
 .day > button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 4.6rem 1fr auto; gap: 0.5rem;
   align-items: baseline; padding: 0.65rem 0.75rem; cursor: pointer; }
@@ -39,27 +19,11 @@ a { color: var(--accent); }
 .more { padding: 0 0.75rem 0.65rem 5.85rem; font-size: 0.88rem; color: var(--muted); }
 .off { margin: 0.9rem 0; padding: 0.55rem 0.75rem; border-radius: 12px; border: 1px dashed var(--line); color: var(--muted); font-size: 0.92rem; }
 
-.banner { background: var(--sun-soft); border: 1px solid var(--sun); border-radius: 14px; padding: 0.85rem; margin: 0.5rem 0 1rem; }
+.banner { background: var(--soft); border: 1px solid var(--soft-line); border-radius: 14px; padding: 0.85rem; margin: 0.5rem 0 1rem; }
 .banner p { margin: 0.35rem 0 0.7rem; font-size: 0.92rem; }
-
-.button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 1rem; border-radius: 999px;
-  border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
-.button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.button:disabled { opacity: 0.55; cursor: default; }
 
 .add { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .add label { font-weight: 700; display: block; margin-bottom: 0.4rem; }
-.link-row { display: flex; gap: 0.5rem; }
-.link-row input { flex: 1; min-width: 0; min-height: 44px; padding: 0 0.75rem; border-radius: 12px; border: 1px solid var(--line);
-  background: var(--card); color: var(--ink); font: inherit; }
-.done { margin-top: 0.75rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0.75rem; }
+.done { margin-top: 0.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0.75rem; }
 .done ul { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.88rem; color: var(--muted); }
 .sources { margin-top: 1.25rem; font-size: 0.85rem; }
-.bar-links { display: flex; align-items: center; gap: 1rem; }
-
-/* platform/client's "Update app": only there while a new release is waiting. */
-.bar-links .update-app {
-  font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
-  background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 0.3rem 0.8rem;
-}
-.bar-links .update-app:disabled { opacity: 0.5; cursor: default; }
