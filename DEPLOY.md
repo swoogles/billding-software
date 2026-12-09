@@ -110,6 +110,7 @@ launcher (every app the signed-in person may open); `www.` redirects there.
 - `https://discuss.billdingsoftware.com`: start a discussion, share the invite, join it from a phone as
   someone else, record, and play back the episode draft.
 - `https://santa.billdingsoftware.com`: opens signed in; anyone granted (or in the family group) sees "Start a gift exchange". Don't draw names to test it: that emails real people.
+- `https://lines.billdingsoftware.com`: opens without signing in; pick Hamlet and HAMLET, try First letters. "Sign in" there leads to adding your own scripts.
 - `https://openspaces.billdingsoftware.com`: sign in (GitHub first), and connect Claude to
   `https://openspaces.billdingsoftware.com/mcp` as a custom connector.
 

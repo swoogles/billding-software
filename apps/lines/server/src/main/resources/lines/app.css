@@ -1,0 +1,40 @@
+/* Learn your lines; the rest is platform/pwa's /platform.css. */
+:root { --accent: #3b3366; --on-accent: #ffffff; --mine: #efeaff; }
+@media (prefers-color-scheme: dark) { :root { --accent: #b9adff; --on-accent: #17132d; --mine: #221d3d; } }
+main { max-width: 42rem; }
+
+.plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.5rem; }
+.card.play { display: block; text-decoration: none; color: inherit; font-weight: 600; margin: 0; }
+.card.mine { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.button.small { min-height: 36px; padding: 0 0.8rem; font-size: 0.9rem; }
+.add { margin-top: 1.25rem; }
+
+.controls { padding: 0.25rem 0 0.5rem; border-bottom: 1px solid var(--line); }
+/* While the other parts are being read: Stop and "Said it" stay in reach at the bottom. */
+.runbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center; gap: 0.5rem;
+  padding: 0.6rem 1rem calc(0.6rem + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.controls .field { margin-top: 0.25rem; }
+.views { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0; }
+.range { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.range-pick { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; color: var(--muted); flex: 1 1 12rem; }
+.range-pick select { min-height: 36px; padding: 0.2rem 0.5rem; }
+.controls .actions { margin: 0.5rem 0 0; }
+
+.script { padding-bottom: 2rem; }
+.act { font-size: 1rem; margin-top: 2rem; }
+.scene { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+.direction { font-style: italic; color: var(--muted); }
+.speech { margin: 0.6rem 0; padding: 0.3rem 0.6rem; border-radius: 10px; scroll-margin: 12rem; }
+.speech.mine { background: var(--mine); border-left: 4px solid var(--accent); }
+.speech.current { outline: 2px solid var(--accent); }
+.speaker { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; color: var(--muted); }
+.line { font-family: ui-serif, Georgia, serif; font-size: 1.05rem; line-height: 1.55; }
+
+/* A hidden word keeps its width (the transparent text) and shows only its hint. */
+.word.hidden { cursor: pointer; }
+.word.hidden:not(.revealed) { position: relative; color: transparent; border-bottom: 2px solid var(--muted); }
+.word.hidden:not(.revealed)::before { content: attr(data-hint); position: absolute; left: 0; color: var(--fg); }
+.word.revealed { color: var(--accent); }
+
+.page-foot { max-width: 42rem; margin: 0 auto; padding: 0 1rem calc(1.5rem + var(--safe-bottom)); font-size: 0.85rem; color: var(--muted); }
+.offline-status { display: flex; align-items: center; gap: 0.6rem; }

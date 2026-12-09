@@ -47,5 +47,5 @@ The participant files stay on your machine; nothing about them goes in git.
 
 `sbt ~host/runReload`, then http://santa.localhost:8080 (dev sign-in; letters go to the log).
 `sbt santaServer/test santaE2e/test` need the local Postgres (localhost:5432, as you, or
-`SANTA_TEST_DB_USER`/`SANTA_TEST_DB_PASSWORD`); each run makes and drops its own database, and
+`TEST_DB_USER`/`TEST_DB_PASSWORD`; platform/db's `TestDatabase`); each run makes and drops its own database, and
 they're skipped if there's no Postgres. No test sends email.

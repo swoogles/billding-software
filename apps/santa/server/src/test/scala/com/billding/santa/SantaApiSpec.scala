@@ -1,6 +1,7 @@
 package com.billding.santa
 
 import com.billding.platform.hosting.SignedInUser
+import com.billding.platform.db.TestDatabase
 import com.billding.platform.mail.Mailer
 import zio.*
 import zio.http.*
@@ -22,7 +23,7 @@ object SantaApiSpec extends ZIOSpecDefault:
 
   private val setup: ZIO[Scope, Throwable, Setup] =
     for
-      ds     <- TestDb.pool
+      ds     <- TestDatabase.pool(SantaApp.Schema)
       mail   <- Mailer.recording
       routes <- SantaApp.build(SantaStore(ds), Some(mail), Url, SantaConfig.Spacing(0, 0))
     yield Setup(routes, mail)
@@ -150,4 +151,4 @@ object SantaApiSpec extends ZIOSpecDefault:
         yield assertTrue(first.sent == 4, second.sent == 0, second.skipped == 4)
       })
     } @@ TestAspect.withLiveClock,
-  ) @@ TestAspect.sequential @@ TestAspect.withLiveClock @@ (if TestDb.available then TestAspect.identity else TestAspect.ignore)
+  ) @@ TestAspect.sequential @@ TestAspect.withLiveClock @@ (if TestDatabase.available then TestAspect.identity else TestAspect.ignore)

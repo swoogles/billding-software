@@ -222,7 +222,7 @@ lazy val santaShared = Apps.shared("santa")
 lazy val santaClient = Apps.client("santa").dependsOn(santaShared.js, platformClient)
 
 lazy val santaServer = Apps.server("santa")
-  .dependsOn(santaShared.jvm, platformPwa, platformDb, platformMail)
+  .dependsOn(santaShared.jvm, platformPwa, platformDb % "compile->compile;test->test", platformMail)
   .settings(Apps.serves(santaClient -> "santa/client.js"))
 
 // End-to-end tests: Playwright through the real routes and a throwaway database in the local
@@ -235,12 +235,34 @@ lazy val santaE2e = (project in file("apps/santa/e2e"))
   )
 
 // ---------------------------------------------------------------------------------------------
+// Learn your lines (apps/lines): memorizing a part, the revival of memorizemylines.com. Public
+// plays for anyone; your own scripts behind sign-in. From swoogles/PublicDomainScripts.
+// ---------------------------------------------------------------------------------------------
+
+// The script format, its parser and the practice views, shared by the page and the server.
+lazy val linesShared = Apps.shared("lines")
+
+lazy val linesClient = Apps.client("lines").dependsOn(linesShared.js, platformClient)
+
+lazy val linesServer = Apps.server("lines")
+  .dependsOn(linesShared.jvm, platformPwa, platformDb % "compile->compile;test->test")
+  .settings(Apps.serves(linesClient -> "lines/client.js"))
+
+// End-to-end tests: Playwright through the real routes. Alone: `sbt linesE2e/test`.
+lazy val linesE2e = (project in file("apps/lines/e2e"))
+  .dependsOn(linesServer % "compile->compile;test->test")
+  .settings(
+    libraryDependencies += Deps.playwright % Test,
+    Test / fork := true,
+  )
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
-  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer)
+  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer, linesServer)
   .settings(
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.

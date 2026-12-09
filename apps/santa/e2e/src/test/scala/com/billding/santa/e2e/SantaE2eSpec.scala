@@ -1,5 +1,6 @@
 package com.billding.santa.e2e
 
+import com.billding.platform.db.TestDatabase
 import com.billding.platform.mail.Mailer
 import com.billding.santa.*
 import com.microsoft.playwright.{Browser, BrowserContext, Page, Playwright}
@@ -44,7 +45,7 @@ object SantaE2eSpec extends ZIOSpecDefault:
     test("organize, draw, see your person, share wishes, mark it bought") {
       ZIO.scoped(
         for
-          ds   <- TestDb.pool
+          ds   <- TestDatabase.pool(SantaApp.Schema)
           mail <- Mailer.recording
           app  <- SantaApp.build(SantaStore(ds), Some(mail), "https://santa.example.com", SantaConfig.Spacing(0, 0))
           port <- serve(app)
@@ -115,4 +116,4 @@ object SantaE2eSpec extends ZIOSpecDefault:
         )
       )
     },
-  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(3.minutes) @@ (if TestDb.available then TestAspect.identity else TestAspect.ignore)
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(3.minutes) @@ (if TestDatabase.available then TestAspect.identity else TestAspect.ignore)

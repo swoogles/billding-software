@@ -4,6 +4,7 @@ import co.wtf.openspaces.OpenSpacesApp
 import com.billding.cbbus.CbBusApp
 import com.billding.traffichost.TrafficApp
 import com.billding.santa.SantaApp
+import com.billding.lines.LinesApp
 import com.billding.dd.DistributedDiscussionApp
 import com.billding.familyhello.FamilyHelloApp
 import com.billding.sayings.{SayingsApp, SayingsOldAddress}
@@ -30,6 +31,7 @@ object Main extends ZIOAppDefault:
     CbBusApp,
     TrafficApp,
     SantaApp,
+    LinesApp,
   )
 
   override val bootstrap: ZLayer[ZIOAppArgs, Any, Any] = HostLogging.bootstrap
