@@ -4,9 +4,11 @@ import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
 import scala.scalajs.js
+import scala.util.Try
 
 /** One recipe, full screen, a slide at a time: the ingredients, each step, then the end. The
-  * screen stays on, and a swipe or the arrow keys move between slides.
+  * screen stays on, and a swipe or the arrow keys move between slides. Text grows to fill the
+  * screen unless a size was picked; a landscape tablet puts a step's ingredients beside it.
   */
 object CookMode:
   import Main.{Route, go, link}
@@ -19,13 +21,23 @@ object CookMode:
     def close(): Unit   = go(Route.RecipePage(id))
     var touchFrom: Option[Double] = None
 
+    // The slide's own box doesn't depend on its text size, so sizing to fit can't feed back into
+    // the observer.
+    val slideBox = div(cls := "cook-slide")
+    def fit(): Unit = CookText.fit(slideBox.ref)
+    val watchSize = new dom.ResizeObserver((_, _) => fit())
+
     def finish(): Unit =
       Cooking.stop(id)
       Cooking.now.now().find(_.id != id).fold(close())(next => go(Route.Cook(next.id), replace = true))
 
     div(
       cls := "cook",
-      onMountUnmountCallback(_ => { Cooking.start(id, recipe.title); WakeLock.hold() }, _ => WakeLock.release()),
+      onMountUnmountCallback(
+        _ => { Cooking.start(id, recipe.title); WakeLock.hold(); watchSize.observe(slideBox.ref) },
+        _ => { WakeLock.release(); watchSize.disconnect() },
+      ),
+      CookText.chosen.signal --> (_ => fit()),
       slide.signal --> (n => Cooking.remember(id, n)),
       windowEvents(_.onKeyDown) --> { e =>
         e.key match
@@ -46,15 +58,17 @@ object CookMode:
         cls := "cook-bar",
         button(typ := "button", cls := "link", "Close", onClick --> (_ => close())),
         cookingBar(inCookMode = true, current = Some(id)),
-        span(cls := "muted small", child.text <-- slide.signal.map(n =>
+        CookText.controls(),
+        span(cls := "muted small cook-count", child.text <-- slide.signal.map(n =>
           if n == 0 then "Ingredients" else if n <= recipe.steps.size then s"Step $n of ${recipe.steps.size}" else "Done"
         )),
       ),
-      div(
-        cls := "cook-slide",
+      slideBox.amend(
         child <-- slide.signal.map {
           case 0 =>
             div(
+              cls := "cook-ingredients",
+              onMountCallback(_ => fit()),
               h1(recipe.title),
               ul(cls := "plain", recipe.ingredients.map(i => li(cls := (if i.onList then "" else "off-list"), Ingredients.format(i)))),
               Main.listonicButton(recipe.ingredients),
@@ -63,12 +77,15 @@ object CookMode:
             val step = recipe.steps(n - 1)
             val used = recipe.ingredients.filter(i => step.uses.contains(i.id))
             div(
+              cls := (if used.isEmpty then "cook-card" else "cook-card with-uses"),
+              onMountCallback(_ => fit()),
               p(cls := "cook-step", step.text),
               if used.isEmpty then emptyNode else ul(cls := "cook-uses", used.map(i => li(Ingredients.format(i)))),
             )
           case _ =>
             div(
               cls := "cook-done",
+              onMountCallback(_ => fit()),
               h1("That's it."),
               button(typ := "button", cls := "button primary", onClick --> (_ => finish()),
                 child.text <-- Cooking.now.signal.map(l => if l.exists(_.id != id) then "Done, on to the next dish" else "Done cooking")),
@@ -78,9 +95,9 @@ object CookMode:
       ),
       navTag(
         cls := "cook-nav",
-        button(typ := "button", cls := "button", "← Back", disabled <-- slide.signal.map(_ == 0), onClick --> (_ => back())),
+        button(typ := "button", cls := "button cook-back", "← Back", disabled <-- slide.signal.map(_ == 0), onClick --> (_ => back())),
         span(cls := "cook-dots", aria.hidden := true, child.text <-- slide.signal.map(n => s"${n + 1} / $total")),
-        button(typ := "button", cls := "button primary", "Next →", disabled <-- slide.signal.map(_ == total - 1), onClick --> (_ => forward())),
+        button(typ := "button", cls := "button primary cook-next", "Next →", disabled <-- slide.signal.map(_ == total - 1), onClick --> (_ => forward())),
       ),
     )
 
@@ -112,6 +129,65 @@ object CookMode:
             }),
           )
       }
+    )
+
+/** How big cook mode's text is: `None` grows it to fill the screen, `Some(rem)` is a size picked
+  * with the slider or A− / A+. Kept on this device, since it's about this screen and these eyes.
+  */
+object CookText:
+  private val Key = "ff-cook-text"
+  val Min         = 0.9
+  val Max         = 3.0
+  private val Step = 0.15
+
+  val chosen: Var[Option[Double]] =
+    Var(Try(Option(dom.window.localStorage.getItem(Key))).toOption.flatten.flatMap(_.toDoubleOption).map(clamp))
+
+  /** What's showing now, fitted or picked, so the slider and A− / A+ start from there. */
+  val shown: Var[Double] = Var(chosen.now().getOrElse(1.0))
+
+  private def clamp(v: Double) = v.max(Min).min(Max)
+
+  def pick(v: Option[Double]): Unit =
+    chosen.set(v.map(clamp))
+    Try(v.fold(dom.window.localStorage.removeItem(Key))(x => dom.window.localStorage.setItem(Key, clamp(x).toString)))
+
+  /** Sizes the slide's text: the picked size, or the largest that fits without scrolling. A slide
+    * too long to fit even at the smallest size scrolls, as it always did.
+    */
+  def fit(slide: dom.HTMLElement): Unit =
+    def at(v: Double) = slide.style.fontSize = s"${v}rem"
+    def fits          = slide.scrollHeight <= slide.clientHeight + 1 && slide.scrollWidth <= slide.clientWidth + 1
+    val size = chosen.now() match
+      case Some(v) => v
+      case None    =>
+        var (lo, hi) = (Min, Max)
+        at(lo)
+        if fits then
+          for _ <- 1 to 9 do
+            val mid = (lo + hi) / 2
+            at(mid)
+            if fits then lo = mid else hi = mid
+        lo
+    at(size)
+    shown.set(size)
+
+  def controls(): HtmlElement =
+    def nudge(by: Double) = pick(Some(shown.now() + by))
+    div(
+      cls := "cook-text", role := "group", aria.label := "Text size",
+      button(typ := "button", cls := "text-step", aria.label := "Smaller text", "A−", onClick --> (_ => nudge(-Step))),
+      input(
+        typ := "range", cls := "text-slider", aria.label := "Text size",
+        minAttr := Min.toString, maxAttr := Max.toString, stepAttr := "0.05",
+        controlled(value <-- shown.signal.map(_.toString), onInput.mapToValue --> (v => v.toDoubleOption.foreach(x => pick(Some(x))))),
+      ),
+      button(typ := "button", cls := "text-step big", aria.label := "Bigger text", "A+", onClick --> (_ => nudge(Step))),
+      button(
+        typ := "button", cls := "text-fit",
+        aria.pressed <-- chosen.signal.map(c => if c.isEmpty then "true" else "false"),
+        "Fit", onClick --> (_ => pick(None)),
+      ),
     )
 
 /** Keeps the screen on while cooking. Browsers drop the lock when the tab is hidden, so it's
