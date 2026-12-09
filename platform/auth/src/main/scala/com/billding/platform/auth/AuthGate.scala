@@ -59,7 +59,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
           case _ =>
             path match
               case CallbackPath => Handler.fromZIO(callback(request, registered))
-              case LogoutPath   => Handler.succeed(logout)
+              case LogoutPath   => Handler.succeed(logout(registered))
               // Signed in: straight back. Not: sign-in returns here, and then back.
               case SignInPath   =>
                 Handler.fromZIO(check(request, registered).map {
@@ -75,9 +75,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
 
   /** The launcher, at the base domain. No sign-in check: it does its own. */
   private def toLauncher: Response =
-    core.app(Launcher.Name).fold(Response.status(Status.NotFound))(l =>
-      Response.seeOther(URL.decode(l.callbackUrl.stripSuffix(CallbackPath) + "/").toOption.get)
-    )
+    core.launcherUrl.fold(Response.status(Status.NotFound))(url => Response.seeOther(URL.decode(url).toOption.get))
 
   /** RFC 9728: where this app's MCP server gets its tokens. */
   private def resourceMetadata(resource: String): Response =
@@ -179,8 +177,9 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
       )
     }
 
-  private val logout: Response =
-    Web.redirect(s"${core.authUrl}/logout").addCookie(Web.clearCookie(SessionCookie, core.secureCookies))
+  /** Signs out everywhere, naming the app so "Sign in again" comes back to it. */
+  private def logout(app: RegisteredApp): Response =
+    Web.redirect(s"${core.authUrl}/logout?app=${Web.encode(app.name)}").addCookie(Web.clearCookie(SessionCookie, core.secureCookies))
 
   private def forbidden(email: String, app: RegisteredApp): Response =
     Web.page(

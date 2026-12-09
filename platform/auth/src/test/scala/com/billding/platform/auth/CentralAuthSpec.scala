@@ -350,6 +350,40 @@ object CentralAuthSpec extends ZIOSpecDefault:
         location(fromSigned).contains(s"$Home/"),
       )
     },
+    test("signing in at the auth server itself lands on the launcher, never a dead end") {
+      for
+        (routes, _)    <- world(Map.empty)
+        b              <- browser(routes)
+        (loginPage, steps) <- b.browse(s"$Auth/")
+        pending        <- text(loginPage).map(PendingField.findFirstMatchIn(_).map(_.group(1)).get)
+        afterLogin     <- b.postForm(s"$Auth/dev-login", "email" -> "bill@example.com", "pending" -> pending)
+        (landed, _)    <- b.browse(location(afterLogin).get)
+        body           <- text(landed)
+        again          <- b.get(s"$Auth/")
+      yield assertTrue(
+        steps.exists(_.startsWith(s"$Home/")),
+        body.contains("Signed in as bill@example.com"),
+        body.contains("Manage who can use what"),
+        location(again).contains(s"$Home/"),
+      )
+    },
+    test("signing out of an app and in again returns to that app") {
+      for
+        (routes, _)    <- world(Map("wife@example.com" -> Set("group:family")))
+        b              <- browser(routes)
+        _              <- signIn(b, Family, "wife@example.com")
+        (signedOut, _) <- b.browse(s"$Family/auth/logout")
+        outBody        <- text(signedOut)
+        // Nobody can steer "Sign in again" elsewhere: only registered apps count.
+        unknown        <- b.get(s"$Auth/logout?app=evil").flatMap(text)
+        back            = """href="([^"]+)">Sign in again""".r.findFirstMatchIn(outBody).map(_.group(1))
+        page           <- signIn(b, back.get.stripSuffix("/"), "wife@example.com").flatMap(text)
+      yield assertTrue(
+        back.contains(s"$Family/"),
+        unknown.contains(s"""href="$Home/">Sign in again"""),
+        page == "familyhello sees wife@example.com",
+      )
+    },
     test("the privacy page that Google's consent screen links to is public") {
       for
         (routes, _) <- world(Map.empty)

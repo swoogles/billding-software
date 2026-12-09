@@ -50,6 +50,12 @@ final class AuthCore(
 
   def app(name: String): Option[RegisteredApp] = apps.get(name)
 
+  /** A registered app's front page, from its registered callback: never an address a request supplies. */
+  def frontPage(name: String): Option[String] = app(name).map(_.callbackUrl.stripSuffix(CallbackPath) + "/")
+
+  /** The launcher at the base domain, the landing page for anyone with nowhere else to go. */
+  def launcherUrl: Option[String] = frontPage(Launcher.Name)
+
   /** Every app behind sign-in, by name. */
   def registeredApps: List[RegisteredApp] = apps.values.toList.sortBy(_.name)
 

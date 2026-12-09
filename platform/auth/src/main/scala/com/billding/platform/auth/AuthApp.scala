@@ -30,7 +30,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         Method.POST / "email" / "send"         -> handler((r: Request) => sendEmailLink(r)),
         Method.GET / "email" / "sign-in"       -> handler((r: Request) => emailLinkPage(r)),
         Method.POST / "email" / "sign-in"      -> handler((r: Request) => emailLinkSignIn(r)),
-        Method.GET / "logout"                  -> handler((r: Request) => logout),
+        Method.GET / "logout"                  -> handler((r: Request) => logout(r)),
         // Linked from Google's consent screen, which requires one to publish the sign-in app.
         Method.GET / "privacy"                 -> handler(privacy),
       ) ++ adminPages.routes
@@ -67,14 +67,21 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
 
   // ---- Pages ----
 
+  /** Nobody stays here: signed in, it's on to the launcher, the landing page with every app they
+    * may open (and the admin link). Signed out, the launcher sends them back through sign-in and
+    * then on to itself. Only with no launcher registered does this page sign people in itself.
+    */
   private def home(request: Request): UIO[Response] =
-    centralEmail(request).flatMap {
-      case Some(email) =>
-        val adminLink = if core.isAdmin(email) then """<a class="button" href="/admin">Manage who can use what</a>""" else ""
-        ZIO.succeed(Web.page("Signed in",
-          s"""<p>You're signed in as <strong>${Web.escape(email)}</strong>.</p>$adminLink<a class="button" href="/logout">Sign out</a>"""))
-      case None => loginPage(None, None, None)
-    }
+    core.launcherUrl match
+      case Some(launcher) => ZIO.succeed(Web.redirect(launcher))
+      case None =>
+        centralEmail(request).flatMap {
+          case Some(email) =>
+            val adminLink = if core.isAdmin(email) then """<a class="button" href="/admin">Manage who can use what</a>""" else ""
+            ZIO.succeed(Web.page("Signed in",
+              s"""<p>You're signed in as <strong>${Web.escape(email)}</strong>.</p>$adminLink<a class="button" href="/logout">Sign out</a>"""))
+          case None => loginPage(None, None, None)
+        }
 
   /** An app asks to sign someone in. Codes only ever go to a registered app's own callback. */
   private def authorize(request: Request): UIO[Response] =
@@ -346,7 +353,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
                         case (Some(returnTo), _) => sendToApp(email, returnTo)
                         // Back to the MCP authorization that needed a sign-in: only ever that path.
                         case (None, Some(resume)) if resume.startsWith("/oauth/authorize?") => ZIO.succeed(Web.redirect(resume))
-                        case _                   => ZIO.succeed(Web.redirect("/"))
+                        case _                   => ZIO.succeed(Web.redirect(core.launcherUrl.getOrElse("/")))
         yield response.addCookie(centralCookie(email, t)).addCookie(Web.clearCookie(LoginCookie, core.secureCookies)),
     )
 
@@ -358,7 +365,10 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         )
       case _ => ZIO.succeed(Web.page("Can't sign in", "<p>That app isn't known here.</p>", Status.BadRequest))
 
-  private val logout: Response =
-    Web.page("Signed out", """<p>You're signed out.</p><a class="button" href="/">Sign in again</a>""")
+  /** "Sign in again" goes back to the app they signed out of (`?app=`, a registered app only),
+    * whose own sign-in then returns them to it; otherwise to the launcher.
+    */
+  private def logout(request: Request): Response =
+    val again = Web.query(request, "app").flatMap(core.frontPage).orElse(core.launcherUrl).getOrElse("/")
+    Web.page("Signed out", s"""<p>You're signed out.</p><a class="button" href="${Web.escape(again)}">Sign in again</a>""")
       .addCookie(Web.clearCookie(CentralCookie, core.secureCookies))
-
