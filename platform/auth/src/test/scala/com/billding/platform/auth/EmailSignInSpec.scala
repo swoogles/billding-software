@@ -1,5 +1,7 @@
 package com.billding.platform.auth
 
+import com.billding.platform.mail.{Mailer, SmtpSettings}
+
 import com.billding.platform.hosting.*
 import zio.*
 import zio.http.*

@@ -1,5 +1,7 @@
 package com.billding.platform.auth
 
+import com.billding.platform.mail.SmtpSettings
+
 import java.util.Base64
 
 /** The auth server's settings. Its provider credentials are its own (AUTH_ prefixed), separate
@@ -63,25 +65,7 @@ object AuthConfig:
         case Some("true")                  => Left("AUTH_DEV_LOGIN=true is only allowed when BASE_DOMAIN is localhost")
         case Some(other)                   => Left(s"AUTH_DEV_LOGIN must be true or false (got ${other.length} chars)")
 
-    val smtp: Either[String, Option[SmtpSettings]] =
-      (value("AUTH_SMTP_USER"), value("AUTH_SMTP_PASSWORD")) match
-        case (None, None)       => Right(None)
-        case (Some(_), None)    => Left("AUTH_SMTP_USER is set but AUTH_SMTP_PASSWORD is not")
-        case (None, Some(_))    => Left("AUTH_SMTP_PASSWORD is set but AUTH_SMTP_USER is not")
-        case (Some(user), Some(password)) =>
-          value("AUTH_SMTP_PORT").fold(Right(465))(raw => raw.toIntOption.filter(p => p > 0 && p < 65536).toRight(
-            s"AUTH_SMTP_PORT must be a port number (got ${raw.length} chars)"
-          )).map(port =>
-            Some(SmtpSettings(
-              host = value("AUTH_SMTP_HOST").getOrElse("smtp.gmail.com"),
-              port = port,
-              user = user,
-              // Google shows app passwords in groups of four ("abcd efgh ..."); the spaces aren't part of it.
-              password = password.replace(" ", ""),
-              from = value("AUTH_EMAIL_FROM").getOrElse(user),
-              fromName = value("AUTH_EMAIL_FROM_NAME").getOrElse("Billding Software"),
-            ))
-          )
+    val smtp = SmtpSettings.fromEnv(env)
 
     val admins = value("AUTH_ADMIN_EMAILS").toList.flatMap(_.split(',')).map(Grant.normalizeEmail).filter(_.nonEmpty).toSet
     val google = client("GOOGLE")

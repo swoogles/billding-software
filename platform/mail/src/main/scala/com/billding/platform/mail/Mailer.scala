@@ -1,12 +1,15 @@
-package com.billding.platform.auth
+package com.billding.platform.mail
 
 import jakarta.mail.{Authenticator, Message, PasswordAuthentication, Session, Transport}
 import jakarta.mail.internet.{InternetAddress, MimeMessage}
 import zio.*
 
-/** Sends the auth server's emails (sign-in links). */
+/** Sends email for any app: the auth server's sign-in links, Secret Santa's assignments. */
 trait Mailer:
   def send(to: String, subject: String, text: String): Task[Unit]
+
+  /** As `send`, shown as from `fromName` (e.g. "Santa") rather than the account's usual name. */
+  def sendAs(fromName: String, to: String, subject: String, text: String): Task[Unit] = send(to, subject, text)
 
 /** An SMTP account to send from. The defaults are Gmail's: a Gmail or Google Workspace address
   * with an app password (https://myaccount.google.com/apppasswords).
@@ -21,6 +24,33 @@ final case class SmtpSettings(
   fromName: String,
 ):
   override def toString = s"SmtpSettings($host:$port, user=$user, from=$from, <password ${password.length} chars>)"
+
+object SmtpSettings:
+  /** AUTH_SMTP_USER and AUTH_SMTP_PASSWORD, when both are set; optional with them AUTH_SMTP_HOST
+    * (smtp.gmail.com), AUTH_SMTP_PORT (465), AUTH_EMAIL_FROM (the user, or an alias it may send
+    * as) and AUTH_EMAIL_FROM_NAME. One account for the whole host. Problems name the variable,
+    * never its value.
+    */
+  def fromEnv(env: Map[String, String]): Either[String, Option[SmtpSettings]] =
+    def value(name: String) = env.get(name).map(_.trim).filter(_.nonEmpty)
+    (value("AUTH_SMTP_USER"), value("AUTH_SMTP_PASSWORD")) match
+      case (None, None)    => Right(None)
+      case (Some(_), None) => Left("AUTH_SMTP_USER is set but AUTH_SMTP_PASSWORD is not")
+      case (None, Some(_)) => Left("AUTH_SMTP_PASSWORD is set but AUTH_SMTP_USER is not")
+      case (Some(user), Some(password)) =>
+        value("AUTH_SMTP_PORT").fold(Right(465))(raw => raw.toIntOption.filter(p => p > 0 && p < 65536).toRight(
+          s"AUTH_SMTP_PORT must be a port number (got ${raw.length} chars)"
+        )).map(port =>
+          Some(SmtpSettings(
+            host = value("AUTH_SMTP_HOST").getOrElse("smtp.gmail.com"),
+            port = port,
+            user = user,
+            // Google shows app passwords in groups of four ("abcd efgh ..."); the spaces aren't part of it.
+            password = password.replace(" ", ""),
+            from = value("AUTH_EMAIL_FROM").getOrElse(user),
+            fromName = value("AUTH_EMAIL_FROM_NAME").getOrElse("Billding Software"),
+          ))
+        )
 
 object Mailer:
   final class Smtp(settings: SmtpSettings) extends Mailer:
@@ -43,10 +73,12 @@ object Mailer:
           override protected def getPasswordAuthentication = PasswordAuthentication(settings.user, settings.password),
       )
 
-    def send(to: String, subject: String, text: String): Task[Unit] =
+    def send(to: String, subject: String, text: String): Task[Unit] = sendAs(settings.fromName, to, subject, text)
+
+    override def sendAs(fromName: String, to: String, subject: String, text: String): Task[Unit] =
       ZIO.attemptBlocking {
         val message = MimeMessage(session)
-        message.setFrom(InternetAddress(settings.from, settings.fromName))
+        message.setFrom(InternetAddress(settings.from, fromName))
         message.addRecipient(Message.RecipientType.TO, InternetAddress(to, true))
         message.setSubject(subject, "UTF-8")
         message.setText(text, "UTF-8")

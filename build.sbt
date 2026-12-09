@@ -34,10 +34,14 @@ lazy val platformClient = (project in file("platform/client"))
     libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
   )
 
+// Email for any app (one SMTP account, AUTH_SMTP_*): sign-in links, Secret Santa's letters.
+lazy val platformMail = (project in file("platform/mail"))
+  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.angusMail))
+
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
-  .dependsOn(platformHosting, platformDb, platformPwa)
-  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.angusMail, Deps.zioHttpTestkit % Test))
+  .dependsOn(platformHosting, platformDb, platformPwa, platformMail)
+  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test))
 
 // ---------------------------------------------------------------------------------------------
 // OpenSpaces (apps/openspaces): unconference topics, votes and the schedule

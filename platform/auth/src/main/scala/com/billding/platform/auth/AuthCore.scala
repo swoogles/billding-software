@@ -1,5 +1,7 @@
 package com.billding.platform.auth
 
+import com.billding.platform.mail.{Mailer, SmtpSettings}
+
 import zio.*
 
 /** A members-only app the auth server may sign people in to: codes for it only ever go to its
