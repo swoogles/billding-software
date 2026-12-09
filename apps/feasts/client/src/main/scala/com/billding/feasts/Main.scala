@@ -185,7 +185,7 @@ object Main:
       headerTag(
         cls := "bar",
         link(Route.Home(None, ""), cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 28, heightAttr := 28), " Family Feasts"),
-        span(cls := "bar-links", a(href := "/auth/logout", cls := "link", "Sign out")),
+        span(cls := "bar-links", FullScreen.button("link"), a(href := "/auth/logout", cls := "link", "Sign out")),
         CookMode.cookingBar(inCookMode = false),
       ),
       mainTag(

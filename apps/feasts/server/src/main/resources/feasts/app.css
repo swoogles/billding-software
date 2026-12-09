@@ -1468,3 +1468,16 @@ div.install-steps {
   font-size: 0.85rem;
   text-align: center;
 }
+
+.cook-left {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+/* No room on a phone, and phones can't do it anyway. */
+@media (max-width: 40rem) {
+  .bar-links button.link {
+    display: none;
+  }
+}

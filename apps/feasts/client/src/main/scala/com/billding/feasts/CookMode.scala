@@ -59,7 +59,11 @@ object CookMode:
       },
       headerTag(
         cls := "cook-bar",
-        button(typ := "button", cls := "link", "Close", onClick --> (_ => close())),
+        div(
+          cls := "cook-left",
+          button(typ := "button", cls := "link", "Close", onClick --> (_ => close())),
+          FullScreen.button("link"),
+        ),
         cookingBar(inCookMode = true, current = Some(id)),
         CookText.controls(),
         child <-- WakeLock.state.signal.map {
