@@ -11,6 +11,11 @@ ThisBuild / testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework")
 
 Global / onChangedBuildSource := ReloadOnSourceChanges
 
+// Production runs Java 21 (Dockerfile's base image). Releases are built on whatever JDK the machine
+// has, so compile against 21's API and class format whatever runs sbt.
+ThisBuild / scalacOptions ++= Seq("-release", "21")
+ThisBuild / javacOptions  ++= Seq("--release", "21")
+
 // Declared per project (not at ThisBuild): %% resolves Scala.js artifacts only inside a project
 // that has the Scala.js plugin enabled (sbt 2's %% follows the project's `platform`, which replaced
 // sbt 1's %%%). At ThisBuild level it picked the JVM jars, which broke the shared module's JS tests.
@@ -40,17 +45,40 @@ lazy val commonSettings = Seq(
 lazy val jsZioPin = dependencyOverrides ++= Seq("zio", "zio-streams", "zio-stacktracer", "zio-internal-macros", "zio-test", "zio-test-sbt")
   .map(a => "dev.zio" % s"${a}_sjs1_${scalaBinaryVersion.value}" % Deps.V.zioJs)
 
-// Where an app's JS bundles go: its server serves them from its resources. Scala.js's artifactPath
-// is a VirtualFileRef under sbt 2.
-def publicJs(name: String) = Def.setting {
-  fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "public" / name).toPath)
+/** A Scala.js project's bundle as a resource of the server that serves it, at `path` in the server's
+  * resource output (so `public/sw.js` is served from the classpath as `public/sw.js`).
+  *
+  * Which link follows Scala.js's own `scalaJSStage`: `run` and the tests get the fast link, and
+  * `release` (below) sets `FullOptStage` for the optimized one. Both links are ordinary sbt 2
+  * cached tasks with their own output, so each reruns only when its inputs change, and nothing
+  * build-generated lands in src/.
+  */
+def bundle(client: Project, path: String): Def.Initialize[Task[Seq[File]]] = {
+  val full   = Def.setting((client / scalaJSStage).value == FullOptStage)
+  // Runs only the selected link.
+  val linked = Def.taskIf { if (full.value) (client / Compile / fullLinkJS).value else (client / Compile / fastLinkJS).value }
+  val dir    = Def.setting {
+    if (full.value) (client / Compile / fullLinkJS / scalaJSLinkerOutputDirectory).value
+    else (client / Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
+  }
+  Def.task {
+    val module = linked.value.data.publicModules.head.jsFileName
+    val from   = dir.value
+    val out    = (Compile / resourceManaged).value / path
+    val js     = IO.read(from / module).replace(s"sourceMappingURL=$module.map", s"sourceMappingURL=${out.getName}.map")
+    if (!out.exists || IO.read(out) != js) IO.write(out, js)
+    val map    = from / s"$module.map"
+    val mapOut = new File(out.getPath + ".map")
+    if (map.exists) { IO.copyFile(map, mapOut); Seq(out, mapOut) }
+    else { IO.delete(mapOut); Seq(out) }
+  }
 }
 
 // zio-http 3.12.0's JS artifact reuses a local variable name in ZClient (11 "Duplicate local
 // variable name" errors), which only the IR checker rejects. The OpenSpaces E2E suite runs against
 // the optimized bundle to confirm it works. Re-enable once zio-http publishes a fixed build.
 lazy val skipZioHttpIrCheck =
-  Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false).withCheckIR(false))
+  Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false).withCheckIR(false))
 
 // ---------------------------------------------------------------------------------------------
 // Platform: code every app shares (platform/)
@@ -145,8 +173,6 @@ lazy val openspacesClient = (project in file("apps/openspaces/client"))
     jsZioPin,
     skipZioHttpIrCheck,
     name := "openspaces-client",
-    Compile / fastOptJS / artifactPath := publicJs("client-fastopt.js").value,
-    Compile / fullOptJS / artifactPath := publicJs("client-fastopt.js").value,
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= {
       _.withModuleKind(ModuleKind.ESModule)
@@ -168,60 +194,32 @@ lazy val openspacesAgentview = (project in file("apps/openspaces/agentview"))
     name := "openspaces-agentview",
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)),
-    Compile / fastOptJS / artifactPath := publicJs("agentview.js").value,
-    Compile / fullOptJS / artifactPath := publicJs("agentview.js").value,
   )
 
 lazy val openspacesServiceworker = (project in file("apps/openspaces/serviceworker"))
   .enablePlugins(ScalaJSPlugin)
   .settings(
     name := "openspaces-serviceworker",
-    Compile / fastOptJS / artifactPath := publicJs("sw.js").value,
-    Compile / fullOptJS / artifactPath := publicJs("sw.js").value,
-    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
     scalaJSUseMainModuleInitializer := true,
     libraryDependencies += Deps.scalajsDom,
   )
 
 // OpenSpaces' server side, as a HostedApp. It runs inside the host (host/), not on its own.
-/** Set in the Docker build: use OpenSpaces' committed stylesheet instead of running Tailwind. */
-lazy val tailwindPrebuilt = sys.env.get("TAILWIND_PREBUILT").contains("true")
-
 lazy val openspacesServer = (project in file("apps/openspaces/server"))
   .enablePlugins(Tailwind4sPlugin)
   .dependsOn(openspacesShared.jvm, platformHosting)
   .settings(commonSettings)
   .settings(
+    name := "openspaces-server",
     // public/styles.css is compiled from src/main/tailwind, with the client's classes too.
     tailwind4sScan += (openspacesClient / Compile / classDirectory).value,
     tailwind4sScan := tailwind4sScan.dependsOn(openspacesClient / Compile / compile).value,
-    // Fly's builders hang running Tailwind's compiler, so the Docker build (TAILWIND_PREBUILT=true)
-    // uses the stylesheet the last local build wrote to src/main/prebuilt instead. Every local
-    // build refreshes that copy: commit it with the change that altered it.
-    tailwind4sCompile / skip := tailwindPrebuilt,
-    Compile / resources := {
-      val kept = baseDirectory.value / "src" / "main" / "prebuilt" / "public" / "styles.css"
-      val all  = (Compile / resources).value
-      val out  = (Compile / resourceManaged).value / "public" / "styles.css"
-      if (tailwindPrebuilt) {
-        // Where Tailwind would have written it, so there's one copy, whatever target/ holds.
-        IO.copyFile(kept, out)
-        (all.filterNot(_.getName == "styles.css") :+ out).distinct
-      } else {
-        all.find(f => f.getPath.replace('\\', '/').endsWith("public/styles.css")).foreach { compiled =>
-          if (!kept.exists || IO.read(kept) != IO.read(compiled)) IO.copyFile(compiled, kept)
-        }
-        all
-      }
-    },
-    name := "openspaces-server",
-    // The E2E and WebSocket suites load the JS bundles from the server's resources, which git
-    // doesn't track, so every test run (test, testOnly, testQuick) builds them first.
-    Test / compile := ((Test / compile)
-      .dependsOn(openspacesClient / Compile / fastOptJS)
-      .dependsOn(openspacesServiceworker / Compile / fastOptJS)
-      .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,
-
+    Compile / resourceGenerators ++= Seq(
+      bundle(openspacesClient, "public/client-fastopt.js").taskValue,
+      bundle(openspacesAgentview, "public/agentview.js").taskValue,
+      bundle(openspacesServiceworker, "public/sw.js").taskValue,
+    ),
     libraryDependencies ++= Seq(
       Deps.zio,
       Deps.zioDirect,
@@ -256,20 +254,13 @@ lazy val familyhelloServer = (project in file("apps/familyhello/server"))
 
 // Its server serves the bundles from resources/distributeddiscussion/, not public/: every app's
 // resources share one classpath in the host, and OpenSpaces already has public/index.html.
-def ddJs(name: String) = Def.setting {
-  fileConverter.value.toVirtualFile(
-    (baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "distributeddiscussion" / name).toPath
-  )
-}
 
 lazy val distributeddiscussionClient = (project in file("apps/distributeddiscussion/client"))
   .enablePlugins(ScalaJSPlugin)
   .settings(commonSettings)
   .settings(
     name := "distributeddiscussion-client",
-    Compile / fastOptJS / artifactPath := ddJs("client-fastopt.js").value,
-    Compile / fullOptJS / artifactPath := ddJs("client-fastopt.js").value,
-    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
     libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
@@ -279,9 +270,7 @@ lazy val distributeddiscussionServiceworker = (project in file("apps/distributed
   .enablePlugins(ScalaJSPlugin)
   .settings(
     name := "distributeddiscussion-serviceworker",
-    Compile / fastOptJS / artifactPath := ddJs("sw.js").value,
-    Compile / fullOptJS / artifactPath := ddJs("sw.js").value,
-    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
     scalaJSUseMainModuleInitializer := true,
     libraryDependencies += Deps.scalajsDom,
   )
@@ -291,6 +280,10 @@ lazy val distributeddiscussionServer = (project in file("apps/distributeddiscuss
   .settings(commonSettings)
   .settings(
     name := "distributeddiscussion-server",
+    Compile / resourceGenerators ++= Seq(
+      bundle(distributeddiscussionClient, "distributeddiscussion/client-fastopt.js").taskValue,
+      bundle(distributeddiscussionServiceworker, "distributeddiscussion/sw.js").taskValue,
+    ),
     libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.magnum, Deps.zioHttpTestkit % Test),
   )
 
@@ -304,11 +297,7 @@ lazy val sayingsClient = (project in file("apps/sayings/client"))
   .settings(commonSettings)
   .settings(
     name := "sayings-client",
-    Compile / fastOptJS / artifactPath := Def.setting {
-      fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "sayings" / "client.js").toPath)
-    }.value,
-    Compile / fullOptJS / artifactPath := (Compile / fastOptJS / artifactPath).value,
-    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
     libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
@@ -319,6 +308,9 @@ lazy val sayingsServer = (project in file("apps/sayings/server"))
   .settings(commonSettings)
   .settings(
     name := "sayings-server",
+    Compile / resourceGenerators ++= Seq(
+      bundle(sayingsClient, "sayings/client.js").taskValue,
+    ),
     libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test),
   )
 
@@ -340,11 +332,7 @@ lazy val feastsClient = (project in file("apps/feasts/client"))
   .settings(commonSettings)
   .settings(
     name := "feasts-client",
-    Compile / fastOptJS / artifactPath := Def.setting {
-      fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "feasts" / "client.js").toPath)
-    }.value,
-    Compile / fullOptJS / artifactPath := (Compile / fastOptJS / artifactPath).value,
-    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
     libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
@@ -355,6 +343,9 @@ lazy val feastsServer = (project in file("apps/feasts/server"))
   .settings(commonSettings)
   .settings(
     name := "feasts-server",
+    Compile / resourceGenerators ++= Seq(
+      bundle(feastsClient, "feasts/client.js").taskValue,
+    ),
     libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.jsoup, Deps.zioHttpTestkit % Test),
   )
 
@@ -374,11 +365,7 @@ lazy val schoolClient = (project in file("apps/school/client"))
   .settings(commonSettings)
   .settings(
     name := "school-client",
-    Compile / fastOptJS / artifactPath := Def.setting {
-      fileConverter.value.toVirtualFile((baseDirectory.value.getParentFile / "server" / "src" / "main" / "resources" / "school" / "client.js").toPath)
-    }.value,
-    Compile / fullOptJS / artifactPath := (Compile / fastOptJS / artifactPath).value,
-    Compile / fullOptJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false)),
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
     libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
@@ -389,6 +376,9 @@ lazy val schoolServer = (project in file("apps/school/server"))
   .settings(commonSettings)
   .settings(
     name := "school-server",
+    Compile / resourceGenerators ++= Seq(
+      bundle(schoolClient, "school/client.js").taskValue,
+    ),
     libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test),
   )
 
@@ -396,13 +386,56 @@ lazy val schoolServer = (project in file("apps/school/server"))
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
+import com.typesafe.sbt.packager.docker.{Cmd, DockerPermissionStrategy}
+
+/** The commit being built, for the image tag and GIT_SHA. */
+lazy val gitSha: String =
+  scala.util.Try(scala.sys.process.Process("git rev-parse HEAD").!!.trim).getOrElse("dev")
+
 lazy val host = (project in file("host"))
-  .enablePlugins(JavaAppPackaging, AshScriptPlugin)
+  .enablePlugins(JavaAppPackaging, AshScriptPlugin, DockerPlugin)
   .dependsOn(platformHosting, platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer)
   .settings(commonSettings)
   .settings(
     name                := "host",
     Compile / mainClass := Some("com.billding.host.Main"),
+    // The production image (`release`; deploy with tools/deploy.sh). sbt-native-packager puts the
+    // dependency jars and this build's own jars in separate layers, so a deploy pushes only what
+    // changed: usually a few MB of app jars.
+    Docker / packageName       := "billding-software",
+    Docker / version           := gitSha,
+    dockerUpdateLatest         := true,
+    dockerBaseImage            := "eclipse-temurin:21-jre",
+    dockerExposedPorts         := Seq(8080),
+    // Then each app's own jars in a layer of their own, so changing one app pushes only its layer.
+    // (Third-party jars come first, then the platform and host, as the packager groups them.)
+    dockerGroupLayers := {
+      val apps = Seq("openspaces", "distributeddiscussion", "sayings", "feasts", "school", "familyhello")
+      val byApp: PartialFunction[(xsbti.HashedVirtualFileRef, String), Int] = {
+        case (_, path) if apps.exists(a => path.contains(s"/lib/com.billding.$a-")) =>
+          10 + apps.indexWhere(a => path.contains(s"/lib/com.billding.$a-"))
+      }
+      byApp.orElse(dockerGroupLayers.value)
+    },
+    // Fly runs amd64 machines, whatever builds the image.
+    dockerBuildOptions         ++= Seq("--platform", "linux/amd64"),
+    // Root, as before: Fly's /data volume (DistributedDiscussion's audio, Sayings) is root-owned.
+    dockerPermissionStrategy   := DockerPermissionStrategy.None,
+    Docker / daemonUserUid     := None,
+    Docker / daemonUser        := "root",
+    dockerEnvVars              := Map(
+      "PORT"      -> "8080",
+      "JAVA_OPTS" -> "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError",
+      "GIT_SHA"   -> gitSha,
+    ),
+    // DistributedDiscussion cleans up and joins recordings with ffmpeg (and ffprobe). Right after
+    // FROM, so this layer is reused by every later image.
+    dockerCommands := {
+      val cmds = dockerCommands.value
+      val from = cmds.indexWhere { case Cmd("FROM", _*) => true; case _ => false }
+      val (head, tail) = cmds.splitAt(from + 1)
+      head ++ Seq(Cmd("RUN", "apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*")) ++ tail
+    },
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.
     run / fork          := true,
     // The repo's own .env (host and auth settings), then every app's apps/<app>/.env, merged.
@@ -413,29 +446,13 @@ lazy val host = (project in file("host"))
       val apps = (root / "apps").listFiles().toList.filter(_.isDirectory).sortBy(_.getName)
       apps.foldLeft(Map("PORT" -> "8080") ++ Dotenv.load(root / ".env", log))((env, app) => env ++ Dotenv.load(app / ".env", log))
     },
-    // Production packaging uses full optimized frontend artifacts
-    stage := (stage
-      .dependsOn(schoolClient / Compile / fullOptJS)
-      .dependsOn(feastsClient / Compile / fullOptJS)
-      .dependsOn(sayingsClient / Compile / fullOptJS)
-      .dependsOn(distributeddiscussionClient / Compile / fullOptJS)
-      .dependsOn(distributeddiscussionServiceworker / Compile / fullOptJS)
-      .dependsOn(openspacesClient / Compile / fullOptJS)
-      .dependsOn(openspacesServiceworker / Compile / fullOptJS)
-      .dependsOn(openspacesAgentview / Compile / fullOptJS)).value,
-    // Development run keeps fast frontend artifacts up to date
-    Compile / runReload := ((Compile / runReload)
-      .dependsOn(schoolClient / Compile / fastOptJS)
-      .dependsOn(feastsClient / Compile / fastOptJS)
-      .dependsOn(sayingsClient / Compile / fastOptJS)
-      .dependsOn(distributeddiscussionClient / Compile / fastOptJS)
-      .dependsOn(distributeddiscussionServiceworker / Compile / fastOptJS)
-      .dependsOn(openspacesClient / Compile / fastOptJS)
-      .dependsOn(openspacesServiceworker / Compile / fastOptJS)
-      .dependsOn(openspacesAgentview / Compile / fastOptJS)).value,
   )
 
 // ---------------------------------------------------------------------------------------------
+
+// The optimized bundles (Scala.js's FullOptStage) and the staged host, for production. Everything
+// else (run, test) uses the fast link. Each stage's links are cached apart, so switching costs nothing.
+addCommandAlias("release", "set Global / scalaJSStage := FullOptStage; host / Docker / publishLocal")
 
 lazy val root = (project in file("."))
   .aggregate(

@@ -10,19 +10,6 @@ target/
 project/project/
 test-output/
 
-# Generated Scala.js bundles that the servers serve from their resources
-apps/*/server/src/main/resources/public/client-fastopt.js
-apps/*/server/src/main/resources/public/client-fastopt.js.map
-apps/*/server/src/main/resources/public/agentview.js
-apps/*/server/src/main/resources/public/agentview.js.map
-apps/*/server/src/main/resources/public/sw.js
-apps/*/server/src/main/resources/public/sw.js.map
-apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/client-fastopt.js*
-apps/distributeddiscussion/server/src/main/resources/distributeddiscussion/sw.js*
-apps/sayings/server/src/main/resources/sayings/client.js*
-apps/feasts/server/src/main/resources/feasts/client.js*
-apps/school/server/src/main/resources/school/client.js*
-
 # Editors and tooling
 .bsp/
 .bloop/

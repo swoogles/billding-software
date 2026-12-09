@@ -1,24 +1,18 @@
 #!/bin/sh
-# Deploys billding-software to Fly, building the app here instead of on Fly.
+# Deploys billding-software to Fly.
 #
-# Fly's remote builders hang in the heavy Scala.js and Tailwind steps (December 2026), so this
-# builds the image's builder stage with local Docker (the app is JVM bytecode and JavaScript, the
-# same on any CPU), and sends Fly only the small runtime image to build around it.
+# sbt builds everything here, from its own cache (sbt 2 keeps every task's output by content in
+# ~/Library/Caches/sbt), and sbt-native-packager makes the image (`sbt release`: optimized bundles,
+# host/Docker/publishLocal). Fly then gets only the image layers it doesn't have: the app jars
+# that changed, a few MB. Fly's own builders hang on this build, so nothing is built there.
 #
 #   tools/deploy.sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Commit first: the image is tagged with the commit it was built from." >&2
+  exit 1
+fi
 sha=$(git rev-parse HEAD)
-ctx=$(mktemp -d)
-trap 'rm -rf "$ctx"' EXIT
-
-echo "==> Building the app locally ($sha)"
-docker build --target builder --build-arg GIT_SHA="$sha" -t billding-stage .
-cid=$(docker create billding-stage)
-docker cp -q "$cid:/stage" "$ctx/stage"
-docker rm "$cid" >/dev/null
-
-echo "==> Deploying the runtime image"
-sed -n '/^# ---- Runtime ----/,$p' Dockerfile | sed 's#COPY --from=builder /stage /app#COPY stage /app#' > "$ctx/Dockerfile"
-cp fly.toml "$ctx/"
-(cd "$ctx" && fly deploy --ha=false --build-arg GIT_SHA="$sha")
+sbt -batch release
+fly deploy --image "billding-software:$sha" --local-only --ha=false

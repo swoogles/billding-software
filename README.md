@@ -24,7 +24,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 - `platform/client` (Scala.js): what every app's browser code shares: `Pwa.registerServiceWorker()`, and `AllApps.link()`, the way back to the launcher (every app behind sign-in redirects `/auth/apps` there).
 - `platform/claude`: Claude for any app (`Claude.fromEnv`, `ask`): the official SDK on `ANTHROPIC_API_KEY`, Haiku by default, with errors in plain words and each call's tokens logged.
 - Static files: every app's resources share one classpath in the host, so an app other than OpenSpaces keeps its files under its own resource folder (e.g. `resources/distributeddiscussion/`), not `public/`.
-- `host/`: the one deployable (`com.billding.host.Main`), listing every app. `Dockerfile` and `fly.toml` build and run it.
+- `host/`: the one deployable (`com.billding.host.Main`), listing every app. `sbt release` builds its image (sbt-native-packager) and `fly.toml` runs it; see DEPLOY.md.
 - `wiremap/`: the architecture model, checked on every pull request.
 
 ## Who can use what
@@ -55,7 +55,8 @@ Settings are listed in `.env.example`.
 ## Adding an app
 
 1. Create `apps/<app>/server` with an object extending `HostedApp`: a name, a subdomain, and its routes.
-2. Add its subproject to `build.sbt` (depending on `platformHosting`), add it to the `host` project's `dependsOn` and to `root`'s aggregate.
+2. Add its subproject to `build.sbt` (depending on `platformHosting`), add it to the `host` project's `dependsOn` and to `root`'s aggregate, and its name to the `apps` list in the host's `dockerGroupLayers` (its own image layer).
+   - A Scala.js client is served from the server's resources: in the server's settings, `Compile / resourceGenerators += bundle(<app>Client, "<folder>/client.js").taskValue`. Nothing is written into `src/`.
 3. Add it to the `apps` list in `host/src/main/scala/com/billding/host/Main.scala`.
 4. Give it a `title` and `description`: the launcher at the base domain lists it for everyone allowed in.
 5. To make it installable (a Home Screen icon, opening with no signal):
@@ -72,9 +73,9 @@ two-level subdomain such as `x.family` needs `fly certs add` (see [DEPLOY.md](DE
 ## Common commands
 
 ```bash
-sbt test                          # every app's tests (builds the JS bundles the E2E suite needs)
+sbt test                          # every app's tests (the JS bundles they serve are built, and cached, on the way)
 sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://hello.family.localhost:8080, http://discuss.localhost:8080, http://auth.localhost:8080
-sbt stage                         # production build of the deployable
+sbt release                       # the production image (optimized bundles); tools/deploy.sh ships it
 ```
 
 Production (Fly.io + Neon, one machine for every app): [DEPLOY.md](DEPLOY.md).
