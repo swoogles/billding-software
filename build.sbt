@@ -100,7 +100,7 @@ lazy val platformClient = (project in file("platform/client"))
 
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
-  .dependsOn(platformHosting, platformDb)
+  .dependsOn(platformHosting, platformDb, platformPwa)
   .settings(commonSettings)
   .settings(
     name := "platform-auth",

@@ -1,6 +1,7 @@
 package com.billding.platform.auth
 
 import com.billding.platform.hosting.{Access, AppContext, HostConfig, HostedApp, SignedInUser}
+import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 
@@ -15,7 +16,7 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
   override val title = "Billding Software"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    ZIO.succeed(Routes(Method.GET / "" -> handler((r: Request) => page(r))))
+    ZIO.succeed(Routes(Method.GET / "" -> handler((r: Request) => page(r))) ++ Launcher.web.routes)
 
   /** The apps this person may open, in the order the host lists them. */
   def openableBy(email: String): UIO[List[HostedApp]] =
@@ -48,7 +49,8 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
           val admin = if core.isAdmin(email) then s"""<a class="button" href="${core.authUrl}/admin">Manage who can use what</a>""" else ""
           Web.page(
             title,
-            s"""<p class="muted">Signed in as ${Web.escape(email)}</p>
+            head = Launcher.InstallHead,
+            body = s"""<p class="muted">Signed in as ${Web.escape(email)}</p>
                |$links
                |$admin
                |<a class="button" href="${AuthCore.LogoutPath}">Sign out</a>""".stripMargin,
@@ -57,6 +59,36 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
 
 object Launcher:
   val Name = "launcher"
+
+  /** Installable, so the list of apps can sit on a Home Screen. Its files are in
+    * `resources/launcher/`. The page is drawn on the server, so the offline copy is the list as
+    * last seen.
+    */
+  val web = WebApp(
+    folder = "launcher",
+    name = "Billding Software",
+    shortName = "Billding",
+    description = "All of our apps in one place.",
+    themeColor = "#26303d",
+    backgroundColor = "#26303d",
+    shell = Nil,
+  )
+
+  /** There's no client script here, so the page registers the service worker itself, skipping
+    * localhost as platform/client's Pwa does.
+    */
+  val InstallHead: String =
+    s"""
+       |  <meta name="theme-color" content="${web.themeColor}">
+       |  <meta name="apple-mobile-web-app-capable" content="yes">
+       |  <meta name="apple-mobile-web-app-title" content="${web.shortName}">
+       |  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+       |  <link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
+       |  <link rel="manifest" href="${WebApp.ManifestPath}" crossorigin="use-credentials">
+       |  <script>
+       |    if ('serviceWorker' in navigator && !location.hostname.endsWith('localhost'))
+       |      navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('service worker: registration failed: ' + e))
+       |  </script>""".stripMargin
 
   /** What the auth server registers for the launcher, before the launcher itself can be built
     * (it needs the finished AuthCore to check grants).

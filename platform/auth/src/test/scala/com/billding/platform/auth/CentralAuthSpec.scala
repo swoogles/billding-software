@@ -366,6 +366,24 @@ object CentralAuthSpec extends ZIOSpecDefault:
         !wife.contains("/admin"),
       )
     },
+    test("the launcher can be added to a Home Screen") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        page        <- signIn(b, Home, "someone@example.com").flatMap(text)
+        manifest    <- b.send(Request.get(URL.decode(s"$Home/manifest.webmanifest").toOption.get))
+        worker      <- b.send(Request.get(URL.decode(s"$Home/sw.js").toOption.get))
+        icon        <- b.send(Request.get(URL.decode(s"$Home/icons/apple-touch-180.png").toOption.get))
+        manifestText <- text(manifest)
+      yield assertTrue(
+        page.contains("""rel="manifest""""),
+        page.contains("serviceWorker.register"),
+        manifest.status == Status.Ok,
+        manifestText.contains("Billding Software"),
+        worker.status == Status.Ok,
+        icon.status == Status.Ok,
+      )
+    },
     test("dev login can't be turned on outside localhost") {
       assertTrue(
         AuthConfig.fromEnv(Map("AUTH_SIGNING_KEY" -> java.util.Base64.getEncoder.encodeToString(Array.fill(32)(1.toByte)),

@@ -18,8 +18,10 @@ private[auth] object Web:
 
   def encode(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
 
-  /** A small page that reads well on a phone. `body` must already be escaped. */
-  def page(title: String, body: String, status: Status = Status.Ok): Response =
+  /** A small page that reads well on a phone. `body` must already be escaped; `head` is extra
+    * markup for the page's head, such as the launcher's install links.
+    */
+  def page(title: String, body: String, status: Status = Status.Ok, head: String = ""): Response =
     Response(
       status = status,
       body = Body.fromString(
@@ -28,7 +30,7 @@ private[auth] object Web:
            |<head>
            |  <meta charset="utf-8">
            |  <meta name="viewport" content="width=device-width, initial-scale=1">
-           |  <title>${escape(title)}</title>
+           |  <title>${escape(title)}</title>$head
            |  <style>
            |    body { font-family: system-ui, sans-serif; max-width: 28rem; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; }
            |    a.button, button { display: block; width: 100%; box-sizing: border-box; margin: .6rem 0; padding: .8rem;
