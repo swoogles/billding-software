@@ -36,6 +36,8 @@ object Deps {
     val angusMail    = "2.0.5"
     val anthropic    = "3.17.0"
     val jsoup        = "1.24.1"
+    val squants      = "1.8.3"
+    val scalatest    = "3.2.20"
   }
 
   val zio                 = "dev.zio" %% "zio"                   % V.zio
@@ -75,6 +77,12 @@ object Deps {
 
   /** The official Claude SDK, for reading recipes in Family Feasts. */
   val anthropic = "com.anthropic" % "anthropic-java" % V.anthropic
+
+  /** Physical quantities with units (Embouteillage's speeds, distances and times). */
+  val squants = "org.typelevel" %% "squants" % V.squants
+
+  /** Embouteillage's physics tests (about a thousand matchers, kept rather than rewritten). */
+  val scalatest = "org.scalatest" %% "scalatest" % V.scalatest
 
   /** HTML parsing, for recipe pages. */
   val jsoup = "org.jsoup" % "jsoup" % V.jsoup

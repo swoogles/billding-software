@@ -186,12 +186,35 @@ lazy val cbbusE2e = (project in file("apps/cbbus/e2e"))
   )
 
 // ---------------------------------------------------------------------------------------------
+// Embouteillage (apps/traffic): a traffic simulator, all in the browser; the server only serves
+// its files. Moved in from swoogles/TrafficSimulation.
+// ---------------------------------------------------------------------------------------------
+
+lazy val trafficClient = Apps.client("traffic")
+  .dependsOn(platformClient)
+  .settings(libraryDependencies ++= Seq(Deps.squants, Deps.scalatest % Test))
+
+// platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
+lazy val trafficServer = Apps.server("traffic")
+  .dependsOn(platformPwa)
+  .settings(Apps.serves(trafficClient -> "traffic/main.js"))
+
+// End-to-end tests: Playwright drives the app through its real server. Alone:
+// `sbt trafficE2e/test`.
+lazy val trafficE2e = (project in file("apps/traffic/e2e"))
+  .dependsOn(trafficServer)
+  .settings(
+    libraryDependencies += Deps.playwright % Test,
+    Test / fork := true,
+  )
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
-  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer)
+  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer)
   .settings(
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.

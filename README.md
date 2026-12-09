@@ -10,6 +10,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 | Family Feasts | `apps/feasts` | `feasts.family.<domain>`, family only. The family's recipes, cook mode, the Listonic grocery button, and recipe import from photos or links (read by Claude). Moved in from its own Firebase/React app (swoogles/familyfeasts), which now only redirects here |
 | School | `apps/school` | `school.family.<domain>`, family only. Our daughter's school: the coming lunches, read by Claude from the district's monthly menu PDF (shared or pasted in, since the school's page blocks servers). More school things to come |
 | CB Buses | `apps/cbbus` | `bus.<domain>`, public. The unofficial Crested Butte RTA schedule and trip planner, all in the browser from a bundled timetable, and usable offline. Moved in from WinterTechForum/cb-bus (Netlify), which keeps its history |
+| Embouteillage | `apps/traffic` | `traffic.<domain>`, public. A traffic simulator: rings, streets and junctions of cars driving by the Intelligent Driver Model and changing lanes by MOBIL, with controls to disrupt them. All in the browser, usable offline. Moved in from swoogles/TrafficSimulation (Netlify, www.whywestopped.com), which keeps its history |
 | Family hello | `apps/familyhello` | `hello.family.<domain>`, family only. A placeholder, and the smallest example of an app |
 | Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 

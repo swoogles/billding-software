@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A ring road with three cars on it: one braking, one steady, one pulling away. -->
+  <rect width="512" height="512" rx="112" fill="#23282f"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#3a414b" stroke-width="84"/>
+  <circle cx="256" cy="256" r="186" fill="none" stroke="#ffffff" stroke-width="8"/>
+  <circle cx="256" cy="256" r="114" fill="none" stroke="#ffffff" stroke-width="8"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#d8c56a" stroke-width="6" stroke-dasharray="22 22"/>
+  <rect x="226" y="84" width="60" height="40" rx="12" fill="#e8483c"/>
+  <rect x="368" y="296" width="60" height="40" rx="12" fill="#edf1f5" transform="rotate(-60 398 316)"/>
+  <rect x="84" y="296" width="60" height="40" rx="12" fill="#35c46a" transform="rotate(60 114 316)"/>
+</svg>
