@@ -14,7 +14,7 @@ object DrawSpec extends ZIOSpecDefault:
   def spec = suite("Draw")(
     test("every draw is valid: each gives once, receives once, never within their household") {
       check(Gen.long) { seed =>
-        val pairs = Draw(group, scala.util.Random(seed)).toOption.get
+        val pairs = Draw(group, random = scala.util.Random(seed)).toOption.get
         assertTrue(
           pairs.map(_.giver).toSet == group.toSet,
           pairs.map(_.receiver).toSet == group.toSet,
@@ -26,6 +26,18 @@ object DrawSpec extends ZIOSpecDefault:
     test("an impossible group is refused at once, saying why") {
       val lopsided = person("Solo", "Z") :: group.filter(_.household == "A")
       assertTrue(Draw(lopsided).left.exists(_.contains("one household has 3 of the 4")))
+    },
+    test("pairs to avoid (last year's, never-pairs) never come up") {
+      val avoid = Set(("ana@example.com", "dee@example.com"), ("dee@example.com", "gus@example.com"), ("gus@example.com", "ana@example.com"))
+      check(Gen.long) { seed =>
+        val pairs = Draw(group, avoid, scala.util.Random(seed)).toOption.get
+        assertTrue(pairs.forall(p => !avoid((p.giver.email, p.receiver.email))))
+      }
+    } @@ TestAspect.samples(200),
+    test("rules that leave someone with nobody to draw are refused, naming them") {
+      val gus   = group.find(_.name == "Gus").get
+      val avoid = group.filter(_ != gus).map(p => (gus.email, p.email)).toSet
+      assertTrue(Draw(group, avoid).left.exists(_.contains("Gus has nobody left to draw")))
     },
     test("too few people, or someone listed twice, is refused") {
       assertTrue(

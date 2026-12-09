@@ -55,7 +55,15 @@ final case class Organizer(
   /** Whether the server can send email at all. */
   canSend: Boolean,
   thisYear: Int,
+  /** People who mustn't draw each other, as the organizer set them. */
+  neverPairs: List[NeverPair] = Nil,
+  /** The year whose pairs this year's draw avoids (by default), if there is one. Never its pairs. */
+  lastYear: Option[Int] = None,
 ) derives JsonCodec
+
+/** `giver` won't draw `receiver` (emails). Both ways is two of these. */
+final case class NeverPair(giver: String, receiver: String) derives JsonCodec
+final case class SaveNeverPairs(pairs: List[NeverPair]) derives JsonCodec
 
 final case class Member(name: String, email: String, household: String) derives JsonCodec
 
@@ -82,12 +90,12 @@ final case class MembersSaved(members: List[Member], problems: List[String]) der
 final case class SaveExchange(name: String, budget: String) derives JsonCodec
 
 /** A practice draw: drawn, shown, thrown away. The real one is drawn fresh. */
-final case class Practice(letter: String) derives JsonCodec
+final case class Practice(letter: String, avoidLastYear: Boolean = true) derives JsonCodec
 final case class PracticeResult(pairs: List[PracticePair], sampleLetter: String) derives JsonCodec
 final case class PracticePair(giver: String, receiver: String) derives JsonCodec
 
 /** The real draw. `confirm` must be the exchange's name, typed, so it never goes out by a slip. */
-final case class StartDraw(year: Int, letter: String, confirm: String) derives JsonCodec
+final case class StartDraw(year: Int, letter: String, confirm: String, avoidLastYear: Boolean = true) derives JsonCodec
 
 /** Emails everyone who is behind: no wish list yet, or a recipient's list in and nothing bought. */
 final case class Remind(confirm: Boolean) derives JsonCodec

@@ -64,6 +64,12 @@ object SantaE2eSpec extends ZIOSpecDefault:
               org.locator("#members").fill(people.map((n, h) => s"$n, ${emailOf(n)}, $h").mkString("\n"))
               org.getByText("Save people").click()
               org.getByText("Saved 4 people.").waitFor()
+              // A never-pair, both ways, shows as two rules.
+              org.locator("#never-giver").selectOption("ana@example.com")
+              org.locator("#never-receiver").selectOption("dee@example.com")
+              org.getByText("Add", new Page.GetByTextOptions().setExact(true)).click()
+              org.getByText("Ana won't draw Dee").waitFor()
+              val neverPairs = org.locator(".never-pairs li").count()
               // A practice draw, pairs hidden until asked for.
               org.getByText("Practice draw").click()
               org.locator(".practice").waitFor()
@@ -102,15 +108,15 @@ object SantaE2eSpec extends ZIOSpecDefault:
                 mine
               }
               browser.close()
-              (hiddenAtFirst, practicePairs, anaGivesTo, giver)
+              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs)
             finally pw.close()
           }
-          (hiddenAtFirst, practicePairs, anaGivesTo, giver) = result
+          (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs) = result
           letters <- mail.sent.get
           status  <- SantaStore(ds).home(emailOf(giver.getOrElse("Ana")))
         yield assertTrue(
           hiddenAtFirst, practicePairs == 4,
-          anaGivesTo != "Ana", giver.isDefined,
+          anaGivesTo != "Ana", anaGivesTo != "Dee", giver.isDefined, neverPairs == 2,
           letters.count(_._2.contains("assignment")) == 4,
           status.head.draws.head.bought,
         )

@@ -52,6 +52,16 @@ final case class Script(title: String, blocks: Vector[Block]):
     val end   = to.flatMap(t => sections.lift(t + 1)).fold(blocks.size)(_.block)
     start until math.max(start, end)
 
+  /** The blocks in `range` where `character` speaks, in order: what « ‹ › » step through. */
+  def linesOf(character: String, range: Range): Vector[Int] =
+    range.filter(i => blocks(i) match { case Block.Speech(who, _) => who.contains(character); case _ => false }).toVector
+
+  /** The speech just before block `i` that isn't `character`'s: their cue. */
+  def cueBefore(i: Int, character: String): Option[(Int, Block.Speech)] =
+    (i - 1 to 0 by -1).iterator.map(j => (j, blocks(j))).collectFirst {
+      case (j, s: Block.Speech) if !s.speakers.contains(character) => (j, s)
+    }
+
 final case class Section(block: Int, label: String)
 
 enum Block:

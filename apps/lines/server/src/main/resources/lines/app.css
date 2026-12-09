@@ -20,7 +20,7 @@ main { max-width: 42rem; }
 .range-pick select { min-height: 36px; padding: 0.2rem 0.5rem; }
 .controls .actions { margin: 0.5rem 0 0; }
 
-.script { padding-bottom: 2rem; }
+.script { padding-bottom: 5rem; }
 .act { font-size: 1rem; margin-top: 2rem; }
 .scene { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
 .direction { font-style: italic; color: var(--muted); }
@@ -38,3 +38,11 @@ main { max-width: 42rem; }
 
 .page-foot { max-width: 42rem; margin: 0 auto; padding: 0 1rem calc(1.5rem + var(--safe-bottom)); font-size: 0.85rem; color: var(--muted); }
 .offline-status { display: flex; align-items: center; gap: 0.6rem; }
+
+/* « ‹ › » for your own lines, always in reach at the bottom. */
+.linenav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; justify-content: center; align-items: center; gap: 0.4rem;
+  padding: 0.5rem 0.75rem calc(0.5rem + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.linenav .button { min-width: 3rem; font-size: 1.2rem; padding: 0 0.7rem; }
+.linenav .position { min-width: 6.5rem; text-align: center; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.speech.focus { box-shadow: 0 0 0 3px var(--accent); }
+.page-foot { padding-bottom: calc(5rem + var(--safe-bottom)); }

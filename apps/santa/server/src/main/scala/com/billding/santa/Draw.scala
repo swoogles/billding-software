@@ -6,25 +6,35 @@ import scala.util.Random
 object Draw:
   final case class Pair(giver: Member, receiver: Member)
 
-  /** A random valid draw. Greedy random picks can paint themselves into a corner, so a dead end
-    * starts over; a household holding more than half the people can never work, and is refused
-    * at once.
+  /** A random valid draw that also keeps out every (giver email, receiver email) in `avoid`:
+    * last year's pairs and the organizer's never-pair rules. Greedy random picks can paint
+    * themselves into a corner, so a dead end starts over; a household holding more than half the
+    * people can never work, and is refused at once.
     */
-  def apply(people: List[Member], random: Random = Random()): Either[String, List[Pair]] =
+  def apply(people: List[Member], avoid: Set[(String, String)] = Set.empty, random: Random = Random()): Either[String, List[Pair]] =
     val largest = people.groupBy(_.household).values.map(_.size).maxOption.getOrElse(0)
     if people.size < 2 then Left("A draw needs at least two people.")
     else if people.map(_.email).distinct.size != people.size then Left("Someone is listed twice.")
     else if largest * 2 > people.size then
       Left(s"Can't draw: one household has $largest of the ${people.size} people, so some of them would have to draw each other.")
     else
-      Iterator.continually(attempt(people, random)).take(10_000).collectFirst { case Some(pairs) => pairs }
-        .toRight("Couldn't find a draw that works after 10,000 tries.")
+      people.find(p => people.forall(r => r.household == p.household || avoid((p.email, r.email)))) match
+        case Some(stuck) => Left(s"${stuck.name} has nobody left to draw: everyone outside their household is ruled out.")
+        case None =>
+          people.find(r => people.forall(p => p.household == r.household || avoid((p.email, r.email)))) match
+            case Some(stuck) => Left(s"Nobody can draw ${stuck.name}: everyone outside their household is ruled out.")
+            case None =>
+              Iterator.continually(attempt(people, avoid, random)).take(10_000).collectFirst { case Some(pairs) => pairs }
+                .toRight(
+                  if avoid.isEmpty then "Couldn't find a draw that works after 10,000 tries."
+                  else "Couldn't find a draw that keeps to these rules after 10,000 tries. Allow last year's pairs, or remove a never-pair."
+                )
 
-  private def attempt(people: List[Member], random: Random): Option[List[Pair]] =
+  private def attempt(people: List[Member], avoid: Set[(String, String)], random: Random): Option[List[Pair]] =
     val givers = random.shuffle(people)
     givers.foldLeft(Option((List.empty[Pair], people))) {
       case (Some((pairs, open)), giver) =>
-        val eligible = open.filter(_.household != giver.household)
+        val eligible = open.filter(r => r.household != giver.household && !avoid((giver.email, r.email)))
         Option.when(eligible.nonEmpty) {
           val receiver = eligible(random.nextInt(eligible.size))
           (Pair(giver, receiver) :: pairs, open.filterNot(_ == receiver))

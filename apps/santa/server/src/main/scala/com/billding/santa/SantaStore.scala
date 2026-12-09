@@ -195,6 +195,39 @@ final class SantaStore(ds: DataSource):
       Option.when(rs.next())(rs.getString(1))
     }
 
+  // ---- Who mustn't draw whom ---------------------------------------------------------------
+
+  def neverPairs(exchangeId: UUID): Task[List[NeverPair]] =
+    withConnection("never-pairs") { c =>
+      val q = c.prepareStatement("SELECT giver_email, receiver_email FROM never_pairs WHERE exchange_id = ? ORDER BY giver_email, receiver_email")
+      q.setObject(1, exchangeId)
+      rows(q.executeQuery())(r => NeverPair(r.getString(1), r.getString(2)))
+    }
+
+  def replaceNeverPairs(exchangeId: UUID, pairs: List[NeverPair]): Task[Unit] =
+    transaction("never-pairs-save") { c =>
+      val del = c.prepareStatement("DELETE FROM never_pairs WHERE exchange_id = ?")
+      del.setObject(1, exchangeId); del.executeUpdate()
+      val in = c.prepareStatement("INSERT INTO never_pairs (exchange_id, giver_email, receiver_email) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
+      pairs.foreach { p => in.setObject(1, exchangeId); in.setString(2, p.giver); in.setString(3, p.receiver); in.addBatch() }
+      in.executeBatch()
+    }
+
+  /** The latest draw before `year`, and its pairs (giver, receiver emails): what this year avoids.
+    * For the draw only; never sent to anyone.
+    */
+  def previousPairs(exchangeId: UUID, year: Int): Task[Option[(Int, Set[(String, String)])]] =
+    withConnection("previous-pairs") { c =>
+      val d = c.prepareStatement("SELECT id, year FROM draws WHERE exchange_id = ? AND year < ? ORDER BY year DESC LIMIT 1")
+      d.setObject(1, exchangeId); d.setInt(2, year)
+      val rs = d.executeQuery()
+      Option.when(rs.next())((rs.getObject(1, classOf[UUID]), rs.getInt(2))).map { (id, y) =>
+        val a = c.prepareStatement("SELECT giver_email, receiver_email FROM assignments WHERE draw_id = ?")
+        a.setObject(1, id)
+        (y, rows(a.executeQuery())(r => (r.getString(1), r.getString(2))).toSet)
+      }
+    }
+
   // ---- Sending ---------------------------------------------------------------------------------
 
   /** The next assignment letter still to send, oldest draw first, skipping ones that keep failing. */

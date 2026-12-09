@@ -173,6 +173,7 @@ final class Organize(id: String):
       h1(o.name),
       settings(o),
       membersEditor(o),
+      neverPairsEditor(o),
       if o.draws.exists(_.year == o.thisYear) then emptyNode else drawSection(o),
       o.draws.map(status),
     )
@@ -215,6 +216,41 @@ final class Organize(id: String):
       child.maybe <-- problems.signal.map(ps => Option.when(ps.nonEmpty)(ul(cls := "error", ps.map(li(_))))),
     )
 
+  /** People who mustn't draw each other: humans are messy. */
+  private def neverPairsEditor(o: Organizer): HtmlElement =
+    val name     = o.members.map(m => m.email -> m.name).toMap
+    val giver    = Var(o.members.headOption.fold("")(_.email))
+    val receiver = Var(o.members.drop(1).headOption.fold("")(_.email))
+    val both     = Var(true)
+    val notice   = Main.Notice()
+    def save(pairs: List[NeverPair], message: String): Unit =
+      Http.put[Ok](s"/api/exchanges/$id/never-pairs", SaveNeverPairs(pairs).toJson).foreach(_.fold(notice.fail, _ => { flash.ok(message); load() }))
+    def person(choice: Var[String], idValue: String) =
+      select(idAttr := idValue, controlled(value <-- choice, onChange.mapToValue --> choice), o.members.map(m => option(value := m.email, m.name)))
+    if o.members.size < 2 then div()
+    else
+      div(
+        h2("Never pair"),
+        p(cls := "muted", "People who mustn't draw each other, on top of households", o.lastYear.fold("")(y => s" and last year's ($y) pairs"), "."),
+        ul(cls := "never-pairs", o.neverPairs.map { np =>
+          li(cls := "card person",
+            span(s"${name.getOrElse(np.giver, np.giver)} won't draw ${name.getOrElse(np.receiver, np.receiver)}"),
+            button(typ := "button", cls := "button small", "Remove", onClick --> (_ => save(o.neverPairs.filterNot(_ == np), "Removed."))))
+        }),
+        div(cls := "never-add",
+          person(giver, "never-giver"), span(cls := "muted", " won't draw "), person(receiver, "never-receiver"),
+          label(cls := "check", input(typ := "checkbox", controlled(checked <-- both, onClick.mapToChecked --> both)), " both ways"),
+          button(typ := "button", cls := "button", "Add", onClick --> { _ =>
+            val (g, r) = (giver.now(), receiver.now())
+            if g == r then notice.fail("Pick two different people.")
+            else
+              val added = NeverPair(g, r) :: (if both.now() then List(NeverPair(r, g)) else Nil)
+              save((o.neverPairs ++ added).distinct, "Added.")
+          }),
+        ),
+        notice.view,
+      )
+
   private def letterPicker(choice: Var[String], o: Organizer, idValue: String): HtmlElement =
     select(idAttr := idValue, controlled(value <-- choice, onChange.mapToValue --> choice), o.letters.map(l => option(value := l.id, l.title)))
 
@@ -225,14 +261,18 @@ final class Organize(id: String):
     val confirm  = Var("")
     val notice   = Main.Notice()
     val drawing  = Var(false)
+    val avoidLast = Var(true)
     div(
       h2(s"Draw names for ${o.thisYear}"),
       if !o.canSend then p(cls := "note", "Sending email isn't set up on the server yet, so names can't be drawn.") else emptyNode,
       label(cls := "field", forId := "letter", "Santa's letter"),
       letterPicker(letter, o, "letter"),
+      o.lastYear.fold(emptyNode)(y => label(cls := "check",
+        input(typ := "checkbox", idAttr := "avoid-last-year", controlled(checked <-- avoidLast, onClick.mapToChecked --> avoidLast)),
+        s" Don't repeat anyone's $y pair")),
       div(cls := "actions", button(typ := "button", cls := "button", "Practice draw", onClick --> { _ =>
         reveal.set(false)
-        Http.post[PracticeResult](s"/api/exchanges/$id/practice", Practice(letter.now()).toJson).foreach {
+        Http.post[PracticeResult](s"/api/exchanges/$id/practice", Practice(letter.now(), avoidLast.now()).toJson).foreach {
           case Left(e)  => notice.fail(e); practice.set(None)
           case Right(r) => notice.clear(); practice.set(Some(r))
         }
@@ -259,7 +299,7 @@ final class Organize(id: String):
           child.text <-- drawing.signal.map(if _ then "Drawing…" else "Draw names and email everyone"),
           onClick --> { _ =>
             drawing.set(true)
-            Http.post[List[DrawStatus]](s"/api/exchanges/$id/draws", StartDraw(o.thisYear, letter.now(), confirm.now()).toJson).foreach { r =>
+            Http.post[List[DrawStatus]](s"/api/exchanges/$id/draws", StartDraw(o.thisYear, letter.now(), confirm.now(), avoidLast.now()).toJson).foreach { r =>
               drawing.set(false)
               r.fold(notice.fail, _ => { flash.ok("Names drawn. Santa's letters are going out now, one every couple of minutes."); load() })
             }

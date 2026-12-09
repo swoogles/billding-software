@@ -18,6 +18,8 @@ object SantaApiSpec extends ZIOSpecDefault:
     Member("Dee", "dee@example.com", "B"), Member("Eli", "eli@example.com", "B"),
   )
   private val Url = "https://santa.example.com"
+  /** The draw's year is checked against the clock, so the tests draw this year and next. */
+  private val Year = java.time.Year.now(SantaApp.Zone).getValue
 
   final case class Setup(routes: Routes[Any, Response], mail: Mailer.Recording)
 
@@ -35,7 +37,7 @@ object SantaApiSpec extends ZIOSpecDefault:
 
   private def json[A: JsonDecoder](s: String): A = s.fromJson[A].fold(e => throw Exception(s"$e: $s"), identity)
 
-  /** Organizer starts an exchange, lists the four people, and draws for 2026. */
+  /** Organizer starts an exchange, lists the four people, and draws for this year. */
   private def drawn(s: Setup): Task[(String, String)] =
     val r = s.routes
     for
@@ -43,7 +45,7 @@ object SantaApiSpec extends ZIOSpecDefault:
       id       = json[Created](created._2).id
       lines    = people.map(p => s"${p.name}, ${p.email}, ${p.household}").mkString("\n")
       _       <- call(r, Method.PUT, s"/api/exchanges/$id/members", Organizer, SaveMembers(lines).toJson)
-      drew    <- call(r, Method.POST, s"/api/exchanges/$id/draws", Organizer, StartDraw(2026, "hr", "Cousins").toJson)
+      drew    <- call(r, Method.POST, s"/api/exchanges/$id/draws", Organizer, StartDraw(Year, "hr", "Cousins").toJson)
       draws    = json[List[DrawStatus]](drew._2)
     yield (id, draws.head.id)
 
@@ -64,8 +66,8 @@ object SantaApiSpec extends ZIOSpecDefault:
       ZIO.scoped(setup.flatMap { s =>
         for
           (id, _)  <- drawn(s)
-          wrong    <- call(s.routes, Method.POST, s"/api/exchanges/$id/draws", Organizer, StartDraw(2026, "hr", "cousins?").toJson)
-          again    <- call(s.routes, Method.POST, s"/api/exchanges/$id/draws", Organizer, StartDraw(2026, "hr", "Cousins").toJson)
+          wrong    <- call(s.routes, Method.POST, s"/api/exchanges/$id/draws", Organizer, StartDraw(Year, "hr", "cousins?").toJson)
+          again    <- call(s.routes, Method.POST, s"/api/exchanges/$id/draws", Organizer, StartDraw(Year, "hr", "Cousins").toJson)
         yield assertTrue(wrong._1 == Status.BadRequest, again._1 == Status.Conflict)
       })
     },
@@ -139,6 +141,36 @@ object SantaApiSpec extends ZIOSpecDefault:
             homes.find(_._1 == "ana@example.com").exists(_._2.exchanges.head.draws.head.myWishes.contains("Socks, warm")))
       })
     } @@ TestAspect.withLiveClock,
+    test("next year's draw avoids this year's pairs, and keeps to never-pairs; the organizer sees the rules, not the pairs") {
+      ZIO.scoped(setup.flatMap { s =>
+        for
+          (id, _)   <- drawn(s)
+          homes     <- ZIO.foreach(people)(p => call(s.routes, Method.GET, "/api/home", p.email).map(r => p.email -> json[Home](r._2)))
+          first      = homes.map((e, h) => e -> h.exchanges.head.draws.head.recipient.get.name).toMap
+          view      <- call(s.routes, Method.GET, s"/api/exchanges/$id", Organizer).map(r => json[Organizer](r._2))
+          // With four people in two households there are four possible draws; last year's rules one
+          // out per giver, which leaves exactly one: everyone gets the other person.
+          nextYear  <- call(s.routes, Method.POST, s"/api/exchanges/$id/draws", Organizer, StartDraw(Year + 1, "hr", "Cousins").toJson)
+          homes2    <- ZIO.foreach(people)(p => call(s.routes, Method.GET, "/api/home", p.email).map(r => p.email -> json[Home](r._2)))
+          second     = homes2.map((e, h) => e -> h.exchanges.head.draws.find(_.year == Year + 1).get.recipient.get.name).toMap
+          // Never-pairs are hard rules: ruling out both of Ana's possible people leaves her nobody.
+          rule      <- call(s.routes, Method.PUT, s"/api/exchanges/$id/never-pairs", Organizer,
+                         SaveNeverPairs(List(NeverPair("ana@example.com", "dee@example.com"), NeverPair("ana@example.com", "eli@example.com"))).toJson)
+          practice  <- call(s.routes, Method.POST, s"/api/exchanges/$id/practice", Organizer, Practice("hr").toJson)
+          strangers <- call(s.routes, Method.PUT, s"/api/exchanges/$id/never-pairs", Organizer, SaveNeverPairs(List(NeverPair("ana@example.com", "who@example.com"))).toJson)
+          viewAfter <- call(s.routes, Method.GET, s"/api/exchanges/$id", Organizer)
+        yield assertTrue(
+          view.lastYear.isEmpty,
+          nextYear._1 == Status.Ok,
+          people.forall(p => first(p.email) != second(p.email)),
+          rule._1 == Status.Ok,
+          practice._1 == Status.BadRequest, practice._2.contains("Ana has nobody left to draw"),
+          strangers._1 == Status.BadRequest,
+          json[Organizer](viewAfter._2).neverPairs.size == 2,
+          !viewAfter._2.contains("recipient"),
+        )
+      })
+    },
     test("reminders go to whoever is behind, and not twice in a day") {
       ZIO.scoped(setup.flatMap { s =>
         for

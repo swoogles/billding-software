@@ -8,7 +8,7 @@ lines shown
 - as the first word of each sentence;
 - as the first letter of each word (keeping the punctuation, which carries the rhythm).
 
-Tap any hidden word to see it. Narrow the script to a span of scenes, or have the browser read the
+Tap any hidden word to see it. « ‹ › » at the bottom (or the arrow keys) hop to your previous or next line, or ten at a time; in "My lines blank" they bring your cue into view and read it aloud, as the old site did. Narrow the script to a span of scenes, or have the browser read the
 other parts aloud (Web Speech): it stops at each of your speeches until you tap "Said it: go on".
 Where you are is in the address (`?play=hamlet&as=HAMLET&view=first-letters&from=12&to=12`), so a
 setup can be bookmarked or shared.

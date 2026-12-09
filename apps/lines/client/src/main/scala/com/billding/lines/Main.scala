@@ -169,6 +169,7 @@ object Practicing:
         },
         children <-- place.signal.map(p => (p.as, p.view, p.from, p.to)).distinct.map((as, view, from, to) => blocks(script, as, view, script.range(from, to))),
       ),
+      LineNav.view(script),
     )
 
   private def sectionPicker(id: String, text: String, script: Script, current: Signal[Option[Int]], change: Option[Int] => Main.Place): HtmlElement =
@@ -201,6 +202,49 @@ object Practicing:
           )
     }
 
+/** « ‹ › » at the bottom: hop to your previous or next line, or ten at a time (the arrow keys
+  * step one). In "My lines blank" it brings your cue into view and reads it aloud, so you can
+  * answer it; otherwise it brings your line to the middle of the screen.
+  */
+object LineNav:
+  def view(script: Script): HtmlElement =
+    val mine = Main.place.signal.map(p => p.as.fold(Vector.empty[Int])(c => script.linesOf(c, script.range(p.from, p.to)))).distinct
+    div(child.maybe <-- mine.combineWith(RunLines.running.signal).map((lines, running) => Option.when(lines.nonEmpty && !running)(bar(script, lines))))
+
+  private def bar(script: Script, lines: Vector[Int]): HtmlElement =
+    val at = Var(-1)
+    def move(by: Int): Unit =
+      val next = math.max(0, math.min(lines.size - 1, if at.now() < 0 && by > 0 then by - 1 else at.now() + by))
+      at.set(next)
+      show(script, lines(next))
+    div(
+      cls := "linenav", role := "group", aria.label := "Your lines",
+      documentEvents(_.onKeyDown).filter(e => !e.target.isInstanceOf[dom.HTMLInputElement] && !e.target.isInstanceOf[dom.HTMLTextAreaElement] && !e.target.isInstanceOf[dom.HTMLSelectElement]) --> { e =>
+        e.key match
+          case "ArrowRight" => e.preventDefault(); move(1)
+          case "ArrowLeft"  => e.preventDefault(); move(-1)
+          case _            => ()
+      },
+      button(typ := "button", cls := "button", aria.label := "Back ten of your lines", "«", onClick --> (_ => move(-10))),
+      button(typ := "button", cls := "button", aria.label := "Your previous line", "‹", onClick --> (_ => move(-1))),
+      span(cls := "position", child.text <-- at.signal.map(i => if i < 0 then s"${lines.size} lines" else s"${i + 1} of ${lines.size}")),
+      button(typ := "button", cls := "button primary", aria.label := "Your next line", "›", onClick --> (_ => move(1))),
+      button(typ := "button", cls := "button", aria.label := "Ahead ten of your lines", "»", onClick --> (_ => move(10))),
+    )
+
+  private def show(script: Script, i: Int): Unit =
+    dom.document.querySelectorAll(".speech.focus").foreach(_.classList.remove("focus"))
+    def scroll(id: Int, where: String) =
+      Option(dom.document.getElementById(s"b-$id")).foreach(_.asInstanceOf[js.Dynamic].scrollIntoView(js.Dynamic.literal(block = where, behavior = "smooth")))
+    Option(dom.document.getElementById(s"b-$i")).foreach(_.classList.add("focus"))
+    val place = Main.place.now()
+    val cue   = place.as.flatMap(c => script.cueBefore(i, c)).filter(_._1 >= script.range(place.from, place.to).start)
+    (place.view, cue) match
+      case (View.Cues, Some((j, speech))) =>
+        scroll(j, "center")
+        RunLines.say(speech)
+      case _ => scroll(i, "center")
+
 /** The other parts read aloud by the browser; at each of yours it stops for you to say it. */
 object RunLines:
   val running = Var(false)
@@ -232,6 +276,17 @@ object RunLines:
     running.set(true)
     play()
 
+  /** Reads one speech aloud now, in its speaker's voice (the cue « ‹ › » lands on). */
+  def say(speech: Block.Speech): Unit =
+    if supported then
+      synth.cancel()
+      synth.speak(utterance(speech))
+
+  private def utterance(speech: Block.Speech): js.Dynamic =
+    val utter = js.Dynamic.newInstance(dom.window.asInstanceOf[js.Dynamic].SpeechSynthesisUtterance)(speech.lines.filterNot(Script.isDirection).mkString(" "))
+    voiceFor(speech.speakers.head).foreach(v => utter.voice = v)
+    utter
+
   def stop(): Unit =
     if supported then synth.cancel()
     running.set(false); waiting.set(false); queue = Nil
@@ -252,10 +307,8 @@ object RunLines:
         }
         s.blocks(i) match
           case Block.Speech(speakers, lines) if Main.place.now().as.exists(speakers.contains) => waiting.set(true)
-          case Block.Speech(speakers, lines) =>
-            val words = lines.filterNot(Script.isDirection).mkString(" ")
-            val utter = js.Dynamic.newInstance(dom.window.asInstanceOf[js.Dynamic].SpeechSynthesisUtterance)(words)
-            voiceFor(speakers.head).foreach(v => utter.voice = v)
+          case speech: Block.Speech =>
+            val utter = utterance(speech)
             utter.onend = { (_: js.Any) => if running.now() then next() }: js.Function1[js.Any, Unit]
             synth.speak(utter)
           case _ => next()

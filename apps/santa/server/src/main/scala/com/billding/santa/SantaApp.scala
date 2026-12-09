@@ -166,7 +166,9 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       (name, budget, members) = found
       draws                  <- store.statuses(exchange)
       year                   <- thisYear
-    yield ok(Organizer(exchange.toString, name, budget, members, draws, Letters.list, mailer.isDefined, year))
+      never                  <- store.neverPairs(exchange)
+      previous               <- store.previousPairs(exchange, year)
+    yield ok(Organizer(exchange.toString, name, budget, members, draws, Letters.list, mailer.isDefined, year, never, previous.map(_._1)))
   }
 
   private def update(raw: String, request: Request) = as("santa-update", request) { email =>
@@ -197,7 +199,9 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       found                  <- organizing(email, exchange)
       (name, budget, members) = found
       in                     <- body[Practice](request)
-      pairs                  <- ZIO.fromEither(Draw(members)).mapError(reason => Refused(error(Status.BadRequest, reason)))
+      year                   <- thisYear
+      avoid                  <- rules(exchange, year, in.avoidLastYear)
+      pairs                  <- ZIO.fromEither(Draw(members, avoid)).mapError(reason => Refused(error(Status.BadRequest, reason)))
       sample                  = pairs.headOption.fold("")(p => Letters.render(in.letter, p.giver.name, p.receiver.name, budget, appUrl))
     yield ok(PracticeResult(pairs.map(p => PracticePair(p.giver.name, p.receiver.name)), sample))
   }
@@ -213,12 +217,33 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       _                      <- refuse(Status.BadRequest, s"Type the exchange's name, $name, to confirm.").unless(in.confirm.trim == name)
       _                      <- refuse(Status.BadRequest, "Draw this year or next.").unless(in.year == year || in.year == year + 1)
       _                      <- refuse(Status.BadRequest, "Pick a letter.").unless(Letters.byId.contains(in.letter))
-      pairs                  <- ZIO.fromEither(Draw(members)).mapError(reason => Refused(error(Status.BadRequest, reason)))
+      avoid                  <- rules(exchange, in.year, in.avoidLastYear)
+      pairs                  <- ZIO.fromEither(Draw(members, avoid)).mapError(reason => Refused(error(Status.BadRequest, reason)))
       _                      <- store.saveDraw(exchange, in.year, in.letter, budget, email, pairs)
       _                      <- ZIO.logInfo(s"Names drawn: ${pairs.size} letters to send") @@ ZIOAspect.annotated("stage" -> "santa-draw", "app" -> "santa")
       _                      <- ZIO.foreachDiscard(sender)(_.poke)
       draws                  <- store.statuses(exchange)
     yield ok(draws)
+  }
+
+  /** What a draw for `year` keeps out: the never-pairs, and (unless allowed) last year's pairs. */
+  private def rules(exchange: UUID, year: Int, avoidLastYear: Boolean): Task[Set[(String, String)]] =
+    for
+      never    <- store.neverPairs(exchange)
+      previous <- if avoidLastYear then store.previousPairs(exchange, year) else ZIO.none
+    yield never.map(p => (p.giver, p.receiver)).toSet ++ previous.fold(Set.empty)(_._2)
+
+  private def saveNeverPairs(raw: String, request: Request) = as("santa-never-pairs", request) { email =>
+    for
+      exchange               <- id(raw)
+      found                  <- organizing(email, exchange)
+      (_, _, members)         = found
+      in                     <- body[SaveNeverPairs](request)
+      listed                  = members.map(_.email).toSet
+      pairs                   = in.pairs.map(p => NeverPair(Members.normalizeEmail(p.giver), Members.normalizeEmail(p.receiver)))
+      _                      <- refuse(Status.BadRequest, "Pick two people from the list.").unless(pairs.forall(p => listed(p.giver) && listed(p.receiver) && p.giver != p.receiver))
+      _                      <- store.replaceNeverPairs(exchange, pairs.distinct)
+    yield ok(Ok())
   }
 
   private def remind(raw: String, request: Request) = as("santa-remind", request) { email =>
@@ -268,6 +293,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
     Method.GET / "api" / "exchanges" / string("id")         -> handler((e: String, r: Request) => organizer(e, r)),
     Method.PUT / "api" / "exchanges" / string("id")         -> handler((e: String, r: Request) => update(e, r)),
     Method.PUT / "api" / "exchanges" / string("id") / "members"  -> handler((e: String, r: Request) => members(e, r)),
+    Method.PUT / "api" / "exchanges" / string("id") / "never-pairs" -> handler((e: String, r: Request) => saveNeverPairs(e, r)),
     Method.POST / "api" / "exchanges" / string("id") / "practice" -> handler((e: String, r: Request) => practice(e, r)),
     Method.POST / "api" / "exchanges" / string("id") / "draws"    -> handler((e: String, r: Request) => startDraw(e, r)),
   ) ++ web.routes

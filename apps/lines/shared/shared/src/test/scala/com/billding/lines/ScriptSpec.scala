@@ -55,6 +55,14 @@ object ScriptSpec extends ZIOSpecDefault:
         script.range(None, None) == (0 until script.blocks.size),
       )
     },
+    test("a character's lines, in a range, and the cue before each") {
+      assertTrue(
+        script.linesOf("BERNARDO", script.range(None, None)) == Vector(3, 7, 11),
+        script.linesOf("BERNARDO", script.range(Some(1), Some(1))) == Vector(7),
+        script.cueBefore(7, "BERNARDO").map(_._1).contains(6),
+        script.cueBefore(3, "BERNARDO").isEmpty,
+      )
+    },
     test("a script without the format's headings still works") {
       val bare = Script.parse("TAMMY: I'm bored. Your house is so boring.\n\nCHARLIE: We could play Monopoly?")
       assertTrue(bare.title == "Untitled", bare.characters.toSet == Set("TAMMY", "CHARLIE"), bare.sections.isEmpty)

@@ -69,6 +69,15 @@ object LinesE2eSpec extends ZIOSpecDefault:
         val toBe       = page.locator(".speech.mine .word.hidden[data-hint='T']").count() > 0
         page.locator(".speech.mine .word.hidden").first().click()
         val revealed   = page.locator(".word.revealed").count() == 1
+        // « ‹ › »: hop through Hamlet's lines in the scene.
+        val lineCount  = page.locator(".speech.mine").count()
+        page.getByLabel("Your next line").click()
+        page.getByLabel("Your next line").click()
+        page.getByLabel("Your previous line").click()
+        page.keyboard().press("ArrowRight")
+        page.keyboard().press("ArrowRight")
+        val position   = page.locator(".linenav .position").textContent()
+        val focused    = page.locator(".speech.mine.focus").getAttribute("id") == page.locator(".speech.mine").nth(2).getAttribute("id")
         shot(page, "practice.png")
         // Saved for offline use (the plays come with it), then opened again with no network.
         page.waitForFunction("() => (document.querySelector('.offline-status')?.textContent || '').includes('Available offline')",
@@ -82,7 +91,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
         browser.close()
         assertTrue(
           signInOffered, url.contains("play=hamlet"), url.contains("as=HAMLET"), url.contains("view=first-letters"),
-          hidden > 50, hint != null && hint.length <= 3, actOneGone, toBe, revealed, offlineHidden == hidden, offlineSaid,
+          hidden > 50, hint != null && hint.length <= 3, actOneGone, toBe, revealed, offlineHidden == hidden, offlineSaid, position == s"3 of $lineCount", focused,
         )
       }
     },
