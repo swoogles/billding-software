@@ -70,7 +70,8 @@ grep -E '^[A-Z_]+=.+' deploy.secrets.env | fly secrets import
 | `AUTH_ADMIN_EMAILS` | Comma-separated. Admins use every app and manage grants at `https://auth.billdingsoftware.com/admin` |
 | `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET` | Google Cloud console, Google Auth Platform, Clients: the "Billding Software" web client |
 | `AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET` | GitHub, Settings, Developer settings, OAuth Apps, "Billding Software" |
-| `AUTH_SMTP_USER`, `AUTH_SMTP_PASSWORD` | The Google Workspace account that sends sign-in links, and an app password for it (https://myaccount.google.com/apppasswords) |
+| `AUTH_SMTP_USER`, `AUTH_SMTP_PASSWORD` | The Google Workspace account that sends sign-in links and Secret Santa's letters, and an app password for it (https://myaccount.google.com/apppasswords). Without them Secret Santa can't draw names |
+| `SANTA_SEND_SPACING_SECONDS` | Optional: seconds between Secret Santa's assignment letters, `120-180` by default (as the old script, so a batch doesn't look like spam) |
 | `ANTHROPIC_API_KEY` | Optional: turns on Family Feasts' recipe import (photos and links, read by Claude Haiku). Claude Console (platform.claude.com), API keys, "Family Feasts". Without it the app works and import says it isn't set up |
 | OpenSpaces' Slack settings | Optional: `SLACK_BOT_TOKEN` and `APP_BASE_URL=https://openspaces.billdingsoftware.com` turn Slack on; see `apps/openspaces/SLACK_SETUP_GUIDE.md` |
 
@@ -108,6 +109,7 @@ launcher (every app the signed-in person may open); `www.` redirects there.
   `https://hello.family.billdingsoftware.com`.
 - `https://discuss.billdingsoftware.com`: start a discussion, share the invite, join it from a phone as
   someone else, record, and play back the episode draft.
+- `https://santa.billdingsoftware.com`: opens signed in; anyone granted (or in the family group) sees "Start a gift exchange". Don't draw names to test it: that emails real people.
 - `https://openspaces.billdingsoftware.com`: sign in (GitHub first), and connect Claude to
   `https://openspaces.billdingsoftware.com/mcp` as a custom connector.
 

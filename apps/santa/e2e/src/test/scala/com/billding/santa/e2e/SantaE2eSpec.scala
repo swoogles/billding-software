@@ -1,0 +1,118 @@
+package com.billding.santa.e2e
+
+import com.billding.platform.mail.Mailer
+import com.billding.santa.*
+import com.microsoft.playwright.{Browser, BrowserContext, Page, Playwright}
+import zio.*
+import zio.http.*
+import zio.test.*
+
+import java.nio.file.{Files, Paths}
+import scala.jdk.CollectionConverters.*
+
+/** The whole season in a real browser: an organizer starts an exchange, lists people, practices,
+  * draws; then a giver sees their person, the recipient writes a wish list, and the giver sees it
+  * and marks the gift bought. Real routes and a throwaway database (local Postgres); emails are
+  * recorded, never sent. The gate isn't here, so each browser says who it is with the header the
+  * gate would add. Screenshots in apps/santa/e2e/screenshots/.
+  */
+object SantaE2eSpec extends ZIOSpecDefault:
+  private val shots = Paths.get("screenshots")
+  private val Organizer = "org@example.com"
+  private val people = List("Ana" -> "A", "Ben" -> "A", "Dee" -> "B", "Eli" -> "B")
+  private def emailOf(name: String) = s"${name.toLowerCase}@example.com"
+
+  private def serve(routes: Routes[Any, Response]): ZIO[Scope, Throwable, Int] =
+    for
+      bound <- Promise.make[Throwable, Int]
+      _     <- (Server.install(routes).flatMap(bound.succeed) *> ZIO.never)
+                 .provide(Server.defaultWith(_.binding("127.0.0.1", 0)))
+                 .tapError(bound.fail(_))
+                 .forkScoped
+      port  <- bound.await
+    yield port
+
+  private def as(browser: Browser, email: String, granted: Boolean = false): BrowserContext =
+    val headers = Map("X-Billding-Email" -> email) ++ (if granted then Map("X-Billding-Granted" -> "true") else Map.empty)
+    browser.newContext(new Browser.NewContextOptions().setViewportSize(390, 844).setExtraHTTPHeaders(headers.asJava))
+
+  private def shot(page: Page, name: String): Unit =
+    Files.createDirectories(shots)
+    page.screenshot(new Page.ScreenshotOptions().setPath(shots.resolve(name)).setFullPage(true))
+
+  def spec = suite("Secret Santa in a browser")(
+    test("organize, draw, see your person, share wishes, mark it bought") {
+      ZIO.scoped(
+        for
+          ds   <- TestDb.pool
+          mail <- Mailer.recording
+          app  <- SantaApp.build(SantaStore(ds), Some(mail), "https://santa.example.com", SantaConfig.Spacing(0, 0))
+          port <- serve(app)
+          base  = s"http://127.0.0.1:$port"
+          result <- ZIO.attemptBlocking {
+            val pw = Playwright.create()
+            try
+              val browser = pw.chromium().launch()
+              // The organizer starts an exchange and lists everyone.
+              val org = as(browser, Organizer, granted = true).newPage()
+              org.navigate(base)
+              org.locator("#new-name").fill("Cousins")
+              org.locator("#new-budget").fill("$50")
+              org.getByText("Start it").click()
+              org.waitForURL("**/organize/**")
+              org.locator("#members").fill(people.map((n, h) => s"$n, ${emailOf(n)}, $h").mkString("\n"))
+              org.getByText("Save people").click()
+              org.getByText("Saved 4 people.").waitFor()
+              // A practice draw, pairs hidden until asked for.
+              org.getByText("Practice draw").click()
+              org.locator(".practice").waitFor()
+              val hiddenAtFirst = org.locator(".pairs").count() == 0
+              org.getByText("Show the 4 pairs").click()
+              val practicePairs = org.locator(".pairs li").count()
+              shot(org, "organizer-practice.png")
+              // The real draw, confirmed by typing the name.
+              org.locator("#confirm").fill("Cousins")
+              org.getByText("Draw names and email everyone").click()
+              org.locator(".status .person").first().waitFor()
+              org.waitForFunction("() => document.querySelectorAll('.status .pill.good').length >= 0")
+              shot(org, "organizer-status.png")
+
+              // Ana sees her person and writes her own list.
+              val ana = as(browser, emailOf("Ana")).newPage()
+              ana.navigate(base)
+              ana.locator(".recipient-name").waitFor()
+              val anaGivesTo = ana.locator(".recipient-name").textContent()
+              ana.locator("textarea").fill("Wool socks\nA good mystery novel")
+              ana.getByText("Save my list").click()
+              ana.getByText("Saved. Your Santa can see it now.").waitFor()
+              shot(ana, "participant.png")
+
+              // Whoever has Ana sees her list and marks the gift bought.
+              val giver = people.map(_._1).filter(_ != "Ana").find { n =>
+                val p = as(browser, emailOf(n)).newPage()
+                p.navigate(base)
+                p.locator(".recipient-name").waitFor()
+                val mine = p.locator(".recipient-name").textContent() == "Ana"
+                if mine then
+                  p.getByText("Wool socks").waitFor()
+                  p.getByText("I bought it").click()
+                  p.getByText("✓ Bought (undo)").waitFor()
+                  shot(p, "giver.png")
+                mine
+              }
+              browser.close()
+              (hiddenAtFirst, practicePairs, anaGivesTo, giver)
+            finally pw.close()
+          }
+          (hiddenAtFirst, practicePairs, anaGivesTo, giver) = result
+          letters <- mail.sent.get
+          status  <- SantaStore(ds).home(emailOf(giver.getOrElse("Ana")))
+        yield assertTrue(
+          hiddenAtFirst, practicePairs == 4,
+          anaGivesTo != "Ana", giver.isDefined,
+          letters.count(_._2.contains("assignment")) == 4,
+          status.head.draws.head.bought,
+        )
+      )
+    },
+  ) @@ TestAspect.withLiveClock @@ TestAspect.timeout(3.minutes) @@ (if TestDb.available then TestAspect.identity else TestAspect.ignore)

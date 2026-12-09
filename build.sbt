@@ -213,12 +213,34 @@ lazy val trafficE2e = (project in file("apps/traffic/e2e"))
   )
 
 // ---------------------------------------------------------------------------------------------
+// Secret Santa (apps/santa): gift exchanges that draw names, email each giver their person, and
+// keep the year's draw for wish lists and gift tracking. Moved in from swoogles/SecretSanta.
+// ---------------------------------------------------------------------------------------------
+
+lazy val santaShared = Apps.shared("santa")
+
+lazy val santaClient = Apps.client("santa").dependsOn(santaShared.js, platformClient)
+
+lazy val santaServer = Apps.server("santa")
+  .dependsOn(santaShared.jvm, platformPwa, platformDb, platformMail)
+  .settings(Apps.serves(santaClient -> "santa/client.js"))
+
+// End-to-end tests: Playwright through the real routes and a throwaway database in the local
+// Postgres. Alone: `sbt santaE2e/test`.
+lazy val santaE2e = (project in file("apps/santa/e2e"))
+  .dependsOn(santaServer % "compile->compile;test->test")
+  .settings(
+    libraryDependencies += Deps.playwright % Test,
+    Test / fork := true,
+  )
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
-  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer)
+  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer)
   .settings(
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.

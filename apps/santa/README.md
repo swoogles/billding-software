@@ -1,0 +1,51 @@
+# Secret Santa
+
+Gift exchanges at `santa.<domain>`. An organizer lists the people (name, email, household), and
+once a year draws names: nobody gets someone from their own household, and each giver is emailed
+their person in one of Santa's letters. The draw is kept, so through the season everyone can:
+
+- see whom they're buying for, and that person's wish list (or that there isn't one yet);
+- write their own wish list, which only their Santa sees (their Santa is emailed when it first
+  appears);
+- tick "I bought it".
+
+The organizer sees, per person, whether their letter went out, whether they've written a wish
+list, and whether they've bought, and can remind everyone who is behind (not twice in a day). The
+organizer never sees who has whom, even when they're in the exchange themselves. A practice draw
+shows pairs and a sample letter, and is thrown away; the real draw is drawn fresh, needs the
+exchange's name typed to confirm, and happens once per year.
+
+Anyone signed in with an email in an exchange can open it (email sign-in links work for them; no
+grant needed). Starting an exchange takes a grant for the app or the family group. Everything is
+in the `secret_santa` schema, and every query is scoped to the signed-in person.
+
+| Folder | What |
+|---|---|
+| `shared/` | What the page and server send each other |
+| `client/` | The page (Laminar, platform/client's AppBar and Http, /platform.css) |
+| `server/` | `SantaApp`, `SantaStore` (all SQL), `Draw`, `Letters`, `Sender` (the paced letters) |
+| `e2e/` | Playwright through the real routes: `sbt santaE2e/test` |
+
+Letters go out one at a time, `SANTA_SEND_SPACING_SECONDS` apart (120-180 by default), from the
+host's SMTP account (`AUTH_SMTP_*`, platform/mail). The sender works from the database, so a
+restart mid-batch carries on; a letter that fails five times is left, and shows as "Letter
+waiting" to the organizer.
+
+## Moving the family's exchanges in
+
+The old scripts read `name,email,family` files. Those lines paste straight into an exchange's
+People box (the third column is the household):
+
+1. At https://santa.billdingsoftware.com, "Start a gift exchange" (e.g. "Crested Butte adults").
+2. Paste that group's lines into People and Save. A bad line is named and nothing is saved until
+   it's fixed.
+3. Repeat for each group. Don't draw until next season: drawing emails everyone.
+
+The participant files stay on your machine; nothing about them goes in git.
+
+## Working on it
+
+`sbt ~host/runReload`, then http://santa.localhost:8080 (dev sign-in; letters go to the log).
+`sbt santaServer/test santaE2e/test` need the local Postgres (localhost:5432, as you, or
+`SANTA_TEST_DB_USER`/`SANTA_TEST_DB_PASSWORD`); each run makes and drops its own database, and
+they're skipped if there's no Postgres. No test sends email.

@@ -1,0 +1,19 @@
+/* Secret Santa's own touches; the rest is platform/pwa's /platform.css. */
+:root { --bg: #fbf7f2; --accent: #9b2335; --on-accent: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #15110f; --accent: #f08a8a; --on-accent: #2a0b0e; } }
+
+.exchange { margin-bottom: 1.5rem; }
+.recipient-name { font-size: 1.15rem; }
+.label { font-weight: 700; margin: 0.6rem 0 0.25rem; }
+.wishes { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.75rem; }
+.my-wishes { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.my-wishes p { margin: 0 0 0.4rem; font-size: 0.9rem; }
+.start { margin-top: 2rem; }
+textarea.members { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
+.letter { white-space: pre-wrap; font: 0.9rem/1.45 ui-serif, Georgia, serif; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 10px; padding: 0.75rem; max-height: 22rem; overflow: auto; }
+.pairs { padding-left: 1.2rem; }
+.people { list-style: none; padding: 0; margin: 0; }
+.person { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem; }
+.marks { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.real-draw { border-color: var(--accent); margin-top: 1rem; }

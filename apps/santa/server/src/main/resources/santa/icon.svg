@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A wrapped gift with a bow. -->
+  <rect width="512" height="512" rx="112" fill="#9b2335"/>
+  <rect x="116" y="216" width="280" height="196" rx="18" fill="#fbf7f2"/>
+  <rect x="100" y="166" width="312" height="70" rx="16" fill="#ffffff"/>
+  <rect x="234" y="166" width="44" height="246" fill="#2f6b3a"/>
+  <path d="M256 166 C 210 96, 140 110, 160 150 C 172 172, 226 170, 256 166 Z" fill="#2f6b3a"/>
+  <path d="M256 166 C 302 96, 372 110, 352 150 C 340 172, 286 170, 256 166 Z" fill="#2f6b3a"/>
+</svg>

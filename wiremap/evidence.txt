@@ -11,7 +11,8 @@ service billding-software {
   call openidconnect.googleapis.com at platform/auth/src/main/scala/com/billding/platform/auth/LoginProvider.scala | infoUrl  <- ZIO.fromEither(URL.decode("https://openidconnect.googleapis.com/v1/userinfo"))
   call slack.com at apps/openspaces/server/src/main/scala/co/wtf/openspaces/slack/SlackClient.scala | private val slackApiUrl = URL.decode("https://slack.com/api").getOrElse(throw new Exception("Bad Slack API URL"))
   call smtp.gmail.com at platform/auth/src/main/scala/com/billding/platform/auth/CentralAuth.scala | val sender = mailer.orElse(config.smtp.map(Mailer.Smtp(_))).orElse(Option.when(config.devLogin)(Mailer.Log))
-  call smtp.gmail.com at platform/auth/src/main/scala/com/billding/platform/auth/AuthConfig.scala | host = value("AUTH_SMTP_HOST").getOrElse("smtp.gmail.com"),
+  call smtp.gmail.com at platform/mail/src/main/scala/com/billding/platform/mail/Mailer.scala | host = value("AUTH_SMTP_HOST").getOrElse("smtp.gmail.com"),
+  call smtp.gmail.com at apps/santa/server/src/main/scala/com/billding/santa/SantaApp.scala | mailer    = smtp.map(Mailer.Smtp(_)).orElse(Option.when(local)(Mailer.Log))
   call webhook-url at apps/openspaces/server/src/main/scala/co/wtf/openspaces/mcp/ScheduleEvents.scala | McpEvents.withWebhooks(config)(handlers*).orDieWith(e => IllegalStateException(e.toString))
   write database-url at apps/openspaces/server/src/main/scala/co/wtf/openspaces/db/DbConfig.scala | HikariDataSource(hikariConfig)
 }

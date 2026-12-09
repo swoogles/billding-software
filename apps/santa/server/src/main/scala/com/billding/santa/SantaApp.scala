@@ -1,0 +1,273 @@
+package com.billding.santa
+
+import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.mail.{Mailer, SmtpSettings}
+import com.billding.platform.pwa.WebApp
+import zio.*
+import zio.http.*
+import zio.json.*
+
+import java.time.{Year, ZoneId}
+import java.util.UUID
+import scala.util.Try
+
+/** Secret Santa, at santa.<domain>: gift exchanges that draw names, email each giver their
+  * person, and keep the year's draw so people can write wish lists, see their recipient's, and
+  * mark gifts bought, while the organizer sees who is behind (never who has whom).
+  *
+  * Anyone signed in can open it and sees only the exchanges they're in; starting an exchange takes
+  * a grant for the app (or the family group).
+  */
+object SantaApp extends HostedApp:
+  val name      = "santa"
+  val subdomain = "santa"
+  override val title       = "Secret Santa"
+  override val description = "Draw names, share wish lists, and know who's still shopping"
+  override val grantGives  = "Lets them start gift exchanges (anyone in one can sign in to it)"
+  val access    = Access.SignedIn
+  override val grantGroups: Set[String] = Set("family")
+
+  val Schema = "secret_santa"
+
+  val web = WebApp(
+    folder          = "santa",
+    name            = "Secret Santa",
+    shortName       = "Santa",
+    description     = "Draw names, share wish lists, and know who's still shopping.",
+    themeColor      = "#9b2335",
+    backgroundColor = "#fbf7f2",
+  )
+
+  /** Christmas is counted on Mountain time. */
+  val Zone: ZoneId = ZoneId.of("America/Denver")
+
+  def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
+    val local = isLocal(context)
+    for
+      settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
+      smtp     <- ZIO.fromEither(SmtpSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
+      spacing  <- ZIO.fromEither(SantaConfig.spacing(sys.env)).mapError(configError).tapError(logConfigError)
+      mailer    = smtp.map(Mailer.Smtp(_)).orElse(Option.when(local)(Mailer.Log))
+      _        <- ZIO.when(mailer.isEmpty)(
+                    ZIO.logWarning("Secret Santa can't send email: AUTH_SMTP_USER/AUTH_SMTP_PASSWORD are not set, so drawing names is off")
+                      @@ ZIOAspect.annotated("stage" -> "santa-config", "app" -> "santa")
+                  )
+      pool     <- Database.pool(settings.inSchema(Schema))
+      _        <- Database.migrate(pool, Schema)
+      routes   <- build(SantaStore(pool), mailer, context.publicUrl, spacing)
+    yield routes
+
+  /** The routes, with the letter sender running in the background for as long as the scope. */
+  def build(store: SantaStore, mailer: Option[Mailer], appUrl: String, spacing: SantaConfig.Spacing): ZIO[Scope, Nothing, Routes[Any, Response]] =
+    for
+      wake   <- Queue.sliding[Unit](1)
+      sender  = mailer.map(Sender(store, _, appUrl, spacing, wake))
+      _      <- ZIO.foreachDiscard(sender)(_.run.forkScoped)
+    yield Api(store, mailer, sender, appUrl).routes
+
+  private def isLocal(context: AppContext) =
+    val host = java.net.URI(context.publicUrl).getHost
+    host == "localhost" || host.endsWith(".localhost") || host == "127.0.0.1"
+
+  private def configError(problem: String) = IllegalStateException(s"Secret Santa settings: $problem")
+  private def logConfigError(e: Throwable)  = ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage" -> "santa-config", "app" -> "santa")
+
+final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender], appUrl: String):
+  import SantaApp.web
+  import SantaStore.*
+
+  private def error(status: Status, message: String) = Response.json(Map("error" -> message).toJson).status(status)
+  private def ok[A: JsonEncoder](a: A)               = Response.json(a.toJson)
+
+  private final case class Refused(response: Response) extends Exception
+
+  /** Runs a request for the signed-in person, turning failures into replies and logging the
+    * unexpected ones with the stage they failed at.
+    */
+  private def as(stage: String, request: Request)(f: String => Task[Response]): UIO[Response] =
+    SignedInUser.email(request).map(Members.normalizeEmail) match
+      case None => ZIO.succeed(error(Status.Unauthorized, "Sign in first."))
+      case Some(email) =>
+        f(email).catchAll {
+          case Refused(response) => ZIO.succeed(response)
+          case NotYours          => ZIO.succeed(error(Status.NotFound, "That isn't one of yours."))
+          case AlreadyDrawn      => ZIO.succeed(error(Status.Conflict, "Names were already drawn for that year."))
+          case e =>
+            (ZIO.logErrorCause(s"Secret Santa request failed: ${e.getMessage}", Cause.fail(e)) @@ ZIOAspect.annotated("stage" -> stage, "app" -> "santa"))
+              .as(error(Status.InternalServerError, "Something went wrong. Try again."))
+        }
+
+  private def body[A: JsonDecoder](request: Request): Task[A] =
+    request.body.asString.flatMap(text => ZIO.fromEither(text.fromJson[A]).mapError(_ => Refused(error(Status.BadRequest, "That request didn't make sense."))))
+
+  private def id(raw: String): Task[UUID] =
+    ZIO.fromOption(Try(UUID.fromString(raw)).toOption).orElseFail(Refused(error(Status.NotFound, "Not found.")))
+
+  private def refuse(status: Status, message: String) = ZIO.fail(Refused(error(status, message)))
+
+  /** The exchange, if `email` organizes it; otherwise a 404 (not a 403, so ids say nothing). */
+  private def organizing(email: String, exchange: UUID) =
+    store.organized(email, exchange).someOrFail(Refused(error(Status.NotFound, "That isn't one of yours.")))
+
+  private def thisYear = Clock.instant.map(i => Year.from(i.atZone(SantaApp.Zone)).getValue)
+
+  /** Sends one email now, in the background; a failure is logged, never shown as the request's. */
+  private def tell(stage: String, to: String, subject: String, text: String): UIO[Unit] =
+    ZIO.foreachDiscard(mailer)(m =>
+      m.sendAs("Santa", to, subject, text)
+        .tapError(e => ZIO.logWarning(s"Email not sent: ${e.getMessage}") @@ ZIOAspect.annotated("stage" -> stage, "app" -> "santa"))
+        .ignore.forkDaemon
+    )
+
+  private def home(request: Request) = as("santa-home", request) { email =>
+    store.home(email).map(exchanges => ok(Home(email, SignedInUser.isGranted(request), exchanges)))
+  }
+
+  private def saveWishes(raw: String, request: Request) = as("santa-wishes", request) { email =>
+    for
+      draw  <- id(raw)
+      in    <- body[SaveWishes](request)
+      _     <- refuse(Status.BadRequest, "That's a very long list. Keep it under 4,000 characters.").when(in.wishes.length > 4000)
+      first <- store.saveWishes(email, draw, in.wishes)
+      _     <- ZIO.foreachDiscard(first) { (giver, giverName, receiverName) =>
+                 tell("santa-wishes-in", giver, s"Secret Santa: $receiverName's wish list is in",
+                   s"""Hi $giverName,
+                      |
+                      |$receiverName just wrote their wish list. See it at $appUrl.
+                      |
+                      |Santa""".stripMargin)
+               }
+    yield ok(Ok())
+  }
+
+  private def saveBought(raw: String, request: Request) = as("santa-bought", request) { email =>
+    for
+      draw <- id(raw)
+      in   <- body[SaveBought](request)
+      _    <- store.saveBought(email, draw, in.bought)
+    yield ok(Ok())
+  }
+
+  private def create(request: Request) = as("santa-create", request) { email =>
+    for
+      _  <- refuse(Status.Forbidden, "Starting a gift exchange needs an invite from the person who runs this site.").unless(SignedInUser.isGranted(request))
+      in <- body[NewExchange](request)
+      _  <- refuse(Status.BadRequest, "Give it a name.").when(in.name.trim.isEmpty || in.name.length > 100)
+      id <- store.createExchange(email, in.name.trim, in.budget.trim.take(40))
+      _  <- ZIO.logInfo("Gift exchange started") @@ ZIOAspect.annotated("stage" -> "santa-create", "app" -> "santa")
+    yield ok(Created(id.toString))
+  }
+
+  private def organizer(raw: String, request: Request) = as("santa-organizer", request) { email =>
+    for
+      exchange               <- id(raw)
+      found                  <- organizing(email, exchange)
+      (name, budget, members) = found
+      draws                  <- store.statuses(exchange)
+      year                   <- thisYear
+    yield ok(Organizer(exchange.toString, name, budget, members, draws, Letters.list, mailer.isDefined, year))
+  }
+
+  private def update(raw: String, request: Request) = as("santa-update", request) { email =>
+    for
+      exchange <- id(raw)
+      _        <- organizing(email, exchange)
+      in       <- body[SaveExchange](request)
+      _        <- refuse(Status.BadRequest, "Give it a name.").when(in.name.trim.isEmpty || in.name.length > 100)
+      _        <- store.updateExchange(exchange, in.name.trim, in.budget.trim.take(40))
+    yield ok(Ok())
+  }
+
+  private def members(raw: String, request: Request) = as("santa-members", request) { email =>
+    for
+      exchange <- id(raw)
+      _        <- organizing(email, exchange)
+      in       <- body[SaveMembers](request)
+      parsed    = Members.parse(in.lines)
+      (people, problems) = parsed
+      // Nothing is saved while any line has a problem, so a typo never drops someone silently.
+      _        <- store.replaceMembers(exchange, people).when(problems.isEmpty)
+    yield ok(MembersSaved(people, problems))
+  }
+
+  private def practice(raw: String, request: Request) = as("santa-practice", request) { email =>
+    for
+      exchange               <- id(raw)
+      found                  <- organizing(email, exchange)
+      (name, budget, members) = found
+      in                     <- body[Practice](request)
+      pairs                  <- ZIO.fromEither(Draw(members)).mapError(reason => Refused(error(Status.BadRequest, reason)))
+      sample                  = pairs.headOption.fold("")(p => Letters.render(in.letter, p.giver.name, p.receiver.name, budget, appUrl))
+    yield ok(PracticeResult(pairs.map(p => PracticePair(p.giver.name, p.receiver.name)), sample))
+  }
+
+  private def startDraw(raw: String, request: Request) = as("santa-draw", request) { email =>
+    for
+      exchange               <- id(raw)
+      found                  <- organizing(email, exchange)
+      (name, budget, members) = found
+      in                     <- body[StartDraw](request)
+      year                   <- thisYear
+      _                      <- refuse(Status.ServiceUnavailable, "Sending email isn't set up on the server, so names can't be drawn yet.").when(sender.isEmpty)
+      _                      <- refuse(Status.BadRequest, s"Type the exchange's name, $name, to confirm.").unless(in.confirm.trim == name)
+      _                      <- refuse(Status.BadRequest, "Draw this year or next.").unless(in.year == year || in.year == year + 1)
+      _                      <- refuse(Status.BadRequest, "Pick a letter.").unless(Letters.byId.contains(in.letter))
+      pairs                  <- ZIO.fromEither(Draw(members)).mapError(reason => Refused(error(Status.BadRequest, reason)))
+      _                      <- store.saveDraw(exchange, in.year, in.letter, budget, email, pairs)
+      _                      <- ZIO.logInfo(s"Names drawn: ${pairs.size} letters to send") @@ ZIOAspect.annotated("stage" -> "santa-draw", "app" -> "santa")
+      _                      <- ZIO.foreachDiscard(sender)(_.poke)
+      draws                  <- store.statuses(exchange)
+    yield ok(draws)
+  }
+
+  private def remind(raw: String, request: Request) = as("santa-remind", request) { email =>
+    for
+      draw      <- id(raw)
+      organizer <- store.drawOrganizer(draw)
+      _         <- refuse(Status.NotFound, "That isn't one of yours.").unless(organizer.contains(email))
+      in        <- body[Remind](request)
+      _         <- refuse(Status.BadRequest, "Confirm first.").unless(in.confirm)
+      _         <- refuse(Status.ServiceUnavailable, "Sending email isn't set up on the server.").when(mailer.isEmpty)
+      due       <- store.dueReminders(draw)
+      (reminders, skipped) = due
+      _         <- ZIO.foreachDiscard(reminders) { r =>
+                     r.kind match
+                       case "wishes" =>
+                         tell("santa-remind", r.email, "Secret Santa: what would you like?",
+                           s"""Hi ${r.name},
+                              |
+                              |Your Secret Santa doesn't know what you'd like yet. Add a few ideas at $appUrl.
+                              |
+                              |Santa""".stripMargin)
+                       case _ =>
+                         tell("santa-remind", r.email, s"Secret Santa: ${r.recipient.getOrElse("your person")}'s list is in",
+                           s"""Hi ${r.name},
+                              |
+                              |${r.recipient.getOrElse("Your person")}'s wish list is in, and your gift isn't marked bought yet.
+                              |See their list at $appUrl, and tick "I bought it" once you have.
+                              |
+                              |Santa""".stripMargin)
+                   }
+      _         <- ZIO.logInfo(s"Reminders sent: ${reminders.size}, skipped (reminded recently): $skipped") @@ ZIOAspect.annotated("stage" -> "santa-remind", "app" -> "santa")
+    yield ok(Reminded(reminders.size, skipped))
+  }
+
+  private val page = handler(web.page)
+
+  val routes: Routes[Any, Response] = Routes(
+    Method.GET / ""                                         -> page,
+    Method.GET / "organize" / string("id")                  -> handler((_: String, _: Request) => web.page),
+    Method.GET / "client.js"                                -> handler(web.resource("client.js", MediaType.application.javascript)),
+    Method.GET / "app.css"                                  -> handler(web.resource("app.css", MediaType.text.css)),
+    Method.GET / "api" / "home"                             -> handler((r: Request) => home(r)),
+    Method.PUT / "api" / "draws" / string("id") / "wishes"  -> handler((d: String, r: Request) => saveWishes(d, r)),
+    Method.PUT / "api" / "draws" / string("id") / "bought"  -> handler((d: String, r: Request) => saveBought(d, r)),
+    Method.POST / "api" / "draws" / string("id") / "remind" -> handler((d: String, r: Request) => remind(d, r)),
+    Method.POST / "api" / "exchanges"                       -> handler((r: Request) => create(r)),
+    Method.GET / "api" / "exchanges" / string("id")         -> handler((e: String, r: Request) => organizer(e, r)),
+    Method.PUT / "api" / "exchanges" / string("id")         -> handler((e: String, r: Request) => update(e, r)),
+    Method.PUT / "api" / "exchanges" / string("id") / "members"  -> handler((e: String, r: Request) => members(e, r)),
+    Method.POST / "api" / "exchanges" / string("id") / "practice" -> handler((e: String, r: Request) => practice(e, r)),
+    Method.POST / "api" / "exchanges" / string("id") / "draws"    -> handler((e: String, r: Request) => startDraw(e, r)),
+  ) ++ web.routes
