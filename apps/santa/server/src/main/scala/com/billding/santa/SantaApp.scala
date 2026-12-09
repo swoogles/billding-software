@@ -16,17 +16,16 @@ import scala.util.Try
   * person, and keep the year's draw so people can write wish lists, see their recipient's, and
   * mark gifts bought, while the organizer sees who is behind (never who has whom).
   *
-  * Anyone signed in can open it and sees only the exchanges they're in; starting an exchange takes
-  * a grant for the app (or the family group).
+  * Anyone signed in can open it and sees only the exchanges they're in; starting an exchange is
+  * for the site's admins only, for now.
   */
 object SantaApp extends HostedApp:
   val name      = "santa"
   val subdomain = "santa"
   override val title       = "Secret Santa"
   override val description = "Draw names, share wish lists, and know who's still shopping"
-  override val grantGives  = "Lets them start gift exchanges (anyone in one can sign in to it)"
+  // Starting an exchange is for the site's admins only, for now, so a grant adds nothing here.
   val access    = Access.SignedIn
-  override val grantGroups: Set[String] = Set("family")
 
   val Schema = "secret_santa"
 
@@ -138,7 +137,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
     )
 
   private def home(request: Request) = as("santa-home", request) { email =>
-    today.flatMap(store.home(email, _)).map(exchanges => ok(Home(email, SignedInUser.isGranted(request), exchanges)))
+    today.flatMap(store.home(email, _)).map(exchanges => ok(Home(email, SignedInUser.isAdmin(request), exchanges)))
   }
 
   private def saveWishes(raw: String, request: Request) = as("santa-wishes", request) { email =>
@@ -189,7 +188,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
 
   private def create(request: Request) = as("santa-create", request) { email =>
     for
-      _  <- refuse(Status.Forbidden, "Starting a gift exchange needs an invite from the person who runs this site.").unless(SignedInUser.isGranted(request))
+      _  <- refuse(Status.Forbidden, "Only the site's admins can start a gift exchange for now.").unless(SignedInUser.isAdmin(request))
       in <- body[NewExchange](request)
       _  <- refuse(Status.BadRequest, "Give it a name.").when(in.name.trim.isEmpty || in.name.length > 100)
       id <- store.createExchange(email, in.name.trim, in.budget.trim.take(40))

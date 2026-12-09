@@ -11,6 +11,7 @@ object SignedInUser:
   val HeaderName       = "X-Billding-Email"
   val GitHubLoginHeader = "X-Billding-GitHub-Login"
   val GrantedHeader     = "X-Billding-Granted"
+  val AdminHeader       = "X-Billding-Admin"
   /** Set by an app on a response to say this person is waiting for access it can't give itself
     * (OpenSpaces' pending screen). The gate records it for the admin page and strips it.
     */
@@ -33,12 +34,18 @@ object SignedInUser:
     */
   def isGranted(request: Request): Boolean = request.headers.get(GrantedHeader).contains("true")
 
+  /** Whether the person is a site admin (AUTH_ADMIN_EMAILS): for actions kept to the admins
+    * alone, such as starting a Secret Santa exchange for now.
+    */
+  def isAdmin(request: Request): Boolean = request.headers.get(AdminHeader).contains("true")
+
   /** The request with every identity header removed. */
   def stripClaims(request: Request): Request =
-    request.removeHeader(HeaderName).removeHeader(GitHubLoginHeader).removeHeader(GrantedHeader)
+    request.removeHeader(HeaderName).removeHeader(GitHubLoginHeader).removeHeader(GrantedHeader).removeHeader(AdminHeader)
 
   /** What the gate adds to a request it lets through. */
-  def claim(request: Request, email: String, githubLogin: Option[String], granted: Boolean = false): Request =
+  def claim(request: Request, email: String, githubLogin: Option[String], granted: Boolean = false, admin: Boolean = false): Request =
     val claimed = stripClaims(request).addHeader(HeaderName, email)
-    val withGrant = if granted then claimed.addHeader(GrantedHeader, "true") else claimed
+    val withAdmin = if admin then claimed.addHeader(AdminHeader, "true") else claimed
+    val withGrant = if granted then withAdmin.addHeader(GrantedHeader, "true") else withAdmin
     githubLogin.foldLeft(withGrant)((r, login) => r.addHeader(GitHubLoginHeader, login))

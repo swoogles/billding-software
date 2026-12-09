@@ -20,6 +20,13 @@ object Main:
       case _                => HomePage.view
     render(root, div(AppBar("Secret Santa"), mainTag(page)))
 
+  /** Free text with its web links tappable (opening in a new tab), the words around them kept. */
+  def linked(text: String): List[Modifier[HtmlElement]] =
+    Links.split(text).map {
+      case Links.Piece.Text(t)        => textToTextNode(t)
+      case Links.Piece.Link(label, h) => a(href := h, target := "_blank", rel := "noopener noreferrer nofollow", label)
+    }
+
   /** A line saying what just happened, or what went wrong. */
   final class Notice:
     val state = Var(Option.empty[Either[String, String]])
@@ -104,7 +111,7 @@ object HomePage:
           cls := "recipient",
           p("You're Santa for ", strong(cls := "recipient-name", r.name), "."),
           r.wishes match
-            case Some(w) => div(p(cls := "label", s"${r.name}'s wish list"), div(cls := "wishes", w))
+            case Some(w) => div(p(cls := "label", s"${r.name}'s wish list"), div(cls := "wishes", Main.linked(w)))
             case None    => p(cls := "pill waiting", s"${r.name} hasn't written a wish list yet. We'll email you when they do."),
           if !open then p(cls := "muted", if d.bought then "You bought it." else "Not marked bought.")
           else div(
@@ -115,18 +122,23 @@ object HomePage:
               child.text <-- bought.signal.map(if _ then "✓ Bought (undo)" else "I bought it"),
               onClick --> { _ =>
                 val next = !bought.now()
-                bought.set(next)
-                Http.put[Ok](s"/api/draws/${d.id}/bought", SaveBought(next).toJson).foreach {
-                  case Left(err) => bought.set(!next); notice.fail(err)
-                  case Right(_)  => notice.clear(); refreshBoards()
-                }
+                // A deliberate tap only: the board shows everyone who has bought.
+                val sure =
+                  if next then dom.window.confirm(s"Mark your gift for ${r.name} as bought? Everyone's progress board will show that you've bought yours.")
+                  else dom.window.confirm("Mark your gift as not bought yet?")
+                if sure then
+                  bought.set(next)
+                  Http.put[Ok](s"/api/draws/${d.id}/bought", SaveBought(next).toJson).foreach {
+                    case Left(err) => bought.set(!next); notice.fail(err)
+                    case Right(_)  => notice.clear(); refreshBoards()
+                  }
               },
             ),
           ),
         )
       },
       if d.receiving && !open then
-        div(cls := "my-wishes", p(cls := "label", "Your wish list"), div(cls := "wishes", d.myWishes.filter(_.trim.nonEmpty).getOrElse("(none)")))
+        div(cls := "my-wishes", p(cls := "label", "Your wish list"), div(cls := "wishes", Main.linked(d.myWishes.filter(_.trim.nonEmpty).getOrElse("(none)"))))
       else if d.receiving then
         div(
           cls := "my-wishes",

@@ -7,7 +7,9 @@ their person in one of Santa's letters. The draw is kept, so through the season 
 - see whom they're buying for, and that person's wish list (or that there isn't one yet);
 - write their own wish list, which only their Santa sees (their Santa is emailed when it first
   appears);
-- tick "I bought it".
+- tick "I bought it" (after a confirmation, since everyone's board shows it).
+
+Links in a wish list are tappable, with the words around them kept.
 
 Each year runs from the day names are drawn to the end of Christmas Day (Mountain time), shown at the top of the exchange; after that the year moves to "Past years" and closes to wishes, purchases and reminders. Someone signed in under an address that isn't in this year's draw is told so, not "not drawn yet"; the organizer's "Change someone's email" moves a person, draw and wishes included, to the address they sign in with (the People box won't drop anyone already drawn).
 
@@ -22,7 +24,7 @@ shows pairs and a sample letter, and is thrown away; the real draw is drawn fres
 exchange's name typed to confirm, and happens once per year.
 
 Anyone signed in with an email in an exchange can open it (email sign-in links work for them; no
-grant needed). Starting an exchange takes a grant for the app or the family group. Everything is
+grant needed). Starting an exchange is for the site's admins only, for now. Everything is
 in the `secret_santa` schema, and every query is scoped to the signed-in person.
 
 | Folder | What |

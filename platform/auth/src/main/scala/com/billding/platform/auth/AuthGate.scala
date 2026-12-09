@@ -40,7 +40,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             case Left(denied) => ZIO.succeed(Left(denied))
           }).flatMap {
             case Right((email, githubLogin, granted)) =>
-              appRoutes.contramap[Request](SignedInUser.claim(_, email, githubLogin, granted)).mapZIO { response =>
+              appRoutes.contramap[Request](SignedInUser.claim(_, email, githubLogin, granted, admin = core.isAdmin(email))).mapZIO { response =>
                 // The app says this person is waiting for it: note it for the admin page.
                 if response.headers.get(SignedInUser.AccessRequestHeader).isEmpty then ZIO.succeed(response)
                 else

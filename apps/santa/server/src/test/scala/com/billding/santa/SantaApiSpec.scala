@@ -31,9 +31,9 @@ object SantaApiSpec extends ZIOSpecDefault:
       routes <- SantaApp.build(store, Some(mail), Url, SantaConfig.Spacing(0, 0))
     yield Setup(routes, mail, store)
 
-  private def call(routes: Routes[Any, Response], method: Method, path: String, as: String, body: String = "", granted: Boolean = false) =
+  private def call(routes: Routes[Any, Response], method: Method, path: String, as: String, body: String = "", granted: Boolean = false, admin: Boolean = false) =
     val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body))
-    val req  = SignedInUser.claim(base, as, None, granted)
+    val req  = SignedInUser.claim(base, as, None, granted, admin)
     ZIO.scoped(routes.runZIO(req).flatMap(r => r.body.asString.map(r.status -> _)))
 
   private def json[A: JsonDecoder](s: String): A = s.fromJson[A].fold(e => throw Exception(s"$e: $s"), identity)
@@ -42,7 +42,7 @@ object SantaApiSpec extends ZIOSpecDefault:
   private def drawn(s: Setup): Task[(String, String)] =
     val r = s.routes
     for
-      created <- call(r, Method.POST, "/api/exchanges", Organizer, NewExchange("Cousins", "$50").toJson, granted = true)
+      created <- call(r, Method.POST, "/api/exchanges", Organizer, NewExchange("Cousins", "$50").toJson, admin = true)
       id       = json[Created](created._2).id
       lines    = people.map(p => s"${p.name}, ${p.email}, ${p.household}").mkString("\n")
       _       <- call(r, Method.PUT, s"/api/exchanges/$id/members", Organizer, SaveMembers(lines).toJson)
@@ -55,12 +55,15 @@ object SantaApiSpec extends ZIOSpecDefault:
     s.mail.sent.get.repeatUntil(_.size >= n).timeout(10.seconds).someOrFail(Exception("letters not sent"))
 
   def spec = suite("Secret Santa API")(
-    test("only granted people may start an exchange") {
+    test("only admins may start an exchange, for now: a grant isn't enough") {
       ZIO.scoped(setup.flatMap { s =>
         for
           refused <- call(s.routes, Method.POST, "/api/exchanges", "ana@example.com", NewExchange("Mine", "").toJson)
-          allowed <- call(s.routes, Method.POST, "/api/exchanges", "ana@example.com", NewExchange("Mine", "").toJson, granted = true)
-        yield assertTrue(refused._1 == Status.Forbidden, allowed._1 == Status.Ok)
+          granted <- call(s.routes, Method.POST, "/api/exchanges", "ana@example.com", NewExchange("Mine", "").toJson, granted = true)
+          home    <- call(s.routes, Method.GET, "/api/home", "ana@example.com", granted = true).map(r => json[Home](r._2))
+          allowed <- call(s.routes, Method.POST, "/api/exchanges", "ana@example.com", NewExchange("Mine", "").toJson, admin = true)
+          adminHome <- call(s.routes, Method.GET, "/api/home", "ana@example.com", admin = true).map(r => json[Home](r._2))
+        yield assertTrue(refused._1 == Status.Forbidden, granted._1 == Status.Forbidden, !home.canStart, allowed._1 == Status.Ok, adminHome.canStart)
       })
     },
     test("the real draw needs the exchange's name typed, and only once a year") {

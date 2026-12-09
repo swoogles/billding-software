@@ -33,8 +33,8 @@ object SantaE2eSpec extends ZIOSpecDefault:
       port  <- bound.await
     yield port
 
-  private def as(browser: Browser, email: String, granted: Boolean = false): BrowserContext =
-    val headers = Map("X-Billding-Email" -> email) ++ (if granted then Map("X-Billding-Granted" -> "true") else Map.empty)
+  private def as(browser: Browser, email: String, admin: Boolean = false): BrowserContext =
+    val headers = Map("X-Billding-Email" -> email) ++ (if admin then Map("X-Billding-Admin" -> "true") else Map.empty)
     browser.newContext(new Browser.NewContextOptions().setViewportSize(390, 844).setExtraHTTPHeaders(headers.asJava))
 
   private def shot(page: Page, name: String): Unit =
@@ -55,7 +55,7 @@ object SantaE2eSpec extends ZIOSpecDefault:
             try
               val browser = pw.chromium().launch()
               // The organizer starts an exchange and lists everyone.
-              val org = as(browser, Organizer, granted = true).newPage()
+              val org = as(browser, Organizer, admin = true).newPage()
               org.navigate(base)
               org.locator("#new-name").fill("Cousins")
               org.locator("#new-budget").fill("$50")
@@ -90,12 +90,14 @@ object SantaE2eSpec extends ZIOSpecDefault:
               ana.locator(".recipient-name").waitFor()
               val anaGivesTo = ana.locator(".recipient-name").textContent()
               val seasonShown = ana.locator(".season.live").textContent().contains("Secret Santa is on")
-              ana.locator("textarea").fill("Wool socks\nA good mystery novel")
+              ana.locator("textarea").fill("Wool socks\nA good mystery novel, like https://example.com/book.")
               ana.getByText("Save my list").click()
               ana.getByText("Saved. Your Santa can see it now.").waitFor()
               shot(ana, "participant.png")
 
-              // Whoever has Ana sees her list and marks the gift bought.
+              // Whoever has Ana sees her list (its link tappable) and marks the gift bought, after confirming.
+              var linkOk = false
+              var cancelledKept = false
               val giver = people.map(_._1).filter(_ != "Ana").find { n =>
                 val p = as(browser, emailOf(n)).newPage()
                 p.navigate(base)
@@ -103,6 +105,15 @@ object SantaE2eSpec extends ZIOSpecDefault:
                 val mine = p.locator(".recipient-name").textContent() == "Ana"
                 if mine then
                   p.getByText("Wool socks").waitFor()
+                  linkOk = p.locator(".wishes a[href='https://example.com/book']").count() == 1 &&
+                    p.locator(".wishes").textContent().contains("A good mystery novel, like https://example.com/book.")
+                  // The first "I bought it" is cancelled at the confirmation; the second is accepted.
+                  var asked = List.empty[String]
+                  p.onceDialog(d => { asked = d.message() :: asked; d.dismiss() })
+                  p.getByText("I bought it").click()
+                  p.waitForTimeout(300)
+                  cancelledKept = p.getByText("I bought it").isVisible && asked.exists(_.contains("Mark your gift for Ana as bought?"))
+                  p.onceDialog(_.accept())
                   p.getByText("I bought it").click()
                   p.getByText("✓ Bought (undo)").waitFor()
                   p.getByText("1 of 4 wish lists in · 1 of 4 gifts bought", new Page.GetByTextOptions().setExact(false)).waitFor()
@@ -110,15 +121,15 @@ object SantaE2eSpec extends ZIOSpecDefault:
                 mine
               }
               browser.close()
-              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown)
+              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept)
             finally pw.close()
           }
-          (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown) = result
+          (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept) = result
           letters <- mail.sent.get
           status  <- SantaStore(ds).home(emailOf(giver.getOrElse("Ana")), java.time.LocalDate.now(SantaApp.Zone))
         yield assertTrue(
           hiddenAtFirst, practicePairs == 4,
-          anaGivesTo != "Ana", anaGivesTo != "Dee", giver.isDefined, neverPairs == 2, seasonShown,
+          anaGivesTo != "Ana", anaGivesTo != "Dee", giver.isDefined, neverPairs == 2, seasonShown, linkOk, cancelledKept,
           letters.count(_._2.contains("assignment")) == 4,
           status.head.draws.head.bought,
         )
