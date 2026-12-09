@@ -55,8 +55,8 @@ Settings are listed in `.env.example`.
 ## Adding an app
 
 1. Create `apps/<app>/server` with an object extending `HostedApp`: a name, a subdomain, and its routes.
-2. Add its subproject to `build.sbt` (depending on `platformHosting`), add it to the `host` project's `dependsOn` and to `root`'s aggregate, and its name to the `apps` list in the host's `dockerGroupLayers` (its own image layer).
-   - A Scala.js client is served from the server's resources: in the server's settings, `Compile / resourceGenerators += bundle(<app>Client, "<folder>/client.js").taskValue`. Nothing is written into `src/`.
+2. In `build.sbt`, `lazy val <app>Server = Apps.server("<app>")`, and add it to the `host` project's `dependsOn`. That's all a server needs: every project gets the build's defaults (project/BuildDefaults.scala), a server gets ZIO, zio-http and `platformHosting`, its name comes from its folder, and it gets its own layer in the image.
+   - A browser client: `lazy val <app>Client = Apps.client("<app>")` (Laminar, an ES module), and on the server `.settings(Apps.serves(<app>Client -> "<folder>/client.js"))`. Code both share: `Apps.shared("<app>")`. See Feasts in `build.sbt`.
 3. Add it to the `apps` list in `host/src/main/scala/com/billding/host/Main.scala`.
 4. Give it a `title` and `description`: the launcher at the base domain lists it for everyone allowed in.
 5. To make it installable (a Home Screen icon, opening with no signal):
