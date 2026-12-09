@@ -100,9 +100,7 @@ object HomePage:
     // After Christmas a year is kept as it was: read only.
     val open    = d.season.forall(_.active)
     val bought  = Var(d.bought)
-    val wishes  = Var(d.myWishes.getOrElse(""))
     val notice  = Main.Notice()
-    val saving  = Var(false)
     div(
       cls := "card", dataAttr("year") := d.year.toString,
       h3(s"${d.year}", if d.budget.nonEmpty then span(cls := "muted", s" · up to ${d.budget}") else emptyNode),
@@ -139,29 +137,66 @@ object HomePage:
       },
       if d.receiving && !open then
         div(cls := "my-wishes", p(cls := "label", "Your wish list"), div(cls := "wishes", Main.linked(d.myWishes.filter(_.trim.nonEmpty).getOrElse("(none)"))))
-      else if d.receiving then
-        div(
-          cls := "my-wishes",
-          label(cls := "field", forId := s"wishes-${d.id}", "Your wish list"),
-          p(cls := "muted", "Only your Santa sees this (and the organizer, who can fill it in for you). A few ideas, sizes, links: whatever helps."),
-          textArea(idAttr := s"wishes-${d.id}", controlled(value <-- wishes, onInput.mapToValue --> wishes)),
-          div(
-            cls := "actions",
-            button(
-              typ := "button", cls := "button primary", disabled <-- saving,
-              child.text <-- saving.signal.map(if _ then "Saving…" else "Save my list"),
-              onClick --> { _ =>
-                saving.set(true)
-                Http.put[Ok](s"/api/draws/${d.id}/wishes", SaveWishes(wishes.now()).toJson).foreach { r =>
-                  saving.set(false)
-                  r.fold(notice.fail, _ => { notice.ok("Saved. Your Santa can see it now."); refreshBoards() })
-                }
-              },
-            ),
-          ),
-        )
+      else if d.receiving then myWishes(d, notice)
       else emptyNode,
       notice.view,
+    )
+
+  /** Your own wish list: shown as your Santa sees it (links tappable), with Edit for changes.
+    * Saving the same list again just closes the editor; a real change asks first, since your
+    * Santa sees it right away and is emailed about it.
+    */
+  private def myWishes(d: MyDraw, notice: Main.Notice): HtmlElement =
+    val saved   = Var(d.myWishes.getOrElse(""))
+    val draft   = Var(saved.now())
+    val editing = Var(false)
+    val saving  = Var(false)
+    def save(): Unit =
+      if draft.now().trim == saved.now().trim then { editing.set(false); notice.clear() }
+      else
+        val question =
+          if saved.now().trim.isEmpty then "Save your wish list? Your Santa will see it right away, and we'll email them that it's in."
+          else if draft.now().trim.isEmpty then "Clear your wish list? Your Santa will no longer see any ideas from you."
+          else "Save your changes? Your Santa will see the new list right away, and we'll email them that it changed."
+        if dom.window.confirm(question) then
+          saving.set(true)
+          Http.put[WishesSaved](s"/api/draws/${d.id}/wishes", SaveWishes(draft.now()).toJson).foreach { r =>
+            saving.set(false)
+            r match
+              case Left(err) => notice.fail(err)
+              case Right(result) =>
+                saved.set(draft.now())
+                editing.set(false)
+                notice.ok(if result.santaTold then "Saved. Your Santa has been emailed." else "Saved. Your Santa can see it now.")
+                refreshBoards()
+          }
+    div(
+      cls := "my-wishes",
+      p(cls := "label", "Your wish list"),
+      child <-- editing.signal.map {
+        case false =>
+          div(
+            cls := "wishes-view",
+            child <-- saved.signal.map(w =>
+              if w.trim.isEmpty then p(cls := "muted", "You haven't written one yet.")
+              else div(div(cls := "wishes", Main.linked(w)), p(cls := "hint", "This is what your Santa sees."))
+            ),
+            div(cls := "actions",
+              button(typ := "button", cls := "button", child.text <-- saved.signal.map(w => if w.trim.isEmpty then "Write my wish list" else "Edit"),
+                onClick --> { _ => draft.set(saved.now()); notice.clear(); editing.set(true) })),
+          )
+        case true =>
+          div(
+            cls := "wishes-edit",
+            p(cls := "muted", "Only your Santa sees this (and the organizer, who can fill it in for you). A few ideas, sizes, links: whatever helps."),
+            textArea(idAttr := s"wishes-${d.id}", aria.label := "Your wish list", controlled(value <-- draft, onInput.mapToValue --> draft)),
+            div(cls := "actions",
+              button(typ := "button", cls := "button primary", disabled <-- saving,
+                child.text <-- saving.signal.map(if _ then "Saving…" else "Save"), onClick --> (_ => save())),
+              button(typ := "button", cls := "button", "Cancel", onClick --> { _ => draft.set(saved.now()); editing.set(false) }),
+            ),
+          )
+      },
     )
 
   private def startForm: HtmlElement =
@@ -436,9 +471,14 @@ final class Organize(id: String):
               child.text <-- saving.signal.map(if _ then "Saving…" else s"Save ${p.name}'s list"),
               onClick --> { _ =>
                 saving.set(true)
-                Http.put[Ok](s"/api/draws/${d.id}/wishes-for", WishesFor(p.email, text.now()).toJson).foreach { r =>
+                Http.put[WishesSaved](s"/api/draws/${d.id}/wishes-for", WishesFor(p.email, text.now()).toJson).foreach { r =>
                   saving.set(false)
-                  r.fold(notice.fail, _ => { flash.ok(s"Saved ${p.name}'s wish list. Their Santa can see it now."); load() })
+                  r.fold(notice.fail, saved =>
+                    if !saved.changed then { editing.set(false); notice.clear() }
+                    else
+                      flash.ok(s"Saved ${p.name}'s wish list. " + (if saved.santaTold then "Their Santa has been emailed." else "Their Santa can see it now."))
+                      load()
+                  )
                 }
               })),
           ))),

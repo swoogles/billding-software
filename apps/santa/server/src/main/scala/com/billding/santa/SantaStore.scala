@@ -97,27 +97,38 @@ final class SantaStore(ds: DataSource):
       }
     }
 
-  /** Saves their own wishes for a draw they receive in. Returns whom to tell (the giver's email
-    * and name, and the receiver's name) the first time the list has something in it, else None.
-    * Fails with NotYours if they don't receive in this draw.
+  /** Saves their own wishes for a draw they receive in. Nothing happens if the list is the same as
+    * before (ignoring surrounding spaces). Otherwise it's saved, and says whom to tell (their
+    * Santa) and whether it's the first list or a change: the first time it has something in it,
+    * and after that at most once an hour, so a few quick edits make one email. Fails with
+    * NotYours if they don't receive in this draw.
     */
-  def saveWishes(email: String, drawId: UUID, wishes: String): Task[Option[(String, String, String)]] =
+  def saveWishes(email: String, drawId: UUID, wishes: String): Task[WishesChange] =
     transaction("wishes") { c =>
-      val who = c.prepareStatement("SELECT giver_email, giver_name, receiver_name, wishes_told_at IS NOT NULL FROM assignments WHERE draw_id = ? AND receiver_email = ? FOR UPDATE")
+      val who = c.prepareStatement(
+        """SELECT a.giver_email, a.giver_name, a.receiver_name, a.wishes_told_at, a.wishes_told_at > now() - interval '1 hour',
+          |       (SELECT w.wishes FROM wishes w WHERE w.draw_id = a.draw_id AND w.email = a.receiver_email)
+          |FROM assignments a WHERE a.draw_id = ? AND a.receiver_email = ? FOR UPDATE""".stripMargin
+      )
       who.setObject(1, drawId); who.setString(2, email)
       val rs = who.executeQuery()
       if !rs.next() then throw NotYours
-      val (giver, giverName, receiverName, told) = (rs.getString(1), rs.getString(2), rs.getString(3), rs.getBoolean(4))
-      val up = c.prepareStatement(
-        """INSERT INTO wishes (draw_id, email, wishes, updated_at) VALUES (?, ?, ?, now())
-          |ON CONFLICT (draw_id, email) DO UPDATE SET wishes = EXCLUDED.wishes, updated_at = now()""".stripMargin
-      )
-      up.setObject(1, drawId); up.setString(2, email); up.setString(3, wishes); up.executeUpdate()
-      if told || wishes.trim.isEmpty then None
+      val (giver, giverName, receiverName) = (rs.getString(1), rs.getString(2), rs.getString(3))
+      val everTold  = rs.getTimestamp(4) != null
+      val toldLately = rs.getBoolean(5)
+      val before    = Option(rs.getString(6)).getOrElse("")
+      if before.trim == wishes.trim then WishesChange.Unchanged
       else
-        val mark = c.prepareStatement("UPDATE assignments SET wishes_told_at = now() WHERE draw_id = ? AND receiver_email = ?")
-        mark.setObject(1, drawId); mark.setString(2, email); mark.executeUpdate()
-        Some((giver, giverName, receiverName))
+        val up = c.prepareStatement(
+          """INSERT INTO wishes (draw_id, email, wishes, updated_at) VALUES (?, ?, ?, now())
+            |ON CONFLICT (draw_id, email) DO UPDATE SET wishes = EXCLUDED.wishes, updated_at = now()""".stripMargin
+        )
+        up.setObject(1, drawId); up.setString(2, email); up.setString(3, wishes); up.executeUpdate()
+        if wishes.trim.isEmpty || toldLately then WishesChange.Saved(None)
+        else
+          val mark = c.prepareStatement("UPDATE assignments SET wishes_told_at = now() WHERE draw_id = ? AND receiver_email = ?")
+          mark.setObject(1, drawId); mark.setString(2, email); mark.executeUpdate()
+          WishesChange.Saved(Some(Tell(giver, giverName, receiverName, first = !everTold)))
     }
 
   /** Marks their own gift (as giver) bought or not. Fails with NotYours if they don't give in it. */
@@ -377,3 +388,10 @@ object SantaStore:
   final case class Unsent(drawId: UUID, giverEmail: String, giverName: String, receiverName: String, letter: String, budget: String, exchange: String)
 
   final case class Reminder(kind: String, email: String, name: String, recipient: Option[String])
+
+  /** Whom to email about a wish list, and whether it's the first one or a change. */
+  final case class Tell(giver: String, giverName: String, receiverName: String, first: Boolean)
+
+  enum WishesChange:
+    case Unchanged
+    case Saved(tell: Option[Tell])

@@ -5,8 +5,9 @@ once a year draws names: nobody gets someone from their own household, and each 
 their person in one of Santa's letters. The draw is kept, so through the season everyone can:
 
 - see whom they're buying for, and that person's wish list (or that there isn't one yet);
-- write their own wish list, which only their Santa sees (their Santa is emailed when it first
-  appears);
+- write their own wish list, which only their Santa sees. It shows as their Santa sees it, links
+  tappable, with Edit for changes; saving an unchanged list does nothing, and a real change asks
+  first. Their Santa is emailed when it first appears and when it changes (at most once an hour);
 - tick "I bought it" (after a confirmation, since everyone's board shows it).
 
 Links in a wish list are tappable, with the words around them kept.

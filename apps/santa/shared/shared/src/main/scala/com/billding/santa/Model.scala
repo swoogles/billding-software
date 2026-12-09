@@ -70,6 +70,11 @@ final case class MyDraw(
 final case class Recipient(name: String, wishes: Option[String], wishesUpdatedAt: Option[String]) derives JsonCodec
 
 final case class SaveWishes(wishes: String) derives JsonCodec
+
+/** What saving a wish list did: nothing (it was the same), or saved, and whether their Santa was
+  * emailed about it (not when the list is now empty, nor twice within an hour).
+  */
+final case class WishesSaved(changed: Boolean, santaTold: Boolean) derives JsonCodec
 final case class SaveBought(bought: Boolean) derives JsonCodec
 final case class NewExchange(name: String, budget: String) derives JsonCodec
 final case class Created(id: String) derives JsonCodec

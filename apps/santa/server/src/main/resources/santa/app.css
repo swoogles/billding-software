@@ -37,3 +37,4 @@ details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; m
 .board { margin-top: 1.25rem; }
 .board h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
 .wishes a { overflow-wrap: anywhere; }
+.hint { font-size: 0.85rem; color: var(--muted); margin: 0.35rem 0 0; }

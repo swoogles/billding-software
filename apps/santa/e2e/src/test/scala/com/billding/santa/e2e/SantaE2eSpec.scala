@@ -90,9 +90,20 @@ object SantaE2eSpec extends ZIOSpecDefault:
               ana.locator(".recipient-name").waitFor()
               val anaGivesTo = ana.locator(".recipient-name").textContent()
               val seasonShown = ana.locator(".season.live").textContent().contains("Secret Santa is on")
-              ana.locator("textarea").fill("Wool socks\nA good mystery novel, like https://example.com/book.")
-              ana.getByText("Save my list").click()
-              ana.getByText("Saved. Your Santa can see it now.").waitFor()
+              // No list yet: write one, confirm, and see it as her Santa will, link and all.
+              ana.getByText("Write my wish list").click()
+              ana.locator(".my-wishes textarea").fill("Wool socks\nA good mystery novel, like https://example.com/book.")
+              var anaAsked = List.empty[String]
+              ana.onceDialog(dlg => { anaAsked = dlg.message() :: anaAsked; dlg.accept() })
+              ana.getByText("Save", new Page.GetByTextOptions().setExact(true)).click()
+              ana.getByText("Saved. Your Santa has been emailed.").waitFor()
+              val anaViewLink = ana.locator(".my-wishes .wishes a[href='https://example.com/book']").count() == 1
+              // Edit, change nothing, save: it just closes, with no question.
+              ana.getByText("Edit", new Page.GetByTextOptions().setExact(true)).click()
+              ana.onDialog(dlg => { anaAsked = "unexpected" :: anaAsked; dlg.dismiss() })
+              ana.getByText("Save", new Page.GetByTextOptions().setExact(true)).click()
+              ana.getByText("Edit", new Page.GetByTextOptions().setExact(true)).waitFor()
+              val anaFlowOk = anaViewLink && anaAsked == List("Save your wish list? Your Santa will see it right away, and we'll email them that it's in.")
               shot(ana, "participant.png")
 
               // Whoever has Ana sees her list (its link tappable) and marks the gift bought, after confirming.
@@ -121,15 +132,15 @@ object SantaE2eSpec extends ZIOSpecDefault:
                 mine
               }
               browser.close()
-              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept)
+              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept, anaFlowOk)
             finally pw.close()
           }
-          (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept) = result
+          (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept, anaFlowOk) = result
           letters <- mail.sent.get
           status  <- SantaStore(ds).home(emailOf(giver.getOrElse("Ana")), java.time.LocalDate.now(SantaApp.Zone))
         yield assertTrue(
           hiddenAtFirst, practicePairs == 4,
-          anaGivesTo != "Ana", anaGivesTo != "Dee", giver.isDefined, neverPairs == 2, seasonShown, linkOk, cancelledKept,
+          anaGivesTo != "Ana", anaGivesTo != "Dee", giver.isDefined, neverPairs == 2, seasonShown, linkOk, cancelledKept, anaFlowOk,
           letters.count(_._2.contains("assignment")) == 4,
           status.head.draws.head.bought,
         )

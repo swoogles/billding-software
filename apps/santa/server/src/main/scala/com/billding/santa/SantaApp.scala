@@ -143,9 +143,9 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
   private def saveWishes(raw: String, request: Request) = as("santa-wishes", request) { email =>
     for
       draw <- id(raw)
-      in   <- body[SaveWishes](request)
-      _    <- wishesSaved(draw, email, in.wishes)
-    yield ok(Ok())
+      in    <- body[SaveWishes](request)
+      saved <- wishesSaved(draw, email, in.wishes)
+    yield ok(saved)
   }
 
   /** The organizer saving someone's wish list for them (from wherever they posted it), exactly as
@@ -157,25 +157,36 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       organizer <- store.drawOrganizer(draw)
       _         <- refuse(Status.NotFound, "That isn't one of yours.").unless(organizer.contains(email))
       in        <- body[WishesFor](request)
-      _         <- wishesSaved(draw, Members.normalizeEmail(in.email), in.wishes)
-      _         <- ZIO.logInfo("The organizer saved a wish list for someone") @@ ZIOAspect.annotated("stage" -> "santa-wishes-for", "app" -> "santa")
-    yield ok(Ok())
+      saved     <- wishesSaved(draw, Members.normalizeEmail(in.email), in.wishes)
+      _         <- ZIO.logInfo(s"The organizer saved a wish list for someone (changed: ${saved.changed})") @@ ZIOAspect.annotated("stage" -> "santa-wishes-for", "app" -> "santa")
+    yield ok(saved)
   }
 
-  private def wishesSaved(draw: UUID, receiver: String, wishes: String): Task[Unit] =
+  private def wishesSaved(draw: UUID, receiver: String, wishes: String): Task[WishesSaved] =
     for
-      _     <- stillOpen(draw)
-      _     <- refuse(Status.BadRequest, "That's a very long list. Keep it under 4,000 characters.").when(wishes.length > 4000)
-      first <- store.saveWishes(receiver, draw, wishes)
-      _     <- ZIO.foreachDiscard(first) { (giver, giverName, receiverName) =>
-                 tell("santa-wishes-in", giver, s"Secret Santa: $receiverName's wish list is in",
-                   s"""Hi $giverName,
-                      |
-                      |$receiverName just wrote their wish list. See it at $appUrl.
-                      |
-                      |Santa""".stripMargin)
-               }
-    yield ()
+      _      <- stillOpen(draw)
+      _      <- refuse(Status.BadRequest, "That's a very long list. Keep it under 4,000 characters.").when(wishes.length > 4000)
+      change <- store.saveWishes(receiver, draw, wishes)
+      result <- change match
+                  case WishesChange.Unchanged => ZIO.succeed(WishesSaved(changed = false, santaTold = false))
+                  case WishesChange.Saved(toTell) =>
+                    ZIO.foreachDiscard(toTell) { t =>
+                      if t.first then
+                        tell("santa-wishes-in", t.giver, s"Secret Santa: ${t.receiverName}'s wish list is in",
+                          s"""Hi ${t.giverName},
+                             |
+                             |${t.receiverName} just wrote their wish list. See it at $appUrl.
+                             |
+                             |Santa""".stripMargin)
+                      else
+                        tell("santa-wishes-updated", t.giver, s"Secret Santa: ${t.receiverName} updated their wish list",
+                          s"""Hi ${t.giverName},
+                             |
+                             |${t.receiverName} changed their wish list. See what's new at $appUrl.
+                             |
+                             |Santa""".stripMargin)
+                    }.as(WishesSaved(changed = true, santaTold = toTell.isDefined))
+    yield result
 
   private def saveBought(raw: String, request: Request) = as("santa-bought", request) { email =>
     for

@@ -21,7 +21,7 @@ object SantaApiSpec extends ZIOSpecDefault:
   /** The draw's year is checked against the clock, so the tests draw this year and next. */
   private val Year = java.time.Year.now(SantaApp.Zone).getValue
 
-  final case class Setup(routes: Routes[Any, Response], mail: Mailer.Recording, store: SantaStore)
+  final case class Setup(routes: Routes[Any, Response], mail: Mailer.Recording, store: SantaStore, ds: javax.sql.DataSource)
 
   private val setup: ZIO[Scope, Throwable, Setup] =
     for
@@ -29,7 +29,7 @@ object SantaApiSpec extends ZIOSpecDefault:
       mail   <- Mailer.recording
       store   = SantaStore(ds)
       routes <- SantaApp.build(store, Some(mail), Url, SantaConfig.Spacing(0, 0))
-    yield Setup(routes, mail, store)
+    yield Setup(routes, mail, store, ds)
 
   private def call(routes: Routes[Any, Response], method: Method, path: String, as: String, body: String = "", granted: Boolean = false, admin: Boolean = false) =
     val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body))
@@ -293,6 +293,35 @@ object SantaApiSpec extends ZIOSpecDefault:
         yield assertTrue(member, org, !stranger)
       })
     },
+    test("saving the same list does nothing; the first list and later changes email the Santa, at most hourly") {
+      ZIO.scoped(setup.flatMap { s =>
+        def told(subject: String) = s.mail.sent.get.map(_.count(_._2.contains(subject)))
+        for
+          (_, d)    <- drawn(s)
+          _         <- letters(s, people.size)
+          put        = (text: String) => call(s.routes, Method.PUT, s"/api/draws/$d/wishes", "ana@example.com", SaveWishes(text).toJson).map(r => json[WishesSaved](r._2))
+          emptySame <- put("   ")
+          first     <- put("Socks")
+          same      <- put("  Socks \n")
+          soon      <- put("Socks, warm ones")
+          // An hour later (as far as the database can tell), a change emails again.
+          _         <- ZIO.attemptBlocking { val c = s.ds.getConnection; try c.createStatement().executeUpdate("UPDATE assignments SET wishes_told_at = now() - interval '2 hours'") finally c.close() }
+          later     <- put("Socks, warm ones, size 10")
+          _         <- ZIO.sleep(300.millis)
+          inMail    <- told("wish list is in")
+          updMail   <- told("updated their wish list")
+          home      <- call(s.routes, Method.GET, "/api/home", "ana@example.com").map(r => json[Home](r._2))
+        yield assertTrue(
+          emptySame == WishesSaved(false, false),
+          first == WishesSaved(true, true),
+          same == WishesSaved(false, false),
+          soon == WishesSaved(true, false),
+          later == WishesSaved(true, true),
+          inMail == 1, updMail == 1,
+          home.exchanges.head.draws.head.myWishes.contains("Socks, warm ones, size 10"),
+        )
+      })
+    } @@ TestAspect.withLiveClock,
     test("reminders go to whoever is behind, and not twice in a day") {
       ZIO.scoped(setup.flatMap { s =>
         for
