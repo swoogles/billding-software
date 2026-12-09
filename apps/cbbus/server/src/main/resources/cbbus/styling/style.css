@@ -28,7 +28,7 @@
 .muted, .schedule-label { color: #526360; }
 .trip-date { text-align: left; font-size: .85rem; margin: 8px 0; }
 .trip-notice { padding: 12px; background: #edf6f5; border-radius: 8px; text-align: left; }
-button.text-button {
+button.text-button, .offline-status button.update-app {
     background: transparent;
     border: 0;
     color: #007267;
@@ -43,7 +43,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
     outline: 3px solid #136ab3;
     outline-offset: 2px;
 }
-button.text-button:disabled { opacity: .45; cursor: default; }
+button.text-button:disabled, .offline-status button.update-app:disabled { opacity: .45; cursor: default; }
 .plan-segments.departure-card {
     padding: 16px;
     margin: 12px 0;

@@ -86,7 +86,7 @@ object Main:
     dom.window.addEventListener("hashchange", (_: dom.Event) => onView(viewOf()))
     dom.window.addEventListener("popstate", (_: dom.Event) => onView(viewOf()))
     loadMe()
-    Pwa.registerServiceWorker()
+    Pwa.Offline.register()
     render(dom.document.getElementById("app"), app)
 
   private def onView(v: View): Unit =
@@ -277,7 +277,12 @@ object Main:
   private def app: HtmlElement =
     div(
       cls := "page",
-      div(cls := "top-links", AllApps.link()),
+      div(
+        cls := "top-links",
+        // Not while a saying is half written or saving: the update reloads the page.
+        Pwa.Offline.updateButton(canUpdate = draft.signal.combineWith(saving.signal).map((d, s) => d.trim.isEmpty && !s)),
+        AllApps.link(),
+      ),
       child <-- me.signal.combineWith(view.signal).map {
         case (_, View.Invited(token)) => invitePage(token)
         case (None, _)                => p(cls := "muted", "Loading…")

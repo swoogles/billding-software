@@ -7,7 +7,7 @@ import zio.json.ast.Json
 import zio.test.*
 
 object WebAppSpec extends ZIOSpecDefault:
-  private val app = WebApp("demo", "Demo App", "Demo", "For testing.", "#111111", "#222222", acceptsShares = true)
+  private val app = WebApp("demo", "Demo App", "Demo", "For testing.", "#111111", "#222222", acceptsShares = true, updates = WebApp.Updates.OnLaunch)
 
   private def get(path: String) = app.routes.runZIO(Request.get(URL.decode(path).toOption.get))
 
@@ -40,6 +40,27 @@ object WebAppSpec extends ZIOSpecDefault:
         body.contains("const CACHE = 'demo-shell-v1'"),
         body.contains("""const SHELL = ["/", "/client.js", "/app.css", "/icon.svg", "/manifest.webmanifest"]"""),
         !body.contains("__"),
+      )
+    },
+    test("an OnLaunch app fetches the newest copy first and takes over at once") {
+      val sw = app.serviceWorker
+      assertTrue(sw.contains("const CACHE_FIRST = false"), sw.contains("self.skipWaiting()"))
+    },
+    test("by default each release is kept in a cache named for its files, served first") {
+      assertTrue(WebApp("demo", "Demo App", "Demo", "For testing.", "#111111", "#222222").updates == WebApp.Updates.WhenAsked)
+    },
+    test("a WhenAsked app keeps each release in a cache named for its files, served first") {
+      val released = app.copy(updates = WebApp.Updates.WhenAsked)
+      val sw       = released.serviceWorker
+      assertTrue(
+        released.cacheName.matches("demo-shell-[0-9a-f]{20}"),
+        sw.contains(s"const CACHE = '${released.cacheName}'"),
+        sw.contains("const CACHE_FIRST = true"),
+        sw.contains("'ACTIVATE_UPDATE'"),
+        // The same files give the same release; anything in the shell changing gives a new one.
+        released.cacheName == app.copy(updates = WebApp.Updates.WhenAsked).cacheName,
+        released.cacheName != released.copy(name = "Renamed").cacheName,
+        released.cacheName != released.copy(shell = List("/client.js")).cacheName,
       )
     },
     test("only icon file names are served from icons/") {

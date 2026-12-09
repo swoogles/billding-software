@@ -8,8 +8,8 @@ import com.billding.time.WallTime
 import crestedbutte.RTA
 
 object MyApp extends App {
-  ServiceWorkerClient
-    .registerServiceWorker() // TODO Restore before pushing
+  // platform/pwa's worker: the timetable opens offline, and new releases wait for "Update app".
+  com.billding.platform.client.Pwa.Offline.register()
   val appHolder = dom.document.getElementById("landing-message")
   appHolder.innerHTML = ""
 

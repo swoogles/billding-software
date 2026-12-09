@@ -162,19 +162,19 @@ lazy val cbbusCommon = (project in file("apps/cbbus/common"))
   .settings(libraryDependencies ++= Seq(Deps.javaTimeJs, Deps.javaTimeJsTzdb))
 
 lazy val cbbusClient = Apps.client("cbbus")
-  .dependsOn(cbbusCommon)
+  .dependsOn(cbbusCommon, platformClient)
   .settings(
     scalacOptions ++= Seq("-Xmax-inlines", "150"),
     libraryDependencies ++= Seq(Deps.waypoint, Deps.animus),
   )
 
-// Its own worker, not platform/pwa's: versioned caches, "Update app", and departure reminders.
-lazy val cbbusServiceworker = Apps.serviceWorker("cbbus")
-  .dependsOn(cbbusCommon)
-  .settings(Compile / sourceGenerators += CbBus.offlineManifest.taskValue)
-
+// platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
 lazy val cbbusServer = Apps.server("cbbus")
-  .settings(Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}", cbbusServiceworker -> "cbbus/sw.js"))
+  .dependsOn(platformPwa)
+  .settings(
+    Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}"),
+    Compile / sourceGenerators += CbBus.offlineFiles.taskValue,
+  )
 
 // End-to-end tests: Playwright drives the app through its real server. Alone:
 // `sbt cbbusE2e/test`.

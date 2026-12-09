@@ -3,7 +3,11 @@ package com.billding.platform.client
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
+import scala.concurrent.Future
+import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
+import scala.scalajs.js.JSConverters.*
+import scala.scalajs.js.timers.*
 
 /** The browser half of `platform/pwa`'s WebApp: what every app's client calls. */
 object Pwa:
@@ -17,6 +21,214 @@ object Pwa:
         (_: Any) => (),
         (e: Any) => dom.console.warn(s"service worker: registration failed: $e"),
       )
+
+  /** What every app's client starts with (WebApp's default, `Updates.WhenAsked`): registers the
+    * service worker, learns whether the app is saved for offline use, and offers each new
+    * release as "Update app" rather than switching mid-use. Show `Offline.status()` or
+    * `Offline.updateButton()` somewhere in the page, or build your own from the signals.
+    */
+  object Offline:
+    private val readyVar   = Var(false)
+    private val problemVar = Var(Option.empty[String])
+    private val updateVar  = Var(Option.empty[() => Unit])
+
+    /** Every file the app needs is saved, so it opens with no signal. */
+    val ready: Signal[Boolean] = readyVar.signal
+
+    /** Why it isn't (yet) saved, in words for the person using it. */
+    val problem: Signal[Option[String]] = problemVar.signal
+
+    /** A new release is downloaded and waiting; calling this switches to it and reloads. */
+    val update: Signal[Option[() => Unit]] = updateVar.signal
+
+    /** Also, unless `signInOn401` is false: when one of the app's own requests gets a 401 (the
+      * session ran out), the page goes through sign-in and back (see `signIn`).
+      */
+    def register(signInOn401: Boolean = true): Unit =
+      if signInOn401 then watchForSignOut()
+      val navigator = dom.window.navigator.asInstanceOf[js.Dynamic]
+      if js.isUndefined(navigator.serviceWorker) then
+        problemVar.set(Some("Offline use isn't available in this browser."))
+      else if dom.window.location.hostname.endsWith("localhost") then
+        // As registerServiceWorker: a saved copy would only hide the change being worked on.
+        problemVar.set(Some("Not saved for offline use on localhost."))
+      else start(navigator.serviceWorker)
+
+    /** Wraps `fetch`, so a 401 from this app's own server sends the page through sign-in. Not
+      * twice within a minute: if signing in didn't help, the page shows its own error instead.
+      */
+    private def watchForSignOut(): Unit =
+      val window   = dom.window.asInstanceOf[js.Dynamic]
+      val original = window.fetch
+      val Key      = "pwa:signin-at"
+      window.fetch = { (input: js.Any, init: js.UndefOr[js.Any]) =>
+        val result = original.call(window, input, init).asInstanceOf[js.Promise[js.Dynamic]]
+        result.`then`[js.Dynamic]({ (response: js.Dynamic) =>
+          val url    = new dom.URL(response.url.asInstanceOf[String], dom.window.location.href)
+          val last   = Option(dom.window.sessionStorage.getItem(Key)).flatMap(_.toDoubleOption).getOrElse(0.0)
+          val now    = js.Date.now()
+          if response.status.asInstanceOf[Int] == 401 && url.origin == dom.window.location.origin && now - last > 60000 then
+            dom.window.sessionStorage.setItem(Key, now.toString)
+            signIn()
+          response
+        }: js.Function1[js.Dynamic, js.Dynamic | js.Thenable[js.Dynamic]])
+      }: js.Function2[js.Any, js.UndefOr[js.Any], js.Promise[js.Dynamic]]
+
+    private def present(x: js.Dynamic): Boolean = x != null && !js.isUndefined(x)
+
+    private def start(workers: js.Dynamic): Unit =
+      // Set when this page asked for the update, so the new worker taking over reloads it.
+      var applying = false
+
+      def checkReady(): Unit =
+        val controller = workers.controller
+        if present(controller) then
+          val channel = new dom.MessageChannel()
+          val timeout = setTimeout(10000) {
+            channel.port1.close()
+            if !readyVar.now() then problemVar.set(Some("Offline download not confirmed. Reopen while connected to finish."))
+          }
+          channel.port1.onmessage = (event: dom.MessageEvent) =>
+            clearTimeout(timeout)
+            val ready = event.data.asInstanceOf[js.Dynamic].ready.asInstanceOf[Boolean]
+            readyVar.set(ready)
+            problemVar.set(Option.unless(ready)("Offline download incomplete. Reconnect and reopen the app."))
+            channel.port1.close()
+          controller.postMessage("OFFLINE_STATUS", js.Array(channel.port2))
+
+      workers.oncontrollerchange = { (_: dom.Event) =>
+        updateVar.set(None)
+        if applying then dom.window.location.reload() else checkReady()
+      }: js.Function1[dom.Event, Unit]
+
+      workers.register("/sw.js", js.Dynamic.literal(scope = "/", updateViaCache = "none"))
+        .asInstanceOf[js.Promise[js.Dynamic]]
+        .`then`[Unit](
+          { (registration: js.Dynamic) =>
+            def offerUpdate(): Unit =
+              val waiting = registration.waiting
+              // Only an update: the first install takes over by itself.
+              if present(waiting) && present(workers.controller) then
+                updateVar.set(Some(() => { applying = true; waiting.postMessage("ACTIVATE_UPDATE") }))
+
+            def watchInstall(): Unit =
+              val installing = registration.installing
+              if present(installing) then
+                installing.onstatechange = { (_: dom.Event) =>
+                  installing.state.asInstanceOf[String] match
+                    case "installed" => offerUpdate(); checkReady()
+                    case "redundant" if !readyVar.now() =>
+                      problemVar.set(Some("Offline download failed. Reconnect and reopen the app to retry."))
+                    case _ => ()
+                }: js.Function1[dom.Event, Unit]
+
+            registration.onupdatefound = { (_: dom.Event) => watchInstall() }: js.Function1[dom.Event, Unit]
+            offerUpdate()
+            watchInstall()
+            checkReady()
+            workers.ready.asInstanceOf[js.Promise[js.Any]].`then`[Unit]((_: js.Any) => checkReady())
+            ()
+          }: js.Function1[js.Dynamic, Unit],
+          // Failures are shown, a blocked or private window included; the app works without it.
+          { (e: Any) =>
+            dom.console.warn(s"service worker: registration failed: $e")
+            problemVar.set(Some("Offline use unavailable. Reopen while connected to try again."))
+          }: js.Function1[Any, Unit],
+        )
+
+    /** A line saying whether the app works offline, with "Update app" when a release is waiting.
+      * `canUpdate` holds the button back, e.g. while unsaved work would be lost by the reload.
+      */
+    def status(canUpdate: Signal[Boolean] = Val(true)): HtmlElement =
+      val online = Var(dom.window.navigator.onLine)
+      div(
+        cls  := "offline-status",
+        role := "status",
+        windowEvents(_.onOnline) --> (_ => online.set(true)),
+        windowEvents(_.onOffline) --> (_ => online.set(false)),
+        span(child.text <-- ready.combineWith(problem, online.signal).map {
+          case (true, _, true)            => "Available offline"
+          case (true, _, false)           => "Offline · using the saved copy"
+          case (false, Some(message), _)  => message
+          case (false, None, false)       => "Not saved for offline use yet. Connect once to download the app."
+          case (false, None, true)        => "Saving for offline use…"
+        }),
+        updateButton(canUpdate),
+      )
+
+    /** Just "Update app", only while a new release is waiting: for an app that needn't say it
+      * works offline. `canUpdate` as for `status`.
+      */
+    def updateButton(canUpdate: Signal[Boolean] = Val(true)): Modifier[HtmlElement] =
+      child.maybe <-- update.map(_.map { activate =>
+        button(cls := "update-app", "Update app", disabled <-- canUpdate.map(!_), onClick --> (_ => activate()))
+      })
+
+  /** Back through sign-in to where the person is now, for a page that got a 401 from its own
+    * API (the session ran out). A page the service worker served never reaches the server's own
+    * redirect to sign-in, so it has to go itself. Only for apps behind sign-in.
+    */
+  def signIn(): Unit =
+    val here = dom.window.location
+    val back = js.URIUtils.encodeURIComponent(here.pathname + here.search + here.hash)
+    dom.window.location.assign(s"/auth/signin?return=$back")
+
+  /** Notifications the app shows, through its service worker, so they also work on Android
+    * (which allows no others) and in the installed app on iOS. Tapping one brings the app back,
+    * at its `url` if it has one. Showing is up to the page: a reminder that must arrive while
+    * the app is closed needs a push from the server, which this doesn't do.
+    */
+  object Notifications:
+    private def notification: js.Dynamic = dom.window.asInstanceOf[js.Dynamic].Notification
+
+    /** This browser can show them (iOS only in the app installed on the Home Screen). */
+    def supported: Boolean =
+      !js.isUndefined(notification) && !js.isUndefined(dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker)
+
+    /** "granted", "denied" or "default" (not asked yet). */
+    def permission: String = if supported then notification.permission.asInstanceOf[String] else "denied"
+
+    /** Asks the person, once; true if the app may show notifications. Call it from a tap. */
+    def allow(): Future[Boolean] =
+      if !supported then Future.successful(false)
+      else if permission != "default" then Future.successful(permission == "granted")
+      else notification.requestPermission().asInstanceOf[js.Promise[String]].toFuture.map(_ == "granted")
+
+    /** Shows one now. One with the same `tag` replaces it (it alerts again with `renotify`).
+      * `icon` is the app's own unless given.
+      */
+    def show(
+      title: String,
+      body: String,
+      tag: String = "",
+      url: String = "",
+      renotify: Boolean = true,
+      icon: String = "/icons/icon-192.png",
+    ): Future[Unit] =
+      val options = js.Dynamic.literal(body = body, icon = icon, data = js.Dynamic.literal(url = url))
+      if tag.nonEmpty then
+        options.tag = tag
+        options.renotify = renotify
+      registration.flatMap {
+        case Some(reg) => reg.showNotification(title, options).asInstanceOf[js.Promise[Any]].toFuture.map(_ => ())
+        // No worker (e.g. on localhost): the page's own, where the browser allows one.
+        case None => Future(js.Dynamic.newInstance(notification)(title, options)).map(_ => ())
+      }
+
+    /** Takes away the ones showing with this tag. */
+    def close(tag: String): Future[Unit] =
+      registration.flatMap {
+        case Some(reg) =>
+          reg.getNotifications(js.Dynamic.literal(tag = tag)).asInstanceOf[js.Promise[js.Array[js.Dynamic]]]
+            .toFuture.map(_.foreach(_.close()))
+        case None => Future.unit
+      }
+
+    private def registration: Future[Option[js.Dynamic]] =
+      if !supported then Future.failed(Exception("Notifications aren't available in this browser."))
+      else
+        dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker.getRegistration()
+          .asInstanceOf[js.Promise[js.UndefOr[js.Dynamic]]].toFuture.map(_.toOption)
 
   /** Opened from the Home Screen, so with no browser bars and no back button. */
   def installed: Boolean =

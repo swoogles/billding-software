@@ -695,10 +695,3 @@ object CompleteStopList {
 
 }
 
-enum ServiceWorkerAction derives JsonCodec:
-  case StartNotifications(
-    plan: Plan)
-  case StopNotifications
-  case UpdatePlan(
-    plan: Plan)
-  case TestNotify

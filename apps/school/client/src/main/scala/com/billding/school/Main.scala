@@ -86,7 +86,7 @@ object Main:
       List("url", "text", "title").flatMap(k => Option(params.get(k))).flatMap(findLink).headOption match
         case Some(link) => addMenu(link)
         case None       => result.set(Some(Left("That share didn't include a link. Share the menu PDF's link, or paste it below.")))
-    Pwa.registerServiceWorker()
+    Pwa.Offline.register()
     val root = dom.document.getElementById("root")
     root.innerHTML = ""
     render(root, app)
@@ -96,7 +96,7 @@ object Main:
       headerTag(
         cls := "bar",
         span(cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 26, heightAttr := 26), " School"),
-        span(cls := "bar-links", AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
+        span(cls := "bar-links", Pwa.Offline.updateButton(), AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
       ),
       mainTag(
         child.maybe <-- online.signal.map(on => Option.unless(on)(p(cls := "note", role := "status", "No signal. This is the menu as last loaded."))),

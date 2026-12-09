@@ -60,6 +60,12 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             path match
               case CallbackPath => Handler.fromZIO(callback(request, registered))
               case LogoutPath   => Handler.succeed(logout)
+              // Signed in: straight back. Not: sign-in returns here, and then back.
+              case SignInPath   =>
+                Handler.fromZIO(check(request, registered).map {
+                  case Right(_)     => Web.redirect(safeReturn(Web.query(request, "return").getOrElse("/")))
+                  case Left(denied) => denied
+                })
               case AppsPath     => Handler.succeed(toLauncher)
               case open if app.publicPaths.contains(open) =>
                 appRoutes.contramap[Request](SignedInUser.stripClaims)

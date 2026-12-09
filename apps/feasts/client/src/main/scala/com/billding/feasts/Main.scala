@@ -154,7 +154,7 @@ object Main:
     dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
     loadCached()
     refresh()
-    Pwa.registerServiceWorker()
+    Pwa.Offline.register()
     val root = dom.document.getElementById("root")
     root.innerHTML = ""
     render(root, app)
@@ -188,7 +188,7 @@ object Main:
       headerTag(
         cls := "bar",
         link(Route.Home(None, ""), cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 28, heightAttr := 28), " Family Feasts"),
-        span(cls := "bar-links", FullScreen.button("link"), AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
+        span(cls := "bar-links", Pwa.Offline.updateButton(), FullScreen.button("link"), AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
         CookMode.cookingBar(inCookMode = false),
       ),
       mainTag(

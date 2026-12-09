@@ -11,7 +11,8 @@ import zio.json.ast.Json
   * The app's files live on the classpath under `resources/<folder>/`: `index.html`, `client.js`,
   * `app.css`, `icon.svg`, and the PNG icons in `icons/` (made from `icon.svg` by
   * `tools/pwa-icons.mjs`). `routes` serves the manifest, the service worker and the icons; the
-  * app's client calls `Pwa.registerServiceWorker()` from `platform/client`.
+  * app's client calls `Pwa.Offline.register()` from `platform/client` (or, for an
+  * [[WebApp.Updates.OnLaunch]] app, `Pwa.registerServiceWorker()`).
   */
 final case class WebApp(
   /** Where the files are on the classpath, e.g. "feasts". Also names the offline cache. */
@@ -29,6 +30,10 @@ final case class WebApp(
   shell: List[String] = List("/client.js", "/app.css"),
   /** Appears in the phone's share sheet; shared links arrive at `GET /share?title&text&url`. */
   acceptsShares: Boolean = false,
+  /** How a new version reaches people who already have the app. See [[WebApp.Updates]]. */
+  updates: WebApp.Updates = WebApp.Updates.WhenAsked,
+  /** Locks the installed app's orientation, e.g. "portrait"; free to rotate by default. */
+  orientation: Option[String] = None,
 ):
   import WebApp.*
 
@@ -62,15 +67,38 @@ final case class WebApp(
       "background_color" -> Json.Str(backgroundColor),
       "theme_color"      -> Json.Str(themeColor),
       "icons"            -> icons,
-    ) ++ Chunk.fromIterable(share)).toJsonPretty
+    ) ++ Chunk.fromIterable(share) ++ Chunk.fromIterable(orientation.map(o => "orientation" -> Json.Str(o)))).toJsonPretty
 
   /** Everything the service worker keeps; the page is stored under "/". */
   def shellFiles: List[String] = ("/" :: shell ::: List("/icon.svg", ManifestPath)).distinct
 
+  /** The offline cache's name. With [[Updates.WhenAsked]] it names the release: a digest of the
+    * shell files as they are on the classpath, so every deploy that changes one is a new service
+    * worker, installed into its own cache, and the same commit gives the same name everywhere.
+    */
+  lazy val cacheName: String = updates match
+    case Updates.OnLaunch  => s"$folder-shell-v1"
+    case Updates.WhenAsked => s"$folder-shell-$release"
+
+  private def release: String =
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    shellFiles.foreach { path =>
+      digest.update(path.getBytes("UTF-8"))
+      digest.update(shellBytes(path).getOrElse(Array.emptyByteArray))
+    }
+    digest.digest().take(10).map(b => f"${b & 0xff}%02x").mkString
+
+  /** A shell file's bytes as served: the page is index.html, the manifest is generated. */
+  private def shellBytes(path: String): Option[Array[Byte]] = path match
+    case "/"          => resourceBytes(folder, "index.html")
+    case ManifestPath => Some(manifest.getBytes("UTF-8"))
+    case other        => resourceBytes(folder, other.stripPrefix("/"))
+
   def serviceWorker: String =
     ServiceWorkerTemplate
-      .replace("__CACHE__", s"$folder-shell-v1")
+      .replace("__CACHE__", cacheName)
       .replace("__SHELL__", shellFiles.map(_.toJson).mkString("[", ", ", "]"))
+      .replace("__CACHE_FIRST__", (updates == Updates.WhenAsked).toString)
 
   /** The manifest, service worker and icons. Mount them alongside the app's own routes. */
   def routes: Routes[Any, Response] = Routes(
@@ -91,31 +119,55 @@ object WebApp:
   val ManifestPath = "/manifest.webmanifest"
   val SharePath    = "/share"
 
+  /** How a new version of the app reaches people who already have it. */
+  enum Updates:
+    /** Pages and files come from the network when it answers within a few seconds, so everyone
+      * gets each new version on their next launch, and from the saved copy otherwise. For a page
+      * the server draws per person (the launcher), where a saved release would be stale.
+      */
+    case OnLaunch
+
+    /** The default. Each release is downloaded whole into its own cache and served from there:
+      * the app opens instantly and is the same with or without a signal, and a half-finished
+      * download never touches the release in use. A new release waits until the person taps
+      * "Update app" (`Pwa.Offline` in platform/client), or until every window of the app is
+      * closed, so for a while an older page may talk to a newer API: keep API changes
+      * backward-compatible across a release.
+      */
+    case WhenAsked
+
   private def icon(src: String, sizes: String, purpose: Option[String] = None): Json =
     Json.Obj(Chunk("src" -> Json.Str(src), "sizes" -> Json.Str(sizes), "type" -> Json.Str("image/png")) ++
       Chunk.fromIterable(purpose.map(p => "purpose" -> Json.Str(p))))
 
   /** A file from `resources/<folder>/`, or 404 if there's none. */
   def resource(folder: String, path: String, contentType: MediaType, extra: Header*): Response =
-    Option(getClass.getClassLoader.getResourceAsStream(s"$folder/$path")) match
-      case Some(in) =>
-        val bytes = try in.readAllBytes() finally in.close()
-        Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType) +: extra))
-      case None => Response.text("Not found").status(Status.NotFound)
+    resourceBytes(folder, path) match
+      case Some(bytes) => Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType) +: extra))
+      case None        => Response.text("Not found").status(Status.NotFound)
 
-  // Pages and the app's own files come from the network when it answers within a few seconds, so
-  // everyone gets each new version on their next launch, and from the saved copy otherwise. Data
-  // is the app's business (most keep it in localStorage), so the API is never cached here.
+  private def resourceBytes(folder: String, path: String): Option[Array[Byte]] =
+    Option(getClass.getClassLoader.getResourceAsStream(s"$folder/$path")).map(in => try in.readAllBytes() finally in.close())
+
+  // OnLaunch (CACHE_FIRST false): pages and the app's own files come from the network when it
+  // answers within a few seconds, and from the saved copy otherwise; a new worker takes over at
+  // once. WhenAsked (CACHE_FIRST true): the release's own cache answers first, and a new worker
+  // waits for the page's ACTIVATE_UPDATE. Either way the page can ask OFFLINE_STATUS whether every
+  // shell file is saved. Data is the app's business (most keep it in localStorage), so the API is
+  // never cached here.
   private val ServiceWorkerTemplate =
     """// Generated by platform/pwa (WebApp.scala): the app opens with no signal.
       |const CACHE = '__CACHE__'
       |const SHELL = __SHELL__
+      |const CACHE_FIRST = __CACHE_FIRST__
       |const PATIENCE_MS = 3500
       |
       |self.addEventListener('install', (event) => {
-      |  event.waitUntil(
-      |    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()),
-      |  )
+      |  // Past the browser's HTTP cache, so the saved copy is the one on the server now.
+      |  const fresh = SHELL.map((path) => new Request(path, { cache: 'reload' }))
+      |  const saved = caches.open(CACHE).then((cache) => cache.addAll(fresh))
+      |  // A release that waits to be asked for doesn't take over until then.
+      |  event.waitUntil(CACHE_FIRST ? saved : saved.then(() => self.skipWaiting()))
       |})
       |
       |self.addEventListener('activate', (event) => {
@@ -124,6 +176,36 @@ object WebApp:
       |      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
       |      .then(() => self.clients.claim()),
       |  )
+      |})
+      |
+      |self.addEventListener('message', (event) => {
+      |  if (event.data === 'ACTIVATE_UPDATE') {
+      |    self.skipWaiting()
+      |  } else if (event.data === 'OFFLINE_STATUS') {
+      |    // Whether every shell file is saved, so the page can say the app works offline.
+      |    const port = event.ports[0]
+      |    event.waitUntil(
+      |      caches.open(CACHE)
+      |        .then((cache) => Promise.all(SHELL.map((path) => cache.match(path))))
+      |        .then((found) => port && port.postMessage({ ready: found.every(Boolean), cache: CACHE }))
+      |        .catch(() => port && port.postMessage({ ready: false, cache: CACHE })),
+      |    )
+      |  }
+      |})
+      |
+      |// A notification the app showed (Pwa.Notifications) was tapped: back to the app, at the
+      |// notification's url if it has one.
+      |self.addEventListener('notificationclick', (event) => {
+      |  event.notification.close()
+      |  const wanted = event.notification.data && event.notification.data.url
+      |  const target = new URL(wanted || '/', self.location.origin)
+      |  event.waitUntil((async () => {
+      |    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      |    const open = windows.find((w) => new URL(w.url).origin === self.location.origin)
+      |    if (!open) return self.clients.openWindow(target.href)
+      |    const focused = await open.focus()
+      |    if (wanted && open.url !== target.href && 'navigate' in focused) await focused.navigate(target.href)
+      |  })())
       |})
       |
       |function shellKey(request) {
@@ -141,6 +223,11 @@ object WebApp:
       |  return response
       |}
       |
+      |async function fromCache(request) {
+      |  const cache = await caches.open(CACHE)
+      |  return cache.match(shellKey(request))
+      |}
+      |
       |self.addEventListener('fetch', (event) => {
       |  const request = event.request
       |  const url = new URL(request.url)
@@ -149,9 +236,15 @@ object WebApp:
       |  const isShell = request.mode === 'navigate' || SHELL.includes(url.pathname) || url.pathname.startsWith('/icons/')
       |  if (!isShell) return
       |
+      |  if (CACHE_FIRST) {
+      |    // This release's own copy; the network only for what it doesn't have yet.
+      |    event.respondWith(fromCache(request).then((saved) => saved || fromNetwork(request)))
+      |    return
+      |  }
+      |
       |  event.respondWith((async () => {
       |    const network = fromNetwork(request)
-      |    const saved = await caches.match(shellKey(request))
+      |    const saved = await fromCache(request)
       |    if (!saved) return network
       |    // A slow signal waits only so long before the saved copy is used.
       |    const timeout = new Promise((resolve) => setTimeout(() => resolve(saved), PATIENCE_MS))

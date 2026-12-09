@@ -72,6 +72,8 @@ object Launcher:
     themeColor = "#26303d",
     backgroundColor = "#26303d",
     shell = Nil,
+    // Drawn on the server for each person: a saved release would show a stale list of apps.
+    updates = WebApp.Updates.OnLaunch,
   )
 
   /** There's no client script here, so the page registers the service worker itself, skipping

@@ -1481,3 +1481,10 @@ div.install-steps {
     display: none;
   }
 }
+
+/* platform/client's "Update app": only there while a new release is waiting. */
+.bar-links .update-app {
+  font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 0.3rem 0.8rem;
+}
+.bar-links .update-app:disabled { opacity: 0.5; cursor: default; }

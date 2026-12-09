@@ -1,6 +1,7 @@
 package com.billding.cbbus
 
 import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 
@@ -18,8 +19,22 @@ object CbBusApp extends HostedApp:
   /** Where the files are on the classpath, shared with every other app's. */
   val Folder = "cbbus"
 
+  /** Installable and usable with no signal. Each release is downloaded whole before it's offered
+    * as "Update app", so a bus stop with one bar never leaves a half-updated timetable.
+    */
+  val web = WebApp(
+    folder          = Folder,
+    name            = "RTA Buses",
+    shortName       = "RTA Buses",
+    description     = "UNOFFICIAL RTA bus app. Not affiliated with the RTA.",
+    themeColor      = "#444444",
+    backgroundColor = "#444444",
+    shell           = OfflineFiles.shell,
+    orientation     = Some("portrait"),
+  )
+
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    ZIO.succeed(Routes(Method.GET / trailing -> handler((path: Path, _: Request) => serve(path))))
+    ZIO.succeed(web.routes ++ Routes(Method.GET / trailing -> handler((path: Path, _: Request) => serve(path))))
 
   /** The file at `path`, the page for any path that isn't a file, and 404 for a missing file. */
   def serve(path: Path): Response =
@@ -41,11 +56,11 @@ object CbBusApp extends HostedApp:
         Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType(rel))) ++ caching(rel))
       }
 
-  /** The page and the worker are always checked with the server, so an update is seen on the
-    * next launch; the worker itself decides when the new version takes over.
+  /** The page is always checked with the server; the service worker (WebApp's) decides when a
+    * new version takes over.
     */
   private def caching(rel: String): Headers =
-    if rel == "index.html" || rel == "sw.js" || rel.endsWith("OneSignalSDKWorker.js") then Headers(Header.CacheControl.NoCache)
+    if rel == "index.html" || rel.endsWith("OneSignalSDKWorker.js") then Headers(Header.CacheControl.NoCache)
     else Headers.empty
 
   private def contentType(rel: String): MediaType =

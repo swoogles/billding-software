@@ -123,6 +123,10 @@ object AuthCore:
   /** Where an app receives its sign-in code, where it signs out, and the way to every app. */
   val CallbackPath = "/auth/callback"
   val LogoutPath   = "/auth/logout"
+  /** Sign in (again) and come back to `?return=`: for a page the service worker served from its
+    * saved copy, which never meets the redirect a page load gets.
+    */
+  val SignInPath   = "/auth/signin"
   /** Every app's way back to the launcher, so apps link to it without knowing the domain. */
   val AppsPath     = "/auth/apps"
 

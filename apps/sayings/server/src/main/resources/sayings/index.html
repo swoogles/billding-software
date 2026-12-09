@@ -19,6 +19,9 @@
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; line-height: 1.45; }
     .top-links { display: flex; justify-content: flex-end; font-size: .85rem; padding-top: env(safe-area-inset-top, 0px); }
     .top-links a { color: var(--muted); text-decoration: none; }
+    .top-links { gap: 1rem; align-items: center; }
+    .top-links .update-app { font: inherit; color: var(--accent); background: var(--accent-soft); border: 0; border-radius: 999px; padding: .25rem .75rem; cursor: pointer; }
+    .top-links .update-app:disabled { opacity: .5; cursor: default; }
     .page { max-width: 36rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
     h1 { font-size: 1.6rem; margin: .5rem 0 1rem; color: var(--accent); }
     .compose textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 1.05rem; padding: .7rem;

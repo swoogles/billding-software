@@ -21,8 +21,8 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 - `platform/hosting`: the `HostedApp` contract and the host that picks an app by the request's `Host` header.
 - `platform/auth`: central sign-in (the auth server, grants, and the gate in front of members-only apps).
 - `platform/db`: the shared Postgres pool; each app migrates its own schema from `classpath:db/<schema>`. An app whose SQL doesn't name its schema opens its pool with `DbSettings.inSchema(schema)`.
-- `platform/pwa`: makes an app installable and open with no signal. A `WebApp` (name, colors, share target or not) generates the manifest and service worker and serves the icons; also the app's `page` and other files.
-- `platform/client` (Scala.js): what every app's browser code shares: `Pwa.registerServiceWorker()`, and `AllApps.link()`, the way back to the launcher (every app behind sign-in redirects `/auth/apps` there).
+- `platform/pwa`: makes an app installable and open with no signal. A `WebApp` (name, colors, share target or not) generates the manifest and service worker and serves the icons; also the app's `page` and other files. By default each launch fetches the newest files when the network answers in a few seconds; `updates = WebApp.Updates.WhenAsked` (cb-bus and Sayings) instead keeps each release whole in its own cache, opens from it instantly, and offers new releases as "Update app". Every app's worker also brings the app back when one of its notifications is tapped.
+- `platform/client` (Scala.js): what every app's browser code shares: `Pwa.registerServiceWorker()`, or `Pwa.Offline.register()` for a WhenAsked app with `Pwa.Offline.status()` (offline readiness and "Update app") or just `Pwa.Offline.updateButton()`; `Pwa.Notifications` (ask, show, replace by tag, close); `Pwa.signIn()` for a page behind sign-in whose API answered 401, since a page served from the saved copy never meets the server's redirect (it goes through the gate's `/auth/signin`); and `AllApps.link()`, the way back to the launcher (every app behind sign-in redirects `/auth/apps` there).
 - `platform/claude`: Claude for any app (`Claude.fromEnv`, `ask`): the official SDK on `ANTHROPIC_API_KEY`, Haiku by default, with errors in plain words and each call's tokens logged.
 - Static files: every app's resources share one classpath in the host, so an app other than OpenSpaces keeps its files under its own resource folder (e.g. `resources/distributeddiscussion/`), not `public/`.
 - `host/`: the one deployable (`com.billding.host.Main`), listing every app. `sbt release` builds its image (sbt-native-packager) and `fly.toml` runs it; see DEPLOY.md.
@@ -64,7 +64,7 @@ Settings are listed in `.env.example`.
    - Give it a `WebApp` (see `FeastsApp.web`), serve `web.page` for its pages and add `++ web.routes`; its server depends on `platformPwa`.
    - Put `index.html`, `icon.svg` and the rest in `src/main/resources/<folder>/`, and make the PNG icons with `node tools/pwa-icons.mjs <that folder> '<icon background color>'`.
    - Copy the manifest and icon `<link>`s from Feasts' `index.html` into its `<head>`.
-   - Its client depends on `platformClient`, calls `Pwa.registerServiceWorker()` at startup, and puts `AllApps.link()` in its header.
+   - Its client depends on `platformClient`, calls `Pwa.Offline.register()` at startup (with `updates = WhenAsked` on its WebApp; on a 401 from its API, `Pwa.signIn()`), and puts `AllApps.link()` in its header.
 
 In production the wildcard certificate already covers `<subdomain>.billdingsoftware.com`; only a
 two-level subdomain such as `x.family` needs `fly certs add` (see [DEPLOY.md](DEPLOY.md)).

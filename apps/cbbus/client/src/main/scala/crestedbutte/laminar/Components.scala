@@ -243,7 +243,7 @@ object Components {
     div(
 
       frontEndClock.clockElement,
-      OfflineStatus.element(db.storageProblem.signal.map(_.isEmpty)),
+      com.billding.platform.client.Pwa.Offline.status(canUpdate = db.storageProblem.signal.map(_.isEmpty)),
       child <-- db.storageProblem.signal.map(_.map(message => p(cls := "notification is-warning", role := "alert", message)).getOrElse(emptyNode)),
       div(
         div(

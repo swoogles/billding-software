@@ -3,6 +3,7 @@ package com.billding.cbbus
 import zio.*
 import zio.http.*
 import zio.test.*
+import com.billding.platform.pwa.WebApp
 
 object CbBusAppSpec extends ZIOSpecDefault:
 
@@ -21,12 +22,30 @@ object CbBusAppSpec extends ZIOSpecDefault:
         get("/styling/style.css").headers.get(Header.ContentType).exists(_.mediaType == MediaType.text.css),
       )
     },
-    test("the bundles the build adds are served, the worker never from the HTTP cache") {
-      assertTrue(
-        get("/compiledJavascript/main.js").status == Status.Ok,
-        get("/sw.js").status == Status.Ok,
-        get("/sw.js").headers.get(Header.CacheControl).isDefined,
+    test("the bundle the build adds is served") {
+      assertTrue(get("/compiledJavascript/main.js").status == Status.Ok)
+    },
+    test("platform/pwa serves the worker and manifest ahead of the files, keeping every release whole") {
+      for
+        routes   <- CbBusApp.routes(com.billding.platform.hosting.AppContext("http://127.0.0.1"))
+        fetch     = (p: String) => routes.runZIO(Request.get(URL.decode(p).toOption.get))
+        sw       <- fetch("/sw.js")
+        swBody   <- sw.body.asString
+        manifest <- fetch("/manifest.webmanifest").flatMap(_.body.asString)
+        icon     <- fetch("/icons/icon-192.png")
+        page     <- fetch("/some/trip")
+      yield assertTrue(
+        sw.headers.get(Header.CacheControl).isDefined,
+        swBody.contains("const CACHE_FIRST = true"),
+        swBody.contains("\"/compiledJavascript/main.js\""),
+        swBody.contains("\"/styling/style.css\""),
+        manifest.contains("\"orientation\" : \"portrait\""),
+        icon.status == Status.Ok,
+        page.status == Status.Ok,
       )
+    },
+    test("every file the worker saves is one the server has") {
+      assertTrue(CbBusApp.web.shellFiles.filterNot(_ == "/").filterNot(_ == WebApp.ManifestPath).forall(p => get(p).status == Status.Ok))
     },
     test("a missing file is a 404, and nothing outside the app's folder is reachable") {
       assertTrue(

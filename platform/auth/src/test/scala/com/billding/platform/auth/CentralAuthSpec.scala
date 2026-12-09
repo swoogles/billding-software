@@ -326,6 +326,18 @@ object CentralAuthSpec extends ZIOSpecDefault:
         a           <- granted(admin)
       yield assertTrue(h == "true", g == "false", a == "true")
     },
+    test("/auth/signin signs a page in again and returns to it, and only within the app") {
+      for
+        (routes, _)    <- world(Map("wife@example.com" -> Set("group:family")))
+        b              <- browser(routes)
+        (loginPage, _) <- b.browse(s"$Family/auth/signin?return=%2Fview.js")
+        pending        <- text(loginPage).map(PendingField.findFirstMatchIn(_).map(_.group(1)).get)
+        afterLogin     <- b.postForm(s"$Auth/dev-login", "email" -> "wife@example.com", "pending" -> pending)
+        (landed, _)    <- b.browse(location(afterLogin).get)
+        body           <- text(landed)
+        elsewhere      <- b.get(s"$Family/auth/signin?return=%2F%2Fevil.example")
+      yield assertTrue(body == "view for wife@example.com", location(elsewhere).contains("/"))
+    },
     test("every app's /auth/apps leads back to the launcher, signed in or not") {
       for
         (routes, _) <- world(Map.empty)
