@@ -366,20 +366,51 @@ final class Organize(id: String):
       notice.view,
     )
 
+  /** One person's progress, and (while the year is on) their wish list, which the organizer can
+    * fill in for them from wherever they posted it. Their Santa is told just as if they'd saved it.
+    */
+  private def personCard(d: DrawStatus, p: PersonStatus): HtmlElement =
+    def mark(done: Boolean, yes: String, no: String) = span(cls := (if done then "pill good" else "pill waiting"), if done then yes else no)
+    val open    = d.season.forall(_.active)
+    val editing = Var(false)
+    val text    = Var(p.wishes.getOrElse(""))
+    val saving  = Var(false)
+    val notice  = Main.Notice()
+    li(cls := "card person", dataAttr("email") := p.email,
+      div(cls := "person-head",
+        strong(p.name),
+        span(cls := "marks", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought")),
+      ),
+      if !open then emptyNode
+      else
+        div(cls := "wish-for",
+          button(typ := "button", cls := "button small", child.text <-- editing.signal.map(if _ then "Close" else if p.hasWishes then "Wish list" else "Add their wish list"),
+            onClick --> (_ => editing.update(!_))),
+          child.maybe <-- editing.signal.map(on => Option.when(on)(div(
+            label(cls := "field", forId := s"wishes-for-${p.email}", s"${p.name}'s wish list"),
+            textArea(idAttr := s"wishes-for-${p.email}", placeholder := "Paste what they posted", controlled(value <-- text, onInput.mapToValue --> text)),
+            div(cls := "actions", button(typ := "button", cls := "button primary", disabled <-- saving,
+              child.text <-- saving.signal.map(if _ then "Saving…" else s"Save ${p.name}'s list"),
+              onClick --> { _ =>
+                saving.set(true)
+                Http.put[Ok](s"/api/draws/${d.id}/wishes-for", WishesFor(p.email, text.now()).toJson).foreach { r =>
+                  saving.set(false)
+                  r.fold(notice.fail, _ => { flash.ok(s"Saved ${p.name}'s wish list. Their Santa can see it now."); load() })
+                }
+              })),
+          ))),
+          notice.view,
+        ),
+    )
+
   private def status(d: DrawStatus): HtmlElement =
     val notice = Main.Notice()
-    def mark(done: Boolean, yes: String, no: String) = span(cls := (if done then "pill good" else "pill waiting"), if done then yes else no)
     div(
       cls := "status", dataAttr("year") := d.year.toString,
       h2(s"${d.year}"),
       d.season.fold(emptyNode)(Seasons.bar),
       p(cls := "muted", "Who's done what. Nobody, you included, sees who has whom here."),
-      ul(cls := "people", d.people.map { p =>
-        li(cls := "card person",
-          strong(p.name),
-          span(cls := "marks", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought")),
-        )
-      }),
+      ul(cls := "people", d.people.map(p => personCard(d, p))),
       if !d.season.forall(_.active) then emptyNode
       else div(cls := "actions", button(typ := "button", cls := "button", "Remind people who are behind", onClick --> { _ =>
         if dom.window.confirm("Email everyone who hasn't written a wish list, or whose recipient's list is in and hasn't bought yet?") then

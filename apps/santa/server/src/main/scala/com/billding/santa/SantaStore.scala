@@ -152,11 +152,12 @@ final class SantaStore(ds: DataSource):
         val p = c.prepareStatement(
           """SELECT a.giver_name, a.giver_email, a.emailed_at IS NOT NULL,
             |       EXISTS (SELECT 1 FROM wishes w WHERE w.draw_id = a.draw_id AND w.email = a.giver_email AND btrim(w.wishes) <> ''),
-            |       a.bought_at IS NOT NULL
+            |       a.bought_at IS NOT NULL,
+            |       (SELECT w.wishes FROM wishes w WHERE w.draw_id = a.draw_id AND w.email = a.giver_email)
             |FROM assignments a WHERE a.draw_id = ? ORDER BY a.giver_name""".stripMargin
         )
         p.setObject(1, id)
-        DrawStatus(id.toString, year, letter, rows(p.executeQuery())(r => PersonStatus(r.getString(1), r.getString(2), r.getBoolean(3), r.getBoolean(4), r.getBoolean(5))),
+        DrawStatus(id.toString, year, letter, rows(p.executeQuery())(r => PersonStatus(r.getString(1), r.getString(2), r.getBoolean(3), r.getBoolean(4), r.getBoolean(5), Option(r.getString(6)))),
           Some(Seasons.of(year, drawnAt, today)))
       }
     }

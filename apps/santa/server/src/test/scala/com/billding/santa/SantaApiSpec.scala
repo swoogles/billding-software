@@ -236,6 +236,29 @@ object SantaApiSpec extends ZIOSpecDefault:
           )
       })
     },
+    test("the organizer fills in someone's wish list; their Santa sees it and is told; nobody else may") {
+      ZIO.scoped(setup.flatMap { s =>
+        for
+          (id, draw) <- drawn(s)
+          _          <- letters(s, people.size)
+          ben        <- call(s.routes, Method.PUT, s"/api/draws/$draw/wishes-for", "ben@example.com", WishesFor("dee@example.com", "Nope").toJson)
+          saved      <- call(s.routes, Method.PUT, s"/api/draws/$draw/wishes-for", Organizer, WishesFor("Dee@example.com", "A kite\nGood tea").toJson)
+          _          <- ZIO.sleep(300.millis)
+          dee        <- call(s.routes, Method.GET, "/api/home", "dee@example.com").map(r => json[Home](r._2))
+          homes      <- ZIO.foreach(people)(p => call(s.routes, Method.GET, "/api/home", p.email).map(r => p.email -> json[Home](r._2)))
+          view       <- call(s.routes, Method.GET, s"/api/exchanges/$id", Organizer).map(r => json[Organizer](r._2))
+          mail       <- s.mail.sent.get
+        yield
+          val deesSanta = homes.collect { case (e, h) if h.exchanges.head.draws.head.recipient.exists(_.name == "Dee") => e }
+          assertTrue(
+            ben._1 == Status.NotFound, saved._1 == Status.Ok,
+            dee.exchanges.head.draws.head.myWishes.contains("A kite\nGood tea"),
+            homes.exists(_._2.exchanges.head.draws.head.recipient.exists(r => r.name == "Dee" && r.wishes.contains("A kite\nGood tea"))),
+            mail.drop(people.size).filter(_._2.contains("Dee's wish list is in")).map(_._1) == deesSanta,
+            view.draws.head.people.find(_.name == "Dee").exists(p => p.hasWishes && p.wishes.contains("A kite\nGood tea")),
+          )
+      })
+    } @@ TestAspect.withLiveClock,
     test("reminders go to whoever is behind, and not twice in a day") {
       ZIO.scoped(setup.flatMap { s =>
         for

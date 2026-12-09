@@ -14,7 +14,9 @@ textarea.members { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
   border-radius: 10px; padding: 0.75rem; max-height: 22rem; overflow: auto; }
 .pairs { padding-left: 1.2rem; }
 .people { list-style: none; padding: 0; margin: 0; }
-.person { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem; }
+.person { display: block; }
+.person-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem; }
+.wish-for { margin-top: 0.5rem; }
 .marks { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .real-draw { border-color: var(--accent); margin-top: 1rem; }
 .never-pairs { list-style: none; padding: 0; margin: 0 0 0.5rem; }
@@ -31,3 +33,4 @@ label.check input { width: auto; min-height: 0; }
 .season-dates { flex-basis: 100%; order: 3; color: var(--muted); }
 details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; margin: 0.75rem 0; }
 .change-email input { flex: 2 1 12rem; width: auto; }
+.never-pairs .card { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }

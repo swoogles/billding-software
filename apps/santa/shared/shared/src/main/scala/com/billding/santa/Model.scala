@@ -43,6 +43,9 @@ final case class Season(
   youreIn: Boolean = true,
 ) derives JsonCodec
 
+/** The organizer writing someone's wish list for them. */
+final case class WishesFor(email: String, wishes: String) derives JsonCodec
+
 /** Gives `from`'s place in the exchange (and its draws, wishes and rules) to `to`. */
 final case class ChangeEmail(from: String, to: String) derives JsonCodec
 
@@ -102,6 +105,8 @@ final case class PersonStatus(
   hasWishes: Boolean,
   /** They've marked their gift as bought. */
   bought: Boolean,
+  /** Their wish list, so the organizer can fill it in for them (e.g. copied from a group chat). */
+  wishes: Option[String] = None,
 ) derives JsonCodec
 
 final case class Letter(id: String, title: String) derives JsonCodec

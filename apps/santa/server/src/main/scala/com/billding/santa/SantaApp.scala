@@ -135,11 +135,31 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
 
   private def saveWishes(raw: String, request: Request) = as("santa-wishes", request) { email =>
     for
-      draw  <- id(raw)
+      draw <- id(raw)
+      in   <- body[SaveWishes](request)
+      _    <- wishesSaved(draw, email, in.wishes)
+    yield ok(Ok())
+  }
+
+  /** The organizer saving someone's wish list for them (from wherever they posted it), exactly as
+    * if they'd saved it: their Santa is told the first time it has something in it.
+    */
+  private def saveWishesFor(raw: String, request: Request) = as("santa-wishes-for", request) { email =>
+    for
+      draw      <- id(raw)
+      organizer <- store.drawOrganizer(draw)
+      _         <- refuse(Status.NotFound, "That isn't one of yours.").unless(organizer.contains(email))
+      in        <- body[WishesFor](request)
+      _         <- wishesSaved(draw, Members.normalizeEmail(in.email), in.wishes)
+      _         <- ZIO.logInfo("The organizer saved a wish list for someone") @@ ZIOAspect.annotated("stage" -> "santa-wishes-for", "app" -> "santa")
+    yield ok(Ok())
+  }
+
+  private def wishesSaved(draw: UUID, receiver: String, wishes: String): Task[Unit] =
+    for
       _     <- stillOpen(draw)
-      in    <- body[SaveWishes](request)
-      _     <- refuse(Status.BadRequest, "That's a very long list. Keep it under 4,000 characters.").when(in.wishes.length > 4000)
-      first <- store.saveWishes(email, draw, in.wishes)
+      _     <- refuse(Status.BadRequest, "That's a very long list. Keep it under 4,000 characters.").when(wishes.length > 4000)
+      first <- store.saveWishes(receiver, draw, wishes)
       _     <- ZIO.foreachDiscard(first) { (giver, giverName, receiverName) =>
                  tell("santa-wishes-in", giver, s"Secret Santa: $receiverName's wish list is in",
                    s"""Hi $giverName,
@@ -148,8 +168,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
                       |
                       |Santa""".stripMargin)
                }
-    yield ok(Ok())
-  }
+    yield ()
 
   private def saveBought(raw: String, request: Request) = as("santa-bought", request) { email =>
     for
@@ -318,6 +337,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
     Method.GET / "app.css"                                  -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "home"                             -> handler((r: Request) => home(r)),
     Method.PUT / "api" / "draws" / string("id") / "wishes"  -> handler((d: String, r: Request) => saveWishes(d, r)),
+    Method.PUT / "api" / "draws" / string("id") / "wishes-for" -> handler((d: String, r: Request) => saveWishesFor(d, r)),
     Method.PUT / "api" / "draws" / string("id") / "bought"  -> handler((d: String, r: Request) => saveBought(d, r)),
     Method.POST / "api" / "draws" / string("id") / "remind" -> handler((d: String, r: Request) => remind(d, r)),
     Method.POST / "api" / "exchanges"                       -> handler((r: Request) => create(r)),
