@@ -21,17 +21,32 @@ Fly's health check calls `/__health`, which the host answers on any hostname bef
 
 ## Deploying a change
 
-From the repo root, with `main` checked out, committed, and tests passing (needs Docker running):
+**Push to `main`.** The Fly app is linked to the GitHub repo (Fly dashboard, the app, its GitHub
+setting, deploy on push), so Fly builds the `Dockerfile` at the repo root on its own builder
+(Depot) and deploys it, rolling only once the health check passes. The commit shows a check and
+a GitHub Deployment with the result. Nothing in the repo runs the deploy: no GitHub Actions.
+
+The `Dockerfile` runs sbt with the same settings as a local release (`FullOptStage` bundles, the
+host staged by sbt-native-packager) on a JRE with ffmpeg. Depot keeps the image layers and sbt's
+caches (dependencies, sbt 2's task cache, `target/`) for the Fly org, not on one machine, so a push
+that changes one app rebuilds only that app: about a minute. A cold build (new dependencies, or
+Depot's cache evicted) takes about five.
+
+Fly's builder has **3 GB of memory** in all, and OpenSpaces' optimized bundle needs nearly all of
+it. The Dockerfile caps sbt's heap at 2.2 GB and sets `SCALAJS_LOW_MEMORY`, which makes the
+Scala.js optimizer run on one thread and one bundle at a time (`project/BuildDefaults.scala`).
+Asking for more memory than that leaves the JVM swapping, which looks like a build hung in
+"Full optimizing". If a bundle outgrows it, that's where a build will stall.
+
+**By hand**, with `main` committed and Docker running:
 
 ```bash
 tools/deploy.sh
 ```
 
-It runs `sbt release` (optimized Scala.js bundles, then sbt-native-packager builds the image for
-linux/amd64) and pushes the image to Fly. Nothing builds on Fly: its remote builders hung on this
-build. Every task comes from sbt 2's cache when its inputs haven't changed, so a deploy after a
-small change takes about a minute, and Fly receives only the changed layers: third-party jars,
-platform, and each app's jars are separate layers (`dockerGroupLayers` in build.sbt).
+It runs `sbt release` locally (the same image, built by sbt-native-packager, with each app's jars
+in their own layer) and pushes it to Fly: the way to ship without a push, or if Fly's builder is
+having trouble.
 
 Every schema migrates on startup. Watch it come up with `fly logs`: a bad setting stops startup
 with a log line naming the variable (`stage=host-config`, `auth-config`, `dd-config`).
@@ -78,6 +93,9 @@ What was done once, in order, should it need redoing:
    prints. Leave the MX records and the `OSSRH-66331` TXT record (Maven Central verification) as they are.
 7. `fly certs add billdingsoftware.com`, `fly certs add "*.billdingsoftware.com"`, and one for each
    two-level name such as `hello.family.billdingsoftware.com`. `fly certs list` shows their status.
+8. Deploy on push: in the Fly dashboard, open the `billding-software` app, link it to the GitHub
+   repo `swoogles/billding-software` (installing Fly's GitHub app for that repo when asked), with
+   branch `main` and deploy on push turned on. The next push to `main` deploys.
 
 **A new app at `<name>.billdingsoftware.com` needs no DNS or certificate step:** the wildcard covers
 it. Only a two-level subdomain (`<name>.family.…`) needs its own `fly certs add`. The apex serves the

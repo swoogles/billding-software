@@ -4,7 +4,8 @@
 app = "billding-software"
 primary_region = "sjc"     # San Jose: nearest to Neon aws-us-west-2
 
-# No [build]: tools/deploy.sh builds the image with sbt (sbt-native-packager) and deploys it.
+# No [build]: Fly builds the Dockerfile at the repo root. Every push to main deploys once the app
+# is linked to the GitHub repo in Fly's dashboard (DEPLOY.md); tools/deploy.sh is the manual way.
 
 [env]
   PORT = "8080"

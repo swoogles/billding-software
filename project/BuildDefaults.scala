@@ -83,5 +83,9 @@ object BrowserDefaults extends AutoPlugin {
     // checker rejects; the OpenSpaces E2E suite runs against the bundle to confirm it works.
     // Re-enable the check once zio-http publishes a fixed build.
     Compile / fullLinkJS / scalaJSLinkerConfig ~= (_.withSourceMap(false).withCheckIR(false)),
+    // On Fly's 3 GB builder (the Dockerfile sets SCALAJS_LOW_MEMORY): optimize on one thread and
+    // keep no state for a next link, so OpenSpaces' bundle fits. Locally, the faster defaults.
+    Compile / fullLinkJS / scalaJSLinkerConfig ~= (config =>
+      if (sys.env.contains("SCALAJS_LOW_MEMORY")) config.withParallel(false).withBatchMode(true) else config),
   )
 }
