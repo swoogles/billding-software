@@ -13,6 +13,8 @@ Each year runs from the day names are drawn to the end of Christmas Day (Mountai
 
 The organizer can also fill in anyone's wish list for them ("Add their wish list" on the organizer page), for lists posted somewhere else such as a group chat; their Santa sees it and is told just as if they'd saved it themselves.
 
+Everyone in the exchange sees this year's progress board on their home page, read only: each person's name, and whether their letter went out, their wish list is in, and they've bought. No addresses, no wish lists, no pairings.
+
 The organizer sees, per person, whether their letter went out, whether they've written a wish
 list, and whether they've bought, and can remind everyone who is behind (not twice in a day). The
 organizer never sees who has whom, even when they're in the exchange themselves. A practice draw

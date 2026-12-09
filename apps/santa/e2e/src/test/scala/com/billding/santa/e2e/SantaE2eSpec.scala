@@ -105,6 +105,7 @@ object SantaE2eSpec extends ZIOSpecDefault:
                   p.getByText("Wool socks").waitFor()
                   p.getByText("I bought it").click()
                   p.getByText("✓ Bought (undo)").waitFor()
+                  p.getByText("1 of 4 wish lists in · 1 of 4 gifts bought", new Page.GetByTextOptions().setExact(false)).waitFor()
                   shot(p, "giver.png")
                 mine
               }

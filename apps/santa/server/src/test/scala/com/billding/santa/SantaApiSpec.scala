@@ -259,6 +259,27 @@ object SantaApiSpec extends ZIOSpecDefault:
           )
       })
     } @@ TestAspect.withLiveClock,
+    test("everyone in the exchange sees the progress board: names and marks, no emails, wish lists or pairings") {
+      ZIO.scoped(setup.flatMap { s =>
+        for
+          (_, draw) <- drawn(s)
+          _         <- letters(s, people.size)
+          _         <- call(s.routes, Method.PUT, s"/api/draws/$draw/wishes", "ana@example.com", SaveWishes("Secret socks").toJson)
+          _         <- call(s.routes, Method.PUT, s"/api/draws/$draw/bought", "ben@example.com", SaveBought(true).toJson)
+          raw       <- call(s.routes, Method.GET, "/api/home", "eli@example.com")
+          stranger  <- call(s.routes, Method.GET, "/api/home", "stranger@example.com").map(r => json[Home](r._2))
+        yield
+          val board = json[Home](raw._2).exchanges.head.board.get
+          assertTrue(
+            board.people.map(_.name).sorted == people.map(_.name).sorted,
+            board.people.find(_.name == "Ana").exists(_.hasWishes), board.people.find(_.name == "Ben").exists(_.bought),
+            board.people.forall(p => p.email.isEmpty && p.wishes.isEmpty), board.id.isEmpty,
+            !raw._2.contains("Secret socks") || json[Home](raw._2).exchanges.head.draws.head.recipient.exists(_.name == "Ana"),
+            people.filter(_.email != "eli@example.com").forall(p => !raw._2.contains(p.email)),
+            stranger.exchanges.isEmpty,
+          )
+      })
+    } @@ TestAspect.withLiveClock,
     test("reminders go to whoever is behind, and not twice in a day") {
       ZIO.scoped(setup.flatMap { s =>
         for

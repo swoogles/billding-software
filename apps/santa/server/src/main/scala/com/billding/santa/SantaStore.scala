@@ -81,7 +81,7 @@ final class SantaStore(ds: DataSource):
           val drawId    = r.getObject(1, classOf[UUID]).toString
           MyDraw(drawId, r.getInt(2), r.getString(3), recipient, r.getBoolean(7), Option(r.getString(8)), r.getBoolean(9), seasons.toMap.get(drawId))
         }
-        ExchangeView(id.toString, name, budget, organizer, draws, seasons.map(_._2))
+        ExchangeView(id.toString, name, budget, organizer, draws, seasons.map(_._2), board(c, id, today))
       }
     }
 
@@ -143,8 +143,15 @@ final class SantaStore(ds: DataSource):
     }
 
   /** Each draw's progress, person by person, with no pairings. Only for the organizer. */
+  /** The latest draw's progress, for anyone in the exchange: names and marks only. */
+  private def board(c: Connection, exchangeId: UUID, today: LocalDate): Option[DrawStatus] =
+    statusesIn(c, exchangeId, today).headOption.map(d => d.copy(id = "", letter = "", people = d.people.map(_.copy(email = "", wishes = None))))
+
   def statuses(exchangeId: UUID, today: LocalDate): Task[List[DrawStatus]] =
-    withConnection("statuses") { c =>
+    withConnection("statuses")(statusesIn(_, exchangeId, today))
+
+  private def statusesIn(c: Connection, exchangeId: UUID, today: LocalDate): List[DrawStatus] =
+    locally {
       val d = c.prepareStatement("SELECT id, year, letter, drawn_at FROM draws WHERE exchange_id = ? ORDER BY year DESC")
       d.setObject(1, exchangeId)
       rows(d.executeQuery())(r => (r.getObject(1, classOf[UUID]), r.getInt(2), r.getString(3), r.getTimestamp(4).toInstant)).map { (id, year, letter, drawnAt) =>

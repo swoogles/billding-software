@@ -24,6 +24,10 @@ final case class ExchangeView(
   draws: List[MyDraw],
   /** Every year this exchange has drawn names, newest first, whether or not they're in it. */
   seasons: List[Season] = Nil,
+  /** This year's progress for everyone in it, read only: names and done-or-not, no email
+    * addresses, no wish lists, and never who has whom.
+    */
+  board: Option[DrawStatus] = None,
 ) derives JsonCodec
 
 /** One year's Secret Santa: from the day names were drawn to Christmas Day. Nothing about who has

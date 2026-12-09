@@ -34,3 +34,5 @@ label.check input { width: auto; min-height: 0; }
 details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; margin: 0.75rem 0; }
 .change-email input { flex: 2 1 12rem; width: auto; }
 .never-pairs .card { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.board { margin-top: 1.25rem; }
+.board h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }

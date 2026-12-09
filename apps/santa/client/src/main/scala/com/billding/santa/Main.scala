@@ -35,7 +35,18 @@ object Main:
 object HomePage:
   private val home   = Var(Option.empty[Either[String, Home]])
 
-  private def load(): Unit = Http.get[Home]("/api/home").foreach(r => home.set(Some(r)))
+  private def load(): Unit = Http.get[Home]("/api/home").foreach { r =>
+    home.set(Some(r))
+    r.foreach(h => boards.set(h.exchanges.flatMap(e => e.board.map(e.id -> _)).toMap))
+  }
+
+  /** Each exchange's board, refreshed on its own after a save, so the cards (and anything being
+    * typed in them) stay as they are.
+    */
+  private val boards = Var(Map.empty[String, DrawStatus])
+
+  private def refreshBoards(): Unit =
+    Http.get[Home]("/api/home").foreach(_.foreach(h => boards.set(h.exchanges.flatMap(e => e.board.map(e.id -> _)).toMap)))
 
   def view: HtmlElement =
     load()
@@ -73,6 +84,7 @@ object HomePage:
       if e.organizer then div(cls := "actions", a(cls := "button", href := s"/organize/${e.id}", "Organize")) else emptyNode,
       if e.seasons.isEmpty then p(cls := "muted", "Names haven't been drawn yet. You'll get an email from Santa when they are.") else emptyNode,
       current.map(d => drawCard(e, d)),
+      child.maybe <-- boards.signal.map(_.get(e.id).map(Board.view)),
       if past.isEmpty then emptyNode
       else detailsTag(cls := "past", summaryTag("Past years"), past.map(d => drawCard(e, d))),
     )
@@ -106,7 +118,7 @@ object HomePage:
                 bought.set(next)
                 Http.put[Ok](s"/api/draws/${d.id}/bought", SaveBought(next).toJson).foreach {
                   case Left(err) => bought.set(!next); notice.fail(err)
-                  case Right(_)  => notice.clear()
+                  case Right(_)  => notice.clear(); refreshBoards()
                 }
               },
             ),
@@ -119,7 +131,7 @@ object HomePage:
         div(
           cls := "my-wishes",
           label(cls := "field", forId := s"wishes-${d.id}", "Your wish list"),
-          p(cls := "muted", "Only your Santa sees this. A few ideas, sizes, links: whatever helps."),
+          p(cls := "muted", "Only your Santa sees this (and the organizer, who can fill it in for you). A few ideas, sizes, links: whatever helps."),
           textArea(idAttr := s"wishes-${d.id}", controlled(value <-- wishes, onInput.mapToValue --> wishes)),
           div(
             cls := "actions",
@@ -130,7 +142,7 @@ object HomePage:
                 saving.set(true)
                 Http.put[Ok](s"/api/draws/${d.id}/wishes", SaveWishes(wishes.now()).toJson).foreach { r =>
                   saving.set(false)
-                  r.fold(notice.fail, _ => notice.ok("Saved. Your Santa can see it now."))
+                  r.fold(notice.fail, _ => { notice.ok("Saved. Your Santa can see it now."); refreshBoards() })
                 }
               },
             ),
@@ -162,6 +174,26 @@ object HomePage:
           }),
       ),
       notice.view,
+    )
+
+/** Who's done what this year, for everyone in the exchange to see: letters, wish lists, gifts.
+  * Names and marks only; nobody sees who has whom.
+  */
+object Board:
+  def mark(done: Boolean, yes: String, no: String): HtmlElement =
+    span(cls := (if done then "pill good" else "pill waiting"), if done then yes else no)
+
+  def marks(p: PersonStatus): HtmlElement =
+    span(cls := "marks", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought"))
+
+  def view(d: DrawStatus): HtmlElement =
+    val wishes = d.people.count(_.hasWishes)
+    val bought = d.people.count(_.bought)
+    div(
+      cls := "board",
+      h3(s"Everyone's progress, ${d.year}"),
+      p(cls := "muted", s"$wishes of ${d.people.size} wish lists in · $bought of ${d.people.size} gifts bought. Nobody sees who has whom."),
+      ul(cls := "people", d.people.map(p => li(cls := "card person", div(cls := "person-head", strong(p.name), marks(p))))),
     )
 
 /** A year's Secret Santa, from the draw to Christmas Day. */
@@ -370,7 +402,6 @@ final class Organize(id: String):
     * fill in for them from wherever they posted it. Their Santa is told just as if they'd saved it.
     */
   private def personCard(d: DrawStatus, p: PersonStatus): HtmlElement =
-    def mark(done: Boolean, yes: String, no: String) = span(cls := (if done then "pill good" else "pill waiting"), if done then yes else no)
     val open    = d.season.forall(_.active)
     val editing = Var(false)
     val text    = Var(p.wishes.getOrElse(""))
@@ -379,7 +410,7 @@ final class Organize(id: String):
     li(cls := "card person", dataAttr("email") := p.email,
       div(cls := "person-head",
         strong(p.name),
-        span(cls := "marks", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought")),
+        Board.marks(p),
       ),
       if !open then emptyNode
       else
