@@ -27,6 +27,9 @@ object OpenSpacesApp extends HostedApp {
   override val preferredLogin = Some("github")
   // Its MCP server takes tokens from auth.<domain>, bound to OpenSpaces alone.
   override val servesMcp      = true
+  // The schedule view (mcp/ScheduleApp) runs inside the AI assistant, with no cookie of ours:
+  // its script and styles are public, and its live socket only answers a ticket from live_ticket.
+  override val publicPaths    = Set("/agentview.js", "/styles.css", "/discussions")
   // OpenSpaces still keeps its own approval list; a central grant approves on it, so the admin
   // page at auth.<domain>/admin can let people in. Turning the grant off doesn't revoke: do that
   // in OpenSpaces' own admin view.

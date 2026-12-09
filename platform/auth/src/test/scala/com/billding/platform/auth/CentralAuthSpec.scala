@@ -14,17 +14,19 @@ object CentralAuthSpec extends ZIOSpecDefault:
   private val host = HostConfig(port = 8080, baseDomain = "localhost")
 
   /** A members-only app that says who it sees. */
-  private def echoApp(appName: String, sub: String, groups: Set[String], appAccess: Option[Access] = None): HostedApp =
+  private def echoApp(appName: String, sub: String, groups: Set[String], appAccess: Option[Access] = None, open: Set[String] = Set.empty): HostedApp =
     new HostedApp:
       val name      = appName
       val subdomain = sub
       val access    = appAccess.getOrElse(Access.Members(groups))
+      override val publicPaths = open
       def routes(context: AppContext) =
         ZIO.succeed(Routes(
           Method.GET / ""        -> handler((r: Request) => Response.text(
             s"$appName sees ${SignedInUser.email(r).getOrElse("nobody")}" + SignedInUser.githubLogin(r).fold("")(l => s" (github $l)")
           )),
           Method.POST / "change" -> handler((r: Request) => Response.text("changed")),
+          Method.GET / "view.js" -> handler((r: Request) => Response.text(s"view for ${SignedInUser.email(r).getOrElse("nobody")}")),
           Method.GET / "granted" -> handler((r: Request) => Response.text(SignedInUser.isGranted(r).toString)),
           // Like OpenSpaces' pending screen: signed in, but waiting for the app's own approval.
           Method.GET / "waiting" -> handler((r: Request) => SignedInUser.askForAccess(Response.text("pending"))),
@@ -38,7 +40,7 @@ object CentralAuthSpec extends ZIOSpecDefault:
       ZIO.succeed(Routes(Method.GET / "" -> handler((r: Request) => Response.text(s"open sees ${SignedInUser.email(r).getOrElse("nobody")}"))))
 
   private val family = echoApp("familyhello", "hello.family", Set("family"))
-  private val club   = echoApp("club", "club", Set.empty)
+  private val club   = echoApp("club", "club", Set.empty, open = Set("/view.js"))
   private val signedIn = echoApp("conference", "conference", Set.empty, Some(Access.SignedIn))
 
   private val Family = "http://hello.family.localhost:8080"
@@ -382,6 +384,22 @@ object CentralAuthSpec extends ZIOSpecDefault:
         manifestText.contains("Billding Software"),
         worker.status == Status.Ok,
         icon.status == Status.Ok,
+      )
+    },
+    test("an app's public paths load without sign-in, as nobody, and nothing else does") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        view        <- b.send(Request.get(URL.decode(s"$Club/view.js").toOption.get)
+                         .addHeader(Header.Custom(SignedInUser.HeaderName, "bill@example.com")))
+        viewText    <- text(view)
+        page        <- b.send(Request.get(URL.decode(s"$Club/").toOption.get))
+        other       <- b.send(Request.get(URL.decode(s"$Club/view.js.map").toOption.get))
+      yield assertTrue(
+        view.status == Status.Ok,
+        viewText == "view for nobody", // a forged identity header is stripped
+        page.status != Status.Ok,
+        other.status != Status.Ok,
       )
     },
     test("dev login can't be turned on outside localhost") {

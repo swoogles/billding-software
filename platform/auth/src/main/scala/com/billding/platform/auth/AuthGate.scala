@@ -61,6 +61,8 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
               case CallbackPath => Handler.fromZIO(callback(request, registered))
               case LogoutPath   => Handler.succeed(logout)
               case AppsPath     => Handler.succeed(toLauncher)
+              case open if app.publicPaths.contains(open) =>
+                appRoutes.contramap[Request](SignedInUser.stripClaims)
               case _            => forwardAs(check(request, registered))
       }
     )

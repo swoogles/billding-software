@@ -42,6 +42,13 @@ trait HostedApp:
     */
   def servesMcp: Boolean = false
 
+  /** Exact paths of a members-only app that anyone may load, signed in or not, with no identity
+    * (the gate strips any claim headers). For what a page outside the app needs, such as an MCP
+    * view running inside an AI assistant, which has no cookie of ours. Each must be safe to
+    * serve to anyone, or check something else itself (a WebSocket that wants a ticket).
+    */
+  def publicPaths: Set[String] = Set.empty
+
   /** The sign-in method to offer first, e.g. "github". The others stay available. */
   def preferredLogin: Option[String] = None
 
