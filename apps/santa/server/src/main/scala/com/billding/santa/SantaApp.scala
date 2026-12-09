@@ -111,6 +111,15 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
     store.organized(email, exchange).someOrFail(Refused(error(Status.NotFound, "That isn't one of yours.")))
 
   private def thisYear = Clock.instant.map(i => Year.from(i.atZone(SantaApp.Zone)).getValue)
+  private def today    = Clock.instant.map(i => i.atZone(SantaApp.Zone).toLocalDate)
+
+  /** Refuses changes to a draw whose season ended on Christmas Day. */
+  private def stillOpen(draw: UUID): Task[Unit] =
+    for
+      year <- store.drawYear(draw)
+      now  <- today
+      _    <- refuse(Status.Conflict, year.fold("")(y => s"The $y Secret Santa ended on Christmas Day.")).when(year.exists(Seasons.ended(_, now)))
+    yield ()
 
   /** Sends one email now, in the background; a failure is logged, never shown as the request's. */
   private def tell(stage: String, to: String, subject: String, text: String): UIO[Unit] =
@@ -121,12 +130,13 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
     )
 
   private def home(request: Request) = as("santa-home", request) { email =>
-    store.home(email).map(exchanges => ok(Home(email, SignedInUser.isGranted(request), exchanges)))
+    today.flatMap(store.home(email, _)).map(exchanges => ok(Home(email, SignedInUser.isGranted(request), exchanges)))
   }
 
   private def saveWishes(raw: String, request: Request) = as("santa-wishes", request) { email =>
     for
       draw  <- id(raw)
+      _     <- stillOpen(draw)
       in    <- body[SaveWishes](request)
       _     <- refuse(Status.BadRequest, "That's a very long list. Keep it under 4,000 characters.").when(in.wishes.length > 4000)
       first <- store.saveWishes(email, draw, in.wishes)
@@ -144,6 +154,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
   private def saveBought(raw: String, request: Request) = as("santa-bought", request) { email =>
     for
       draw <- id(raw)
+      _    <- stillOpen(draw)
       in   <- body[SaveBought](request)
       _    <- store.saveBought(email, draw, in.bought)
     yield ok(Ok())
@@ -164,7 +175,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       exchange               <- id(raw)
       found                  <- organizing(email, exchange)
       (name, budget, members) = found
-      draws                  <- store.statuses(exchange)
+      draws                  <- today.flatMap(store.statuses(exchange, _))
       year                   <- thisYear
       never                  <- store.neverPairs(exchange)
       previous               <- store.previousPairs(exchange, year)
@@ -186,11 +197,30 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       exchange <- id(raw)
       _        <- organizing(email, exchange)
       in       <- body[SaveMembers](request)
+      drawn    <- store.drawnPeople(exchange)
       parsed    = Members.parse(in.lines)
-      (people, problems) = parsed
+      (people, typos) = parsed
+      // Someone already drawn can't just vanish (their draw would point at nobody): a new address
+      // for them goes through Change someone's email, which carries their draw along.
+      dropped   = drawn.toList.filterNot((email, _) => people.exists(_.email == email)).sortBy(_._2._1)
+      problems  = typos ++ dropped.map((email, who) => s"${who._1} ($email) is in the ${who._2} draw. To give them a new address, use Change someone's email below.")
       // Nothing is saved while any line has a problem, so a typo never drops someone silently.
       _        <- store.replaceMembers(exchange, people).when(problems.isEmpty)
     yield ok(MembersSaved(people, problems))
+  }
+
+  private def changeEmail(raw: String, request: Request) = as("santa-change-email", request) { email =>
+    for
+      exchange <- id(raw)
+      _        <- organizing(email, exchange)
+      in       <- body[ChangeEmail](request)
+      from      = Members.normalizeEmail(in.from)
+      to        = Members.normalizeEmail(in.to)
+      _        <- refuse(Status.BadRequest, "That new email address doesn't look right.").unless(Members.parse(s"x, $to, x")._2.isEmpty)
+      moved    <- store.changeEmail(exchange, from, to).catchSome { case EmailTaken => ZIO.fail(Refused(error(Status.Conflict, s"$to is already in this exchange."))) }
+      _        <- refuse(Status.NotFound, "That person isn't in this exchange.").unless(moved)
+      _        <- ZIO.logInfo("A person's email was changed in an exchange") @@ ZIOAspect.annotated("stage" -> "santa-change-email", "app" -> "santa")
+    yield ok(Ok())
   }
 
   private def practice(raw: String, request: Request) = as("santa-practice", request) { email =>
@@ -222,7 +252,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       _                      <- store.saveDraw(exchange, in.year, in.letter, budget, email, pairs)
       _                      <- ZIO.logInfo(s"Names drawn: ${pairs.size} letters to send") @@ ZIOAspect.annotated("stage" -> "santa-draw", "app" -> "santa")
       _                      <- ZIO.foreachDiscard(sender)(_.poke)
-      draws                  <- store.statuses(exchange)
+      draws                  <- today.flatMap(store.statuses(exchange, _))
     yield ok(draws)
   }
 
@@ -253,6 +283,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
       _         <- refuse(Status.NotFound, "That isn't one of yours.").unless(organizer.contains(email))
       in        <- body[Remind](request)
       _         <- refuse(Status.BadRequest, "Confirm first.").unless(in.confirm)
+      _         <- stillOpen(draw)
       _         <- refuse(Status.ServiceUnavailable, "Sending email isn't set up on the server.").when(mailer.isEmpty)
       due       <- store.dueReminders(draw)
       (reminders, skipped) = due
@@ -293,6 +324,7 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
     Method.GET / "api" / "exchanges" / string("id")         -> handler((e: String, r: Request) => organizer(e, r)),
     Method.PUT / "api" / "exchanges" / string("id")         -> handler((e: String, r: Request) => update(e, r)),
     Method.PUT / "api" / "exchanges" / string("id") / "members"  -> handler((e: String, r: Request) => members(e, r)),
+    Method.PUT / "api" / "exchanges" / string("id") / "email"       -> handler((e: String, r: Request) => changeEmail(e, r)),
     Method.PUT / "api" / "exchanges" / string("id") / "never-pairs" -> handler((e: String, r: Request) => saveNeverPairs(e, r)),
     Method.POST / "api" / "exchanges" / string("id") / "practice" -> handler((e: String, r: Request) => practice(e, r)),
     Method.POST / "api" / "exchanges" / string("id") / "draws"    -> handler((e: String, r: Request) => startDraw(e, r)),

@@ -22,3 +22,12 @@ textarea.members { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .never-add select { width: auto; flex: 1 1 8rem; }
 label.check { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0.5rem 0; }
 label.check input { width: auto; min-height: 0; }
+
+/* The year's season: on until Christmas Day, then kept as it was. */
+.season { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.6rem 0.8rem; margin: 0 0 0.75rem;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 0.92rem; }
+.season.live { border-color: var(--accent); }
+.season .pill { margin-left: auto; }
+.season-dates { flex-basis: 100%; order: 3; color: var(--muted); }
+details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; margin: 0.75rem 0; }
+.change-email input { flex: 2 1 12rem; width: auto; }

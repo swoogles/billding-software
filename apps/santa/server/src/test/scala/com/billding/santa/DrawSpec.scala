@@ -81,3 +81,16 @@ object LettersSpec extends ZIOSpecDefault:
       assertTrue(Letters.all.forall(t => !Letters.render(t.id, "G", "R", "", "https://x").contains("$")))
     },
   )
+
+object SeasonsSpec extends ZIOSpecDefault:
+  private val drawn = java.time.Instant.parse("2026-12-02T20:53:00Z")
+  private def on(day: Int) = java.time.LocalDate.of(2026, 12, day)
+
+  def spec = suite("Seasons")(
+    test("a season starts the day names are drawn (Mountain time) and runs through Christmas Day") {
+      val s = Seasons.of(2026, drawn, on(9))
+      assertTrue(s.startedOn == "2026-12-02", s.endsOn == "2026-12-25", s.daysLeft == 16, s.active,
+        Seasons.of(2026, drawn, on(25)).active, Seasons.of(2026, drawn, on(25)).daysLeft == 0,
+        !Seasons.of(2026, drawn, on(26)).active, Seasons.ended(2025, on(9)))
+    },
+  )

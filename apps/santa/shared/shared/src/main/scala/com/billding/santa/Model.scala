@@ -22,7 +22,29 @@ final case class ExchangeView(
   organizer: Boolean,
   /** The years they were drawn in, newest first. */
   draws: List[MyDraw],
+  /** Every year this exchange has drawn names, newest first, whether or not they're in it. */
+  seasons: List[Season] = Nil,
 ) derives JsonCodec
+
+/** One year's Secret Santa: from the day names were drawn to Christmas Day. Nothing about who has
+  * whom, so everyone in the exchange may see it.
+  */
+final case class Season(
+  year: Int,
+  /** When names were drawn, as 2026-12-02. */
+  startedOn: String,
+  /** Christmas Day, as 2026-12-25. */
+  endsOn: String,
+  /** Days until Christmas; 0 on the day and after. */
+  daysLeft: Int,
+  /** Until the end of Christmas Day: wishes, gifts and reminders are open. */
+  active: Boolean,
+  /** The signed-in person was drawn in it (as giver or receiver). */
+  youreIn: Boolean = true,
+) derives JsonCodec
+
+/** Gives `from`'s place in the exchange (and its draws, wishes and rules) to `to`. */
+final case class ChangeEmail(from: String, to: String) derives JsonCodec
 
 /** One year's draw, from the signed-in person's side. */
 final case class MyDraw(
@@ -35,6 +57,7 @@ final case class MyDraw(
   /** Their own wish list for this year, if they're receiving. */
   myWishes: Option[String],
   receiving: Boolean,
+  season: Option[Season] = None,
 ) derives JsonCodec
 
 final case class Recipient(name: String, wishes: Option[String], wishesUpdatedAt: Option[String]) derives JsonCodec
@@ -68,7 +91,7 @@ final case class SaveNeverPairs(pairs: List[NeverPair]) derives JsonCodec
 final case class Member(name: String, email: String, household: String) derives JsonCodec
 
 /** A year's draw: how far each person has got, without saying who has whom. */
-final case class DrawStatus(id: String, year: Int, letter: String, people: List[PersonStatus]) derives JsonCodec
+final case class DrawStatus(id: String, year: Int, letter: String, people: List[PersonStatus], season: Option[Season] = None) derives JsonCodec
 
 final case class PersonStatus(
   name: String,

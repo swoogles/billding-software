@@ -89,6 +89,7 @@ object SantaE2eSpec extends ZIOSpecDefault:
               ana.navigate(base)
               ana.locator(".recipient-name").waitFor()
               val anaGivesTo = ana.locator(".recipient-name").textContent()
+              val seasonShown = ana.locator(".season.live").textContent().contains("Secret Santa is on")
               ana.locator("textarea").fill("Wool socks\nA good mystery novel")
               ana.getByText("Save my list").click()
               ana.getByText("Saved. Your Santa can see it now.").waitFor()
@@ -108,15 +109,15 @@ object SantaE2eSpec extends ZIOSpecDefault:
                 mine
               }
               browser.close()
-              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs)
+              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown)
             finally pw.close()
           }
-          (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs) = result
+          (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown) = result
           letters <- mail.sent.get
-          status  <- SantaStore(ds).home(emailOf(giver.getOrElse("Ana")))
+          status  <- SantaStore(ds).home(emailOf(giver.getOrElse("Ana")), java.time.LocalDate.now(SantaApp.Zone))
         yield assertTrue(
           hiddenAtFirst, practicePairs == 4,
-          anaGivesTo != "Ana", anaGivesTo != "Dee", giver.isDefined, neverPairs == 2,
+          anaGivesTo != "Ana", anaGivesTo != "Dee", giver.isDefined, neverPairs == 2, seasonShown,
           letters.count(_._2.contains("assignment")) == 4,
           status.head.draws.head.bought,
         )

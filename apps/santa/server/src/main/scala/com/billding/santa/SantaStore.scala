@@ -3,6 +3,7 @@ package com.billding.santa
 import zio.*
 
 import java.sql.{Connection, ResultSet}
+import java.time.{Instant, LocalDate}
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -41,7 +42,7 @@ final class SantaStore(ds: DataSource):
 
   // ---- The signed-in person's own view ---------------------------------------------------------
 
-  def home(email: String): Task[List[ExchangeView]] =
+  def home(email: String, today: LocalDate): Task[List[ExchangeView]] =
     withConnection("home") { c =>
       val ex = c.prepareStatement(
         """SELECT id, name, budget, organizer = ? FROM exchanges e
@@ -67,11 +68,20 @@ final class SantaStore(ds: DataSource):
             |ORDER BY d.year DESC""".stripMargin
         )
         d.setString(1, email); d.setString(2, email); d.setString(3, email); d.setObject(4, id); d.setString(5, email); d.setString(6, email)
+        // Every year the exchange drew, in it or not: when it started, and whether it's still on.
+        val s = c.prepareStatement(
+          """SELECT d.id, d.year, d.drawn_at,
+            |       EXISTS (SELECT 1 FROM assignments a WHERE a.draw_id = d.id AND (a.giver_email = ? OR a.receiver_email = ?))
+            |FROM draws d WHERE d.exchange_id = ? ORDER BY d.year DESC""".stripMargin
+        )
+        s.setString(1, email); s.setString(2, email); s.setObject(3, id)
+        val seasons = rows(s.executeQuery())(r => r.getObject(1, classOf[UUID]).toString -> Seasons.of(r.getInt(2), r.getTimestamp(3).toInstant, today).copy(youreIn = r.getBoolean(4)))
         val draws = rows(d.executeQuery()) { r =>
           val recipient = Option(r.getString(4)).map(n => Recipient(n, Option(r.getString(5)).filter(_.trim.nonEmpty), Option(r.getTimestamp(6)).map(_.toInstant.toString)))
-          MyDraw(r.getObject(1, classOf[UUID]).toString, r.getInt(2), r.getString(3), recipient, r.getBoolean(7), Option(r.getString(8)), r.getBoolean(9))
+          val drawId    = r.getObject(1, classOf[UUID]).toString
+          MyDraw(drawId, r.getInt(2), r.getString(3), recipient, r.getBoolean(7), Option(r.getString(8)), r.getBoolean(9), seasons.toMap.get(drawId))
         }
-        ExchangeView(id.toString, name, budget, organizer, draws)
+        ExchangeView(id.toString, name, budget, organizer, draws, seasons.map(_._2))
       }
     }
 
@@ -133,11 +143,11 @@ final class SantaStore(ds: DataSource):
     }
 
   /** Each draw's progress, person by person, with no pairings. Only for the organizer. */
-  def statuses(exchangeId: UUID): Task[List[DrawStatus]] =
+  def statuses(exchangeId: UUID, today: LocalDate): Task[List[DrawStatus]] =
     withConnection("statuses") { c =>
-      val d = c.prepareStatement("SELECT id, year, letter FROM draws WHERE exchange_id = ? ORDER BY year DESC")
+      val d = c.prepareStatement("SELECT id, year, letter, drawn_at FROM draws WHERE exchange_id = ? ORDER BY year DESC")
       d.setObject(1, exchangeId)
-      rows(d.executeQuery())(r => (r.getObject(1, classOf[UUID]), r.getInt(2), r.getString(3))).map { (id, year, letter) =>
+      rows(d.executeQuery())(r => (r.getObject(1, classOf[UUID]), r.getInt(2), r.getString(3), r.getTimestamp(4).toInstant)).map { (id, year, letter, drawnAt) =>
         // Each person once: as giver (emailed, bought) and, separately, as receiver (wishes).
         val p = c.prepareStatement(
           """SELECT a.giver_name, a.giver_email, a.emailed_at IS NOT NULL,
@@ -146,7 +156,8 @@ final class SantaStore(ds: DataSource):
             |FROM assignments a WHERE a.draw_id = ? ORDER BY a.giver_name""".stripMargin
         )
         p.setObject(1, id)
-        DrawStatus(id.toString, year, letter, rows(p.executeQuery())(r => PersonStatus(r.getString(1), r.getString(2), r.getBoolean(3), r.getBoolean(4), r.getBoolean(5))))
+        DrawStatus(id.toString, year, letter, rows(p.executeQuery())(r => PersonStatus(r.getString(1), r.getString(2), r.getBoolean(3), r.getBoolean(4), r.getBoolean(5))),
+          Some(Seasons.of(year, drawnAt, today)))
       }
     }
 
@@ -184,6 +195,52 @@ final class SantaStore(ds: DataSource):
       }
       a.executeBatch()
       id
+    }
+
+  /** The year a draw is for, if it exists: what decides whether its season has ended. */
+  def drawYear(drawId: UUID): Task[Option[Int]] =
+    withConnection("draw-year") { c =>
+      val q = c.prepareStatement("SELECT year FROM draws WHERE id = ?")
+      q.setObject(1, drawId)
+      val rs = q.executeQuery()
+      Option.when(rs.next())(rs.getInt(1))
+    }
+
+  /** Everyone in any of the exchange's draws, by email, with their name and the latest year: who
+    * mustn't silently drop out of the members list.
+    */
+  def drawnPeople(exchangeId: UUID): Task[Map[String, (String, Int)]] =
+    withConnection("drawn-people") { c =>
+      val q = c.prepareStatement(
+        """SELECT a.giver_email, a.giver_name, max(d.year) FROM assignments a JOIN draws d ON d.id = a.draw_id
+          |WHERE d.exchange_id = ? GROUP BY a.giver_email, a.giver_name""".stripMargin
+      )
+      q.setObject(1, exchangeId)
+      rows(q.executeQuery())(r => r.getString(1) -> (r.getString(2), r.getInt(3))).toMap
+    }
+
+  /** Moves a person from one email to another everywhere in the exchange: the members list, every
+    * draw (as giver and receiver), their wishes, reminders and never-pairs. False if `from` isn't
+    * in the exchange; fails with EmailTaken if `to` already is.
+    */
+  def changeEmail(exchangeId: UUID, from: String, to: String): Task[Boolean] =
+    transaction("change-email") { c =>
+      val taken = c.prepareStatement("SELECT 1 FROM members WHERE exchange_id = ? AND email = ?")
+      taken.setObject(1, exchangeId); taken.setString(2, to)
+      if taken.executeQuery().next() then throw EmailTaken
+      val draws = "(SELECT id FROM draws WHERE exchange_id = ?)"
+      def run(sql: String): Int =
+        val st = c.prepareStatement(sql)
+        st.setString(1, to); st.setString(2, from); st.setObject(3, exchangeId)
+        st.executeUpdate()
+      val moved = run("UPDATE members SET email = ? WHERE email = ? AND exchange_id = ?")
+      val gave  = run(s"UPDATE assignments SET giver_email = ? WHERE giver_email = ? AND draw_id IN $draws")
+      run(s"UPDATE assignments SET receiver_email = ? WHERE receiver_email = ? AND draw_id IN $draws")
+      run(s"UPDATE wishes SET email = ? WHERE email = ? AND draw_id IN $draws")
+      run(s"UPDATE nudges SET email = ? WHERE email = ? AND draw_id IN $draws")
+      run("UPDATE never_pairs SET giver_email = ? WHERE giver_email = ? AND exchange_id = ?")
+      run("UPDATE never_pairs SET receiver_email = ? WHERE receiver_email = ? AND exchange_id = ?")
+      moved + gave > 0
     }
 
   /** The organizer of the exchange a draw belongs to. */
@@ -291,6 +348,8 @@ object SantaStore:
   case object NotYours extends Exception("not your draw")
 
   case object AlreadyDrawn extends Exception("already drawn this year")
+
+  case object EmailTaken extends Exception("that email is already in the exchange")
 
   /** A letter is retried this many times, then left for the organizer to see as not emailed. */
   val MaxSendFailures = 5

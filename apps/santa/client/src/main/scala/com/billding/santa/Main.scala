@@ -53,20 +53,33 @@ object HomePage:
       if h.exchanges.isEmpty then
         p(cls := "muted", s"You're not in a gift exchange yet. When an organizer adds ${h.email}, it'll show up here.")
       else emptyNode,
-      h.exchanges.map(exchange),
+      h.exchanges.map(exchange(h.email)),
       if h.canStart then startForm else emptyNode,
     )
 
-  private def exchange(e: ExchangeView): HtmlElement =
+  private def exchange(email: String)(e: ExchangeView): HtmlElement =
+    val (current, past) = e.draws.partition(_.season.forall(_.active))
     div(
       cls := "exchange",
       h2(e.name),
+      e.seasons.headOption.fold(emptyNode)(Seasons.bar),
+      // A draw this person isn't in, under the address they signed in with: say so, rather than
+      // pretending nothing was drawn.
+      e.seasons.find(s => s.active && !s.youreIn).fold(emptyNode) { s =>
+        p(cls := "note", s"Names were drawn for ${s.year} on ${Seasons.date(s.startedOn)}, but not for $email. ",
+          if e.organizer then "If you were drawn under another address, change it on the Organize page (Change someone's email)."
+          else "If you were drawn under another address, sign in with that one, or ask the organizer to change it.")
+      },
       if e.organizer then div(cls := "actions", a(cls := "button", href := s"/organize/${e.id}", "Organize")) else emptyNode,
-      if e.draws.isEmpty then p(cls := "muted", "Names haven't been drawn yet. You'll get an email from Santa when they are.")
-      else e.draws.map(d => drawCard(e, d)),
+      if e.seasons.isEmpty then p(cls := "muted", "Names haven't been drawn yet. You'll get an email from Santa when they are.") else emptyNode,
+      current.map(d => drawCard(e, d)),
+      if past.isEmpty then emptyNode
+      else detailsTag(cls := "past", summaryTag("Past years"), past.map(d => drawCard(e, d))),
     )
 
   private def drawCard(e: ExchangeView, d: MyDraw): HtmlElement =
+    // After Christmas a year is kept as it was: read only.
+    val open    = d.season.forall(_.active)
     val bought  = Var(d.bought)
     val wishes  = Var(d.myWishes.getOrElse(""))
     val notice  = Main.Notice()
@@ -81,7 +94,8 @@ object HomePage:
           r.wishes match
             case Some(w) => div(p(cls := "label", s"${r.name}'s wish list"), div(cls := "wishes", w))
             case None    => p(cls := "pill waiting", s"${r.name} hasn't written a wish list yet. We'll email you when they do."),
-          div(
+          if !open then p(cls := "muted", if d.bought then "You bought it." else "Not marked bought.")
+          else div(
             cls := "actions",
             button(
               typ := "button", cls := "button",
@@ -99,7 +113,9 @@ object HomePage:
           ),
         )
       },
-      if d.receiving then
+      if d.receiving && !open then
+        div(cls := "my-wishes", p(cls := "label", "Your wish list"), div(cls := "wishes", d.myWishes.filter(_.trim.nonEmpty).getOrElse("(none)")))
+      else if d.receiving then
         div(
           cls := "my-wishes",
           label(cls := "field", forId := s"wishes-${d.id}", "Your wish list"),
@@ -148,6 +164,24 @@ object HomePage:
       notice.view,
     )
 
+/** A year's Secret Santa, from the draw to Christmas Day. */
+object Seasons:
+  private val Months = Vector("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+  /** "2026-12-02" as "Dec 2". */
+  def date(iso: String): String =
+    iso.split("-").toList match
+      case List(_, m, d) => s"${Months(m.toInt - 1)} ${d.toInt}"
+      case _             => iso
+
+  def bar(s: Season): HtmlElement =
+    if s.active then
+      div(cls := "season live", role := "status",
+        strong(s"${s.year} Secret Santa is on"),
+        span(cls := "season-dates", s"Started ${date(s.startedOn)}, ends Christmas Day"),
+        span(cls := "pill good", if s.daysLeft == 0 then "Today!" else if s.daysLeft == 1 then "1 day left" else s"${s.daysLeft} days left"))
+    else div(cls := "season over", role := "status", strong(s"${s.year} Secret Santa"), span(cls := "season-dates", "Ended on Christmas Day"))
+
 /** The organizer's page for one exchange. */
 final class Organize(id: String):
   private val state = Var(Option.empty[Either[String, Organizer]])
@@ -173,6 +207,7 @@ final class Organize(id: String):
       h1(o.name),
       settings(o),
       membersEditor(o),
+      changeEmailForm(o),
       neverPairsEditor(o),
       if o.draws.exists(_.year == o.thisYear) then emptyNode else drawSection(o),
       o.draws.map(status),
@@ -251,6 +286,28 @@ final class Organize(id: String):
         notice.view,
       )
 
+  /** Gives someone a new address, carrying their draws, wishes and rules along with them. */
+  private def changeEmailForm(o: Organizer): HtmlElement =
+    val who    = Var(o.members.headOption.fold("")(_.email))
+    val to     = Var("")
+    val notice = Main.Notice()
+    if o.members.isEmpty then div()
+    else
+      div(
+        cls := "change-email",
+        h2("Change someone's email"),
+        p(cls := "muted", "For someone who signs in with a different address than the one listed. Their draws and wish lists move with them."),
+        div(cls := "never-add",
+          select(idAttr := "change-who", controlled(value <-- who, onChange.mapToValue --> who), o.members.map(m => option(value := m.email, s"${m.name} (${m.email})"))),
+          input(idAttr := "change-to", typ := "email", placeholder := "new@example.com", controlled(value <-- to, onInput.mapToValue --> to)),
+          button(typ := "button", cls := "button", "Change", disabled <-- to.signal.map(_.trim.isEmpty), onClick --> { _ =>
+            Http.put[Ok](s"/api/exchanges/$id/email", ChangeEmail(who.now(), to.now()).toJson)
+              .foreach(_.fold(notice.fail, _ => { flash.ok(s"Changed to ${to.now().trim.toLowerCase}."); load() }))
+          }),
+        ),
+        notice.view,
+      )
+
   private def letterPicker(choice: Var[String], o: Organizer, idValue: String): HtmlElement =
     select(idAttr := idValue, controlled(value <-- choice, onChange.mapToValue --> choice), o.letters.map(l => option(value := l.id, l.title)))
 
@@ -315,6 +372,7 @@ final class Organize(id: String):
     div(
       cls := "status", dataAttr("year") := d.year.toString,
       h2(s"${d.year}"),
+      d.season.fold(emptyNode)(Seasons.bar),
       p(cls := "muted", "Who's done what. Nobody, you included, sees who has whom here."),
       ul(cls := "people", d.people.map { p =>
         li(cls := "card person",
@@ -322,7 +380,8 @@ final class Organize(id: String):
           span(cls := "marks", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought")),
         )
       }),
-      div(cls := "actions", button(typ := "button", cls := "button", "Remind people who are behind", onClick --> { _ =>
+      if !d.season.forall(_.active) then emptyNode
+      else div(cls := "actions", button(typ := "button", cls := "button", "Remind people who are behind", onClick --> { _ =>
         if dom.window.confirm("Email everyone who hasn't written a wish list, or whose recipient's list is in and hasn't bought yet?") then
           Http.post[Reminded](s"/api/draws/${d.id}/remind", Remind(true).toJson).foreach {
             case Left(e)  => notice.fail(e)

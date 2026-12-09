@@ -9,6 +9,8 @@ their person in one of Santa's letters. The draw is kept, so through the season 
   appears);
 - tick "I bought it".
 
+Each year runs from the day names are drawn to the end of Christmas Day (Mountain time), shown at the top of the exchange; after that the year moves to "Past years" and closes to wishes, purchases and reminders. Someone signed in under an address that isn't in this year's draw is told so, not "not drawn yet"; the organizer's "Change someone's email" moves a person, draw and wishes included, to the address they sign in with (the People box won't drop anyone already drawn).
+
 The organizer sees, per person, whether their letter went out, whether they've written a wish
 list, and whether they've bought, and can remind everyone who is behind (not twice in a day). The
 organizer never sees who has whom, even when they're in the exchange themselves. A practice draw

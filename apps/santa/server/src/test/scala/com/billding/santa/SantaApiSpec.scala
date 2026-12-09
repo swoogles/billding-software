@@ -21,14 +21,15 @@ object SantaApiSpec extends ZIOSpecDefault:
   /** The draw's year is checked against the clock, so the tests draw this year and next. */
   private val Year = java.time.Year.now(SantaApp.Zone).getValue
 
-  final case class Setup(routes: Routes[Any, Response], mail: Mailer.Recording)
+  final case class Setup(routes: Routes[Any, Response], mail: Mailer.Recording, store: SantaStore)
 
   private val setup: ZIO[Scope, Throwable, Setup] =
     for
       ds     <- TestDatabase.pool(SantaApp.Schema)
       mail   <- Mailer.recording
-      routes <- SantaApp.build(SantaStore(ds), Some(mail), Url, SantaConfig.Spacing(0, 0))
-    yield Setup(routes, mail)
+      store   = SantaStore(ds)
+      routes <- SantaApp.build(store, Some(mail), Url, SantaConfig.Spacing(0, 0))
+    yield Setup(routes, mail, store)
 
   private def call(routes: Routes[Any, Response], method: Method, path: String, as: String, body: String = "", granted: Boolean = false) =
     val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body))
@@ -169,6 +170,70 @@ object SantaApiSpec extends ZIOSpecDefault:
           json[Organizer](viewAfter._2).neverPairs.size == 2,
           !viewAfter._2.contains("recipient"),
         )
+      })
+    },
+    test("everyone in the exchange sees this year's season; someone not in the draw learns that, not 'not drawn yet'") {
+      ZIO.scoped(setup.flatMap { s =>
+        for
+          (id, _)   <- drawn(s)
+          ana       <- call(s.routes, Method.GET, "/api/home", "ana@example.com").map(r => json[Home](r._2))
+          organizer <- call(s.routes, Method.GET, "/api/home", Organizer).map(r => json[Home](r._2))
+          view      <- call(s.routes, Method.GET, s"/api/exchanges/$id", Organizer).map(r => json[Organizer](r._2))
+        yield
+          val season = ana.exchanges.head.seasons.head
+          assertTrue(
+            season.year == Year, season.active, season.youreIn, season.endsOn == s"$Year-12-25",
+            ana.exchanges.head.draws.head.season.contains(season),
+            organizer.exchanges.head.draws.isEmpty, organizer.exchanges.head.seasons.map(_.youreIn) == List(false),
+            view.draws.head.season.exists(_.active),
+          )
+      })
+    },
+    test("after Christmas a year is kept as it was: no wishes, gifts or reminders") {
+      ZIO.scoped(setup.flatMap { s =>
+        for
+          (id, _)   <- drawn(s)
+          exchange   = java.util.UUID.fromString(id)
+          pairs     <- ZIO.fromEither(Draw(people)).mapError(Exception(_))
+          lastYear  <- s.store.saveDraw(exchange, Year - 1, "hr", "$50", Organizer, pairs)
+          past       = lastYear.toString
+          wish      <- call(s.routes, Method.PUT, s"/api/draws/$past/wishes", "ana@example.com", SaveWishes("too late").toJson)
+          buy       <- call(s.routes, Method.PUT, s"/api/draws/$past/bought", pairs.head.giver.email, SaveBought(true).toJson)
+          remind    <- call(s.routes, Method.POST, s"/api/draws/$past/remind", Organizer, Remind(true).toJson)
+          home      <- call(s.routes, Method.GET, "/api/home", "ana@example.com").map(r => json[Home](r._2))
+        yield assertTrue(
+          wish._1 == Status.Conflict, wish._2.contains("ended on Christmas Day"), buy._1 == Status.Conflict, remind._1 == Status.Conflict,
+          home.exchanges.head.seasons.map(s => s.year -> s.active) == List(Year -> true, (Year - 1) -> false),
+        )
+      })
+    },
+    test("an organizer moves someone to another address, draw and wishes included; the people list won't silently drop them") {
+      ZIO.scoped(setup.flatMap { s =>
+        for
+          (id, draw) <- drawn(s)
+          _          <- call(s.routes, Method.PUT, s"/api/draws/$draw/wishes", "ana@example.com", SaveWishes("Socks").toJson)
+          before     <- call(s.routes, Method.GET, "/api/home", "ana@example.com").map(r => json[Home](r._2))
+          dropped    <- call(s.routes, Method.PUT, s"/api/exchanges/$id/members", Organizer,
+                          SaveMembers(people.filterNot(_.name == "Ana").map(p => s"${p.name}, ${p.email}, ${p.household}").mkString("\n")).toJson)
+          stranger   <- call(s.routes, Method.PUT, s"/api/exchanges/$id/email", "ana@example.com", ChangeEmail("ana@example.com", "ana@work.example.com").toJson)
+          taken      <- call(s.routes, Method.PUT, s"/api/exchanges/$id/email", Organizer, ChangeEmail("ana@example.com", "ben@example.com").toJson)
+          moved      <- call(s.routes, Method.PUT, s"/api/exchanges/$id/email", Organizer, ChangeEmail("ana@example.com", "Ana@Work.example.com").toJson)
+          oldHome    <- call(s.routes, Method.GET, "/api/home", "ana@example.com").map(r => json[Home](r._2))
+          newHome    <- call(s.routes, Method.GET, "/api/home", "ana@work.example.com").map(r => json[Home](r._2))
+          view       <- call(s.routes, Method.GET, s"/api/exchanges/$id", Organizer).map(r => json[Organizer](r._2))
+          // Whoever gives to Ana still sees her list.
+          giverSees  <- ZIO.foreach(people.filter(_.name != "Ana"))(p => call(s.routes, Method.GET, "/api/home", p.email).map(r => json[Home](r._2)))
+        yield
+          val was = before.exchanges.head.draws.head
+          val now = newHome.exchanges.head.draws.head
+          assertTrue(
+            json[MembersSaved](dropped._2).problems.exists(_.contains("Ana (ana@example.com) is in the")),
+            stranger._1 == Status.NotFound, taken._1 == Status.Conflict, moved._1 == Status.Ok,
+            oldHome.exchanges.isEmpty,
+            now.recipient == was.recipient, now.myWishes.contains("Socks"),
+            view.members.exists(m => m.name == "Ana" && m.email == "ana@work.example.com"),
+            giverSees.exists(_.exchanges.head.draws.head.recipient.exists(r => r.name == "Ana" && r.wishes.contains("Socks"))),
+          )
       })
     },
     test("reminders go to whoever is behind, and not twice in a day") {
