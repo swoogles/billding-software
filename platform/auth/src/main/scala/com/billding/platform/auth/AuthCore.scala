@@ -22,6 +22,8 @@ final case class RegisteredApp(
   title: String = "",
   /** For a SignedIn app: what a grant adds. Empty: a grant changes nothing there. */
   grantGives: String = "",
+  /** The app's say on emailing a sign-in link to (email, path in the app). See HostedApp.welcomesByEmail. */
+  welcomes: (String, String) => UIO[Boolean] = (_, _) => ZIO.succeed(false),
 ):
   def displayName: String = if title.nonEmpty then title else name
 

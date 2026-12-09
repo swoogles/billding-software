@@ -49,6 +49,15 @@ trait HostedApp:
     */
   def publicPaths: Set[String] = Set.empty
 
+  /** Whether this app vouches for emailing a sign-in link to `email`, who is on the way to `path`
+    * in it: one of its own people (a Secret Santa member), or someone holding a live invite link.
+    * Without that, the auth server only emails links to admins, grant holders and people who have
+    * signed in before, so its form can't be used to send mail to strangers. Only for email
+    * sign-in; Google and GitHub are open to anyone as before. The answer never reaches the
+    * browser (it gets the same reply either way).
+    */
+  def welcomesByEmail(email: String, path: String): UIO[Boolean] = ZIO.succeed(false)
+
   /** The sign-in method to offer first, e.g. "github". The others stay available. */
   def preferredLogin: Option[String] = None
 

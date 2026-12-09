@@ -280,6 +280,16 @@ object SantaApiSpec extends ZIOSpecDefault:
           )
       })
     } @@ TestAspect.withLiveClock,
+    test("email sign-in links: Santa vouches for people in an exchange, not for strangers") {
+      ZIO.scoped(setup.flatMap { s =>
+        for
+          _        <- drawn(s)
+          member   <- SantaApp.welcomesByEmail("Ana@Example.com", "/")
+          org      <- SantaApp.welcomesByEmail(Organizer, "/organize/x")
+          stranger <- SantaApp.welcomesByEmail("stranger@example.com", "/")
+        yield assertTrue(member, org, !stranger)
+      })
+    },
     test("reminders go to whoever is behind, and not twice in a day") {
       ZIO.scoped(setup.flatMap { s =>
         for

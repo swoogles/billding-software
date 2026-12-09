@@ -56,7 +56,7 @@ object CentralAuth:
       val base = host.publicUrl(app.subdomain)
       RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp)(s"$base${AuthCore.McpPath}"),
         anyoneSignedIn = app.access == Access.SignedIn, preferredLogin = app.preferredLogin, title = app.title,
-        grantGives = app.grantGives)
+        grantGives = app.grantGives, welcomes = app.welcomesByEmail)
     }
     ZIO.logInfo(
       s"Central sign-in: ${(providers.map(_.label) ++ sender.map(_ => "email links") ++ Option.when(config.devLogin)("dev login")).mkString(", ")}; " +

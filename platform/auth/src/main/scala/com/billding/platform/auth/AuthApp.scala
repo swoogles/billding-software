@@ -197,7 +197,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
             (email, pending) =>
               for
                 t       <- core.now
-                allowed <- mayUse(email, pending)
+                allowed <- mayGetLink(email, pending)
                 limit   <- if allowed then core.emailLimits.tryTake(email, t) else ZIO.succeed(Left("no access"))
                 sent    <- limit match
                              case Left(reason) =>
@@ -241,6 +241,31 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
       case (None, None)        => if core.isAdmin(email) then ZIO.succeed(true) else core.grants.targetsFor(email).map(_.nonEmpty)
     check.catchAllCause(cause =>
       ZIO.logErrorCause("Couldn't check access for an email sign-in", cause) @@ ZIOAspect.annotated("stage", "email-send") as false
+    )
+
+  /** Whether to email `email` a link at all. Bots fill in public forms with strangers' addresses,
+    * and every link we send to someone who never asked hurts the sending account's reputation.
+    * So on top of access (mayUse), the address must be one we know: an admin, a grant holder,
+    * someone who has signed in before, or someone the app vouches for (its members, or a live
+    * invite in hand). Everyone else gets the same "check your email" page and no email.
+    */
+  private def mayGetLink(email: String, pending: PendingLogin): UIO[Boolean] =
+    val known: Task[Boolean] =
+      if core.isAdmin(email) then ZIO.succeed(true)
+      else core.grants.targetsFor(email).map(_.nonEmpty).flatMap(granted => if granted then ZIO.succeed(true) else core.identities.known(email))
+    val welcomed: UIO[Boolean] = pending.app match
+      case None => ZIO.succeed(false)
+      case Some(returnTo) =>
+        // Where they were headed, from the gate's own signed state; "/" if it can't be read.
+        val path = core.signer.verify[AppState](Purpose.State, returnTo.state).toOption.fold("/")(_.returnTo.takeWhile(_ != '?'))
+        core.app(returnTo.app).fold(ZIO.succeed(false))(_.welcomes(email, path))
+    (for
+      allowed <- mayUse(email, pending)
+      ok      <- if !allowed then ZIO.succeed(false)
+                 else known.flatMap(k => if k then ZIO.succeed(true) else welcomed)
+      _       <- ZIO.unless(ok)(ZIO.logInfo("Not sending a sign-in link: not a known address") @@ ZIOAspect.annotated("stage", "email-send"))
+    yield ok).catchAllCause(cause =>
+      ZIO.logErrorCause("Couldn't check whether to email a sign-in link", cause) @@ ZIOAspect.annotated("stage", "email-send") as false
     )
 
   private def emailLink(raw: Option[String]): IO[String, EmailLink] =

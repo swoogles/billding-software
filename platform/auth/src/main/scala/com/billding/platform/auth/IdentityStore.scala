@@ -21,6 +21,9 @@ trait IdentityStore:
   /** Everyone who has signed in, most recently seen first. */
   def people: Task[List[Person]]
 
+  /** Whether this address has ever signed in (with Google or GitHub). */
+  def known(email: String): Task[Boolean] = people.map(_.exists(_.email == Grant.normalizeEmail(email)))
+
   /** Notes that `email` was turned away from `app` (again: the time moves to now). */
   def requestAccess(email: String, app: String): Task[Unit]
 
@@ -95,6 +98,13 @@ object IdentityStore:
         val requests = List.newBuilder[AccessRequest]
         while rows.next() do requests += AccessRequest(rows.getString(1), rows.getString(2), rows.getTimestamp(3).toInstant)
         requests.result()
+      }
+
+    override def known(email: String): Task[Boolean] =
+      withConnection("known") { c =>
+        val q = c.prepareStatement("SELECT 1 FROM auth.identities WHERE email = ? LIMIT 1")
+        q.setString(1, Grant.normalizeEmail(email))
+        q.executeQuery().next()
       }
 
     def dismissRequest(email: String, app: String): Task[Unit] =

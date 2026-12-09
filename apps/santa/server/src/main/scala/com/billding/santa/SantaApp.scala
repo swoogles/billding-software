@@ -39,6 +39,13 @@ object SantaApp extends HostedApp:
     backgroundColor = "#fbf7f2",
   )
 
+  /** Set once the app is up: who the app knows, for email sign-in. */
+  @volatile private var known: Option[SantaStore] = None
+
+  /** Anyone listed in an exchange may get an email sign-in link (family without Google included). */
+  override def welcomesByEmail(email: String, path: String): UIO[Boolean] =
+    known.fold(ZIO.succeed(false))(_.knows(Members.normalizeEmail(email)).orElseSucceed(false))
+
   /** Christmas is counted on Mountain time. */
   val Zone: ZoneId = ZoneId.of("America/Denver")
 
@@ -61,6 +68,7 @@ object SantaApp extends HostedApp:
   /** The routes, with the letter sender running in the background for as long as the scope. */
   def build(store: SantaStore, mailer: Option[Mailer], appUrl: String, spacing: SantaConfig.Spacing): ZIO[Scope, Nothing, Routes[Any, Response]] =
     for
+      _      <- ZIO.succeed { known = Some(store) }
       wake   <- Queue.sliding[Unit](1)
       sender  = mailer.map(Sender(store, _, appUrl, spacing, wake))
       _      <- ZIO.foreachDiscard(sender)(_.run.forkScoped)

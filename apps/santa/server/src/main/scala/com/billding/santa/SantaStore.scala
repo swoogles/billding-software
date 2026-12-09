@@ -40,6 +40,18 @@ final class SantaStore(ds: DataSource):
     while rs.next() do out += read(rs)
     out.result()
 
+  /** Whether `email` is anyone to this app: a member, an organizer, or in a draw. */
+  def knows(email: String): Task[Boolean] =
+    withConnection("knows") { c =>
+      val q = c.prepareStatement(
+        """SELECT EXISTS (SELECT 1 FROM members WHERE email = ?) OR EXISTS (SELECT 1 FROM exchanges WHERE organizer = ?)
+          |    OR EXISTS (SELECT 1 FROM assignments WHERE giver_email = ? OR receiver_email = ?)""".stripMargin
+      )
+      (1 to 4).foreach(q.setString(_, email))
+      val rs = q.executeQuery()
+      rs.next() && rs.getBoolean(1)
+    }
+
   // ---- The signed-in person's own view ---------------------------------------------------------
 
   def home(email: String, today: LocalDate): Task[List[ExchangeView]] =

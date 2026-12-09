@@ -36,6 +36,16 @@ object SayingsApp extends HostedApp:
 
   val Schema = "sayings"
 
+  /** Set once the app is up: its invites, for email sign-in. */
+  @volatile private var invites: Option[FamilyStore] = None
+
+  /** Someone opening a live invite link (/invite/<token>) may get an email sign-in link. */
+  override def welcomesByEmail(email: String, path: String): UIO[Boolean] =
+    (path, invites) match
+      case (s"/invite/$token", Some(store)) =>
+        Clock.instant.flatMap(now => store.invite(token).map(_.exists(i => i.usedAt.isEmpty && i.expiresAt.isAfter(now)))).orElseSucceed(false)
+      case _ => ZIO.succeed(false)
+
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       dir      <- ZIO.fromEither(dataDir(sys.env, isLocal(context))).mapError(configError).tapError(logConfigError)
@@ -50,6 +60,7 @@ object SayingsApp extends HostedApp:
       pool     <- Database.pool(settings.inSchema(Schema))
       _        <- Database.migrate(pool, Schema)
       families  = FamilyStore(pool)
+      _        <- ZIO.succeed { invites = Some(families) }
       adopted  <- families.adoptOrphans(
                     sys.env.get("SAYINGS_FAMILY_NAME").map(_.trim).filter(_.nonEmpty).getOrElse("Our family"),
                     childName(sys.env).map(n => (n, birthDate(sys.env))),

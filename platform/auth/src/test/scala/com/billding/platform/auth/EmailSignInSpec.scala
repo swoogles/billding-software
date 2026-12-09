@@ -27,6 +27,17 @@ object EmailSignInSpec extends ZIOSpecDefault:
   private val family     = echoApp("familyhello", "hello.family", Access.Members(Set("family")))
   private val conference = echoApp("conference", "conference", Access.SignedIn)
 
+  /** A SignedIn app that vouches for whoever opens its live invite link, /invite/ok. */
+  private val club = new HostedApp:
+    val name      = "club"
+    val subdomain = "club"
+    val access    = Access.SignedIn
+    override def welcomesByEmail(email: String, path: String) = ZIO.succeed(path == "/invite/ok")
+    def routes(context: AppContext) =
+      ZIO.succeed(Routes(Method.GET / trailing -> handler((r: Request) => Response.text(s"club sees ${SignedInUser.email(r).getOrElse("nobody")}"))))
+
+  private val Club = "http://club.localhost:8080"
+
   private val Family     = "http://hello.family.localhost:8080"
   private val Conference = "http://conference.localhost:8080"
   private val Auth       = "http://auth.localhost:8080"
@@ -34,15 +45,15 @@ object EmailSignInSpec extends ZIOSpecDefault:
   private val config = AuthConfig(Array.fill(32)(7.toByte), Set("bill@example.com"), None, None, devLogin = false,
     smtp = Some(SmtpSettings("smtp.example.com", 465, "sender@example.com", "pw", "sender@example.com", "Test")))
 
-  private def world(grants: Map[String, Set[String]], authConfig: AuthConfig = config) =
+  private def world(grants: Map[String, Set[String]], authConfig: AuthConfig = config, signedInBefore: List[String] = Nil) =
     for
       store   <- GrantStore.inMemory(grants)
-      ids     <- IdentityStore.inMemory()
+      ids     <- IdentityStore.inMemory(signedInBefore.map(e => VerifiedIdentity(e, "google", e, None)))
       mailer  <- Mailer.recording
       client  <- Client.default.build.map(_.get[Client])
-      core    <- CentralAuth.make(host, authConfig, store, ids, client, List(family, conference), Some(mailer))
+      core    <- CentralAuth.make(host, authConfig, store, ids, client, List(family, conference, club), Some(mailer))
       clients <- CentralAuth.clients(core, client)
-      routes  <- Host.build(host, List(AuthApp(core, clients), family, conference), AuthGate(core))
+      routes  <- Host.build(host, List(AuthApp(core, clients), family, conference, club), AuthGate(core))
     yield (routes, mailer)
 
   private val PendingField = """name="pending" value="([^"]+)"""".r
@@ -147,25 +158,45 @@ object EmailSignInSpec extends ZIOSpecDefault:
         sent             <- mailer.sent.get
       yield assertTrue(answer.status == Status.Ok, body.contains("Check your email"), sent.isEmpty)
     },
-    test("anyone may get a link for an app open to everyone signed in") {
+    test("a stranger's address gets no email, even for an app open to everyone signed in, and the same answer") {
       for
         (routes, mailer) <- world(Map.empty)
         b                <- browser(routes)
-        _                <- askForLink(b, s"$Conference/", "stranger@example.com")
+        (answer, body)   <- askForLink(b, s"$Conference/", "stranger@example.com")
+        sent             <- mailer.sent.get
+      yield assertTrue(answer.status == Status.Ok, body.contains("Check your email"), sent.isEmpty)
+    },
+    test("someone who has signed in before gets a link for an app open to everyone signed in") {
+      for
+        (routes, mailer) <- world(Map.empty, signedInBefore = List("regular@example.com"))
+        b                <- browser(routes)
+        _                <- askForLink(b, s"$Conference/", "regular@example.com")
         link             <- links(mailer).map(_.head._2)
         (_, _, landed)   <- useLink(b, link)
         body             <- text(landed)
-      yield assertTrue(body == "conference / sees stranger@example.com")
+      yield assertTrue(body == "conference / sees regular@example.com")
     },
-    test("repeated requests for one address send one email a minute") {
+    test("an app can vouch for someone new: opening its live invite link gets them a link, elsewhere nothing") {
       for
         (routes, mailer) <- world(Map.empty)
         b                <- browser(routes)
-        _                <- askForLink(b, s"$Conference/", "stranger@example.com")
-        _                <- askForLink(b, s"$Conference/", "stranger@example.com")
+        _                <- askForLink(b, s"$Club/elsewhere", "newcomer@example.com")
+        none             <- mailer.sent.get
+        _                <- askForLink(b, s"$Club/invite/ok", "newcomer@example.com")
+        link             <- links(mailer).map(_.head._2)
+        (_, _, landed)   <- useLink(b, link)
+        body             <- text(landed)
+      yield assertTrue(none.isEmpty, body == "club sees newcomer@example.com")
+    },
+    test("repeated requests for one address send one email a minute") {
+      for
+        (routes, mailer) <- world(Map.empty, signedInBefore = List("regular@example.com"))
+        b                <- browser(routes)
+        _                <- askForLink(b, s"$Conference/", "regular@example.com")
+        _                <- askForLink(b, s"$Conference/", "regular@example.com")
         afterTwo         <- mailer.sent.get.map(_.size)
         _                <- TestClock.adjust(61.seconds)
-        _                <- askForLink(b, s"$Conference/", "stranger@example.com")
+        _                <- askForLink(b, s"$Conference/", "regular@example.com")
         afterThree       <- mailer.sent.get.map(_.size)
       yield assertTrue(afterTwo == 1, afterThree == 2)
     },

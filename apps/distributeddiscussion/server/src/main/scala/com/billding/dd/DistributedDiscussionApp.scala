@@ -22,6 +22,17 @@ object DistributedDiscussionApp extends HostedApp:
   override val grantGives  = "Lets them start discussions (anyone signed in can join one by invite)"
   val access    = Access.SignedIn
 
+  /** Set once the app is up: whether an invite token is live, for email sign-in. */
+  @volatile private var inviteOpen: String => UIO[Boolean] = _ => ZIO.succeed(false)
+
+  /** Someone opening a live invite link (/join/<token>) may get an email sign-in link: that's how
+    * invitees without Google or GitHub join.
+    */
+  override def welcomesByEmail(email: String, path: String): UIO[Boolean] =
+    path match
+      case s"/join/$token" => inviteOpen(token)
+      case _               => ZIO.succeed(false)
+
   /** Its tables live in this schema of the shared database. */
   val Schema = "distributed_discussion"
 
@@ -36,6 +47,13 @@ object DistributedDiscussionApp extends HostedApp:
       _        <- Database.migrate(pool, Schema)
       _        <- ZIO.logInfo(s"Audio is kept in ${config.audioDir}")
       env      <- services.build.provideSomeLayer[Scope](ZLayer.succeed(pool) ++ ZLayer.succeed(config))
+      _        <- ZIO.succeed {
+                    inviteOpen = token =>
+                      (for
+                        link       <- env.get[InviteLinkRepo].findByToken(token)
+                        discussion <- ZIO.foreach(link)(l => env.get[DiscussionRepo].findById(l.discussionId))
+                      yield discussion.flatten.exists(d => !Set("closed", "published").contains(d.status))).orElseSucceed(false)
+                  }
     yield Api.routes.provideEnvironment(env)
 
   private def isLocal(context: AppContext) =
