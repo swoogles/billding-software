@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>Crested Butte Bus Schedule</title>
+    <link rel="stylesheet" href="styling/popup_nojs.css">
+    <link rel="stylesheet" href="styling/bulma.min.css">
+    <link rel="stylesheet" href="styling/style.css">
+    <link rel="icon" href="favicon.ico" type="image/x-icon" />
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/images/BILLDING_LogoMark-256.png">
+    <meta name="theme-color" content="white" />
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="CB Buses">
+    <meta name="msapplication-TileImage" content="images/hello-icon-144.png">
+    <meta name="msapplication-TileColor" content="#FFFFFF">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <script src="javascript/long-press-event.min.js" defer></script>
+    <!-- <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js"></script> -->
+    <script>
+        if (window.hasOwnProperty('OneSignalDeferred')) {
+            console.log("OneSignal available. Setting up Push logic.");
+            window.OneSignalDeferred = window.OneSignalDeferred || [];
+            OneSignalDeferred.push(function (OneSignal) {
+                OneSignal.init({
+                    appId: "71326ce8-7c5b-4e52-a993-cd32c0605ba9",
+                    notifyButton: {
+                        enable: true
+                    },
+                    serviceWorkerParam: { scope: "/push/onesignal/myCustomScope/" },
+                    serviceWorkerPath: "/push/onesignal/OneSignalSDKWorker.js",
+                });
+            });
+        } else {
+            console.log("Could not load OneSignal. Skipping push logic.");
+        }
+    </script>
+</head>
+
+<body>
+    <div id="landing-message" class="bill-box">
+        <p>
+            Loading CB Buses… On your first visit, stay connected until the app says “Available offline.”
+        </p>
+
+        <p>
+            If loading does not finish, reconnect and reload. Need help? <a
+                href="mailto: bill@billdingsoftware.com">bill@billdingsoftware.com</a>
+        </p>
+    </div>
+    <!-- Include Scala.js compiled code -->
+    <script type="module" src="/compiledJavascript/main.js"></script>
+</body>
+
+</html>

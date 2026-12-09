@@ -152,12 +152,46 @@ lazy val schoolServer = Apps.server("school")
   .settings(Apps.serves(schoolClient -> "school/client.js"))
 
 // ---------------------------------------------------------------------------------------------
+// cb-bus (apps/cbbus): the unofficial Crested Butte RTA bus schedule and trip planner. All in the
+// browser, from a bundled timetable, and usable offline; the server only serves its files.
+// ---------------------------------------------------------------------------------------------
+
+// The timetable, stops and plans, shared by the page and its service worker.
+lazy val cbbusCommon = (project in file("apps/cbbus/common"))
+  .enablePlugins(ScalaJSPlugin)
+  .settings(libraryDependencies ++= Seq(Deps.javaTimeJs, Deps.javaTimeJsTzdb))
+
+lazy val cbbusClient = Apps.client("cbbus")
+  .dependsOn(cbbusCommon)
+  .settings(
+    scalacOptions ++= Seq("-Xmax-inlines", "150"),
+    libraryDependencies ++= Seq(Deps.waypoint, Deps.animus),
+  )
+
+// Its own worker, not platform/pwa's: versioned caches, "Update app", and departure reminders.
+lazy val cbbusServiceworker = Apps.serviceWorker("cbbus")
+  .dependsOn(cbbusCommon)
+  .settings(Compile / sourceGenerators += CbBus.offlineManifest.taskValue)
+
+lazy val cbbusServer = Apps.server("cbbus")
+  .settings(Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}", cbbusServiceworker -> "cbbus/sw.js"))
+
+// End-to-end tests: Playwright drives the app through its real server. Alone:
+// `sbt cbbusE2e/test`.
+lazy val cbbusE2e = (project in file("apps/cbbus/e2e"))
+  .dependsOn(cbbusServer)
+  .settings(
+    libraryDependencies += Deps.playwright % Test,
+    Test / fork := true,
+  )
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
-  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer)
+  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer)
   .settings(
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.

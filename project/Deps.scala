@@ -26,6 +26,8 @@ object Deps {
     val laminar      = "17.2.0"
     val laminext     = "0.17.1"
     val animus       = "0.6.8"
+    val waypoint     = "9.0.0"
+    val javaTimeJs   = "2.6.0"
     val magnum       = "1.3.0"
     val postgres     = "42.7.4"
     val hikari       = "6.2.1"
@@ -57,6 +59,11 @@ object Deps {
   val laminar    = "com.raquo"            %% "laminar"     % V.laminar
   val laminextWs = "dev.laminext"         %% "websocket"   % V.laminext
   val animus     = "io.github.kitlangton" %% "animus"      % V.animus
+  /** Laminar's URL router (cb-bus). */
+  val waypoint   = "com.raquo"            %% "waypoint"    % V.waypoint
+  /** java.time in the browser, with the time zone database (cb-bus runs on Mountain Time). */
+  val javaTimeJs     = "io.github.cquiroz" %% "scala-java-time"      % V.javaTimeJs
+  val javaTimeJsTzdb = "io.github.cquiroz" %% "scala-java-time-tzdb" % V.javaTimeJs
 
   val magnum         = "com.augustnagro" %% "magnum"                    % V.magnum
   val postgres       = "org.postgresql"   % "postgresql"                % V.postgres
