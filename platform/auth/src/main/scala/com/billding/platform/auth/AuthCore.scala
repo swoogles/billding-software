@@ -120,9 +120,11 @@ object AuthCore:
   val SessionCookie = "bs_session"
   val StateCookie   = "bs_state"
 
-  /** Where an app receives its sign-in code, and where it signs out. */
+  /** Where an app receives its sign-in code, where it signs out, and the way to every app. */
   val CallbackPath = "/auth/callback"
   val LogoutPath   = "/auth/logout"
+  /** Every app's way back to the launcher, so apps link to it without knowing the domain. */
+  val AppsPath     = "/auth/apps"
 
   /** Where a members-only app serves MCP, and its protected resource metadata (RFC 9728). */
   val McpPath         = "/mcp"

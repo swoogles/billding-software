@@ -60,8 +60,15 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             path match
               case CallbackPath => Handler.fromZIO(callback(request, registered))
               case LogoutPath   => Handler.succeed(logout)
+              case AppsPath     => Handler.succeed(toLauncher)
               case _            => forwardAs(check(request, registered))
       }
+    )
+
+  /** The launcher, at the base domain. No sign-in check: it does its own. */
+  private def toLauncher: Response =
+    core.app(Launcher.Name).fold(Response.status(Status.NotFound))(l =>
+      Response.seeOther(URL.decode(l.callbackUrl.stripSuffix(CallbackPath) + "/").toOption.get)
     )
 
   /** RFC 9728: where this app's MCP server gets its tokens. */

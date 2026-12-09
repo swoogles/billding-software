@@ -324,6 +324,18 @@ object CentralAuthSpec extends ZIOSpecDefault:
         a           <- granted(admin)
       yield assertTrue(h == "true", g == "false", a == "true")
     },
+    test("every app's /auth/apps leads back to the launcher, signed in or not") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        fromFamily  <- b.send(Request.get(URL.decode(s"$Family/auth/apps").toOption.get))
+        fromSigned  <- b.send(Request.get(URL.decode(s"$Conference/auth/apps").toOption.get))
+      yield assertTrue(
+        fromFamily.status == Status.SeeOther,
+        location(fromFamily).contains(s"$Home/"),
+        location(fromSigned).contains(s"$Home/"),
+      )
+    },
     test("the privacy page that Google's consent screen links to is public") {
       for
         (routes, _) <- world(Map.empty)

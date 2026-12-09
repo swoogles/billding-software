@@ -1,5 +1,6 @@
 package com.billding.sayings
 
+import com.billding.platform.client.{AllApps, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -85,6 +86,7 @@ object Main:
     dom.window.addEventListener("hashchange", (_: dom.Event) => onView(viewOf()))
     dom.window.addEventListener("popstate", (_: dom.Event) => onView(viewOf()))
     loadMe()
+    Pwa.registerServiceWorker()
     render(dom.document.getElementById("app"), app)
 
   private def onView(v: View): Unit =
@@ -275,6 +277,7 @@ object Main:
   private def app: HtmlElement =
     div(
       cls := "page",
+      div(cls := "top-links", AllApps.link()),
       child <-- me.signal.combineWith(view.signal).map {
         case (_, View.Invited(token)) => invitePage(token)
         case (None, _)                => p(cls := "muted", "Loading…")

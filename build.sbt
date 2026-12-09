@@ -80,6 +80,24 @@ lazy val platformClaude = (project in file("platform/claude"))
     libraryDependencies ++= Seq(Deps.zio, Deps.anthropic),
   )
 
+// Installable apps: each app's manifest, offline service worker and icons, from a few facts.
+lazy val platformPwa = (project in file("platform/pwa"))
+  .settings(commonSettings)
+  .settings(
+    name := "platform-pwa",
+    libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp),
+  )
+
+// The browser half every app's client shares: service worker registration, the All apps link.
+lazy val platformClient = (project in file("platform/client"))
+  .enablePlugins(ScalaJSPlugin)
+  .settings(commonSettings)
+  .settings(
+    name := "platform-client",
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
+    libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
+  )
+
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
   .dependsOn(platformHosting, platformDb)
@@ -253,6 +271,7 @@ lazy val distributeddiscussionServer = (project in file("apps/distributeddiscuss
 
 lazy val sayingsClient = (project in file("apps/sayings/client"))
   .enablePlugins(ScalaJSPlugin)
+  .dependsOn(platformClient)
   .settings(commonSettings)
   .settings(
     name := "sayings-client",
@@ -267,7 +286,7 @@ lazy val sayingsClient = (project in file("apps/sayings/client"))
   )
 
 lazy val sayingsServer = (project in file("apps/sayings/server"))
-  .dependsOn(platformHosting, platformDb)
+  .dependsOn(platformPwa, platformHosting, platformDb)
   .settings(commonSettings)
   .settings(
     name := "sayings-server",
@@ -288,7 +307,7 @@ lazy val feastsShared =
 
 lazy val feastsClient = (project in file("apps/feasts/client"))
   .enablePlugins(ScalaJSPlugin)
-  .dependsOn(feastsShared.js)
+  .dependsOn(feastsShared.js, platformClient)
   .settings(commonSettings)
   .settings(
     name := "feasts-client",
@@ -303,7 +322,7 @@ lazy val feastsClient = (project in file("apps/feasts/client"))
   )
 
 lazy val feastsServer = (project in file("apps/feasts/server"))
-  .dependsOn(feastsShared.jvm, platformHosting, platformDb, platformClaude)
+  .dependsOn(platformPwa, feastsShared.jvm, platformHosting, platformDb, platformClaude)
   .settings(commonSettings)
   .settings(
     name := "feasts-server",
@@ -322,7 +341,7 @@ lazy val schoolShared =
 
 lazy val schoolClient = (project in file("apps/school/client"))
   .enablePlugins(ScalaJSPlugin)
-  .dependsOn(schoolShared.js)
+  .dependsOn(schoolShared.js, platformClient)
   .settings(commonSettings)
   .settings(
     name := "school-client",
@@ -337,7 +356,7 @@ lazy val schoolClient = (project in file("apps/school/client"))
   )
 
 lazy val schoolServer = (project in file("apps/school/server"))
-  .dependsOn(schoolShared.jvm, platformHosting, platformDb, platformClaude)
+  .dependsOn(platformPwa, schoolShared.jvm, platformHosting, platformDb, platformClaude)
   .settings(commonSettings)
   .settings(
     name := "school-server",
@@ -395,6 +414,8 @@ lazy val root = (project in file("."))
     platformDb,
     platformClaude,
     platformAuth,
+    platformPwa,
+    platformClient,
     openspacesShared.js,
     openspacesShared.jvm,
     openspacesClient,

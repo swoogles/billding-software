@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.client.{AllApps, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -153,9 +154,7 @@ object Main:
     dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
     loadCached()
     refresh()
-    // Opens with no signal once installed. Not on localhost, where it would only get in the way.
-    val sw = dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker
-    if !js.isUndefined(sw) && !dom.window.location.hostname.endsWith("localhost") then sw.register("/sw.js")
+    Pwa.registerServiceWorker()
     val root = dom.document.getElementById("root")
     root.innerHTML = ""
     render(root, app)
@@ -189,7 +188,7 @@ object Main:
       headerTag(
         cls := "bar",
         link(Route.Home(None, ""), cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 28, heightAttr := 28), " Family Feasts"),
-        span(cls := "bar-links", FullScreen.button("link"), a(href := "/auth/logout", cls := "link", "Sign out")),
+        span(cls := "bar-links", FullScreen.button("link"), AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
         CookMode.cookingBar(inCookMode = false),
       ),
       mainTag(

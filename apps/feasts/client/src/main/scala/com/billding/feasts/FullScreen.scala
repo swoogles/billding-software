@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.client.Pwa
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
@@ -20,12 +21,8 @@ object FullScreen:
   private def element: js.Dynamic =
     if has(doc, "fullscreenElement") then doc.fullscreenElement else doc.webkitFullscreenElement
 
-  private def fromHomeScreen =
-    dom.window.matchMedia("(display-mode: standalone)").matches ||
-      dom.window.navigator.asInstanceOf[js.Dynamic].standalone.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false)
-
   val offered: Boolean =
-    !fromHomeScreen && (doc.fullscreenEnabled.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false) ||
+    !Pwa.installed && (doc.fullscreenEnabled.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false) ||
       doc.webkitFullscreenEnabled.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false))
 
   val on: Var[Boolean] = Var(false)

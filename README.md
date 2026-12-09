@@ -20,6 +20,8 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 - `platform/hosting`: the `HostedApp` contract and the host that picks an app by the request's `Host` header.
 - `platform/auth`: central sign-in (the auth server, grants, and the gate in front of members-only apps).
 - `platform/db`: the shared Postgres pool; each app migrates its own schema from `classpath:db/<schema>`. An app whose SQL doesn't name its schema opens its pool with `DbSettings.inSchema(schema)`.
+- `platform/pwa`: makes an app installable and open with no signal. A `WebApp` (name, colors, share target or not) generates the manifest and service worker and serves the icons; also the app's `page` and other files.
+- `platform/client` (Scala.js): what every app's browser code shares: `Pwa.registerServiceWorker()`, and `AllApps.link()`, the way back to the launcher (every app behind sign-in redirects `/auth/apps` there).
 - `platform/claude`: Claude for any app (`Claude.fromEnv`, `ask`): the official SDK on `ANTHROPIC_API_KEY`, Haiku by default, with errors in plain words and each call's tokens logged.
 - Static files: every app's resources share one classpath in the host, so an app other than OpenSpaces keeps its files under its own resource folder (e.g. `resources/distributeddiscussion/`), not `public/`.
 - `host/`: the one deployable (`com.billding.host.Main`), listing every app. `Dockerfile` and `fly.toml` build and run it.
@@ -56,6 +58,11 @@ Settings are listed in `.env.example`.
 2. Add its subproject to `build.sbt` (depending on `platformHosting`), add it to the `host` project's `dependsOn` and to `root`'s aggregate.
 3. Add it to the `apps` list in `host/src/main/scala/com/billding/host/Main.scala`.
 4. Give it a `title` and `description`: the launcher at the base domain lists it for everyone allowed in.
+5. To make it installable (a Home Screen icon, opening with no signal):
+   - Give it a `WebApp` (see `FeastsApp.web`), serve `web.page` for its pages and add `++ web.routes`; its server depends on `platformPwa`.
+   - Put `index.html`, `icon.svg` and the rest in `src/main/resources/<folder>/`, and make the PNG icons with `node tools/pwa-icons.mjs <that folder> '<icon background color>'`.
+   - Copy the manifest and icon `<link>`s from Feasts' `index.html` into its `<head>`.
+   - Its client depends on `platformClient`, calls `Pwa.registerServiceWorker()` at startup, and puts `AllApps.link()` in its header.
 
 In production the wildcard certificate already covers `<subdomain>.billdingsoftware.com`; only a
 two-level subdomain such as `x.family` needs `fly certs add` (see [DEPLOY.md](DEPLOY.md)).

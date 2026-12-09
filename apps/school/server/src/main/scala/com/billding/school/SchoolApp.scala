@@ -3,6 +3,7 @@ package com.billding.school
 import com.billding.platform.claude.{Claude, ClaudeError}
 import com.billding.platform.db.{Database, DbSettings}
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -22,6 +23,17 @@ object SchoolApp extends HostedApp:
 
   val Schema = "school"
 
+  /** Installable, opens offline, and takes menu links from the share sheet. */
+  val web = WebApp(
+    folder          = "school",
+    name            = "School",
+    shortName       = "School",
+    description     = "What's for lunch at school, and more to come.",
+    themeColor      = "#1f3a5f",
+    backgroundColor = "#1f3a5f",
+    acceptsShares   = true,
+  )
+
   /** The school's days run on Gunnison time. */
   val Zone: ZoneId = ZoneId.of("America/Denver")
 
@@ -40,14 +52,9 @@ object SchoolApp extends HostedApp:
   private def logConfigError(e: Throwable)  = ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "school-config")
 
 final class Api(store: MenuStore, reader: Option[MenuReader]):
-  private def resource(path: String, contentType: MediaType, extra: Header*): Response =
-    Option(getClass.getClassLoader.getResourceAsStream(s"school/$path")) match
-      case Some(in) =>
-        val bytes = try in.readAllBytes() finally in.close()
-        Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType) +: extra))
-      case None => Response.text("Not found").status(Status.NotFound)
+  import SchoolApp.web
 
-  private val page = handler(resource("index.html", MediaType.text.html))
+  private val page = handler(web.page)
 
   private def json(status: Status, error: String) = Response.json(Map("error" -> error).toJson).status(status)
 
@@ -101,15 +108,9 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                         -> page,
     Method.GET / "share"                    -> page,
-    Method.GET / "client.js"                -> handler(resource("client.js", MediaType.application.javascript)),
-    Method.GET / "app.css"                  -> handler(resource("app.css", MediaType.text.css)),
-    Method.GET / "icon.svg"                 -> handler(resource("icon.svg", MediaType.image.`svg+xml`)),
-    Method.GET / "sw.js"                    -> handler(resource("sw.js", MediaType.application.javascript, Header.CacheControl.NoCache)),
-    Method.GET / "manifest.webmanifest"     -> handler(resource("manifest.webmanifest", MediaType("application", "manifest+json"))),
-    Method.GET / "icons" / string("file")   -> handler((file: String, _: Request) =>
-      if file.matches("""[a-z0-9-]+\.png""") then resource(s"icons/$file", MediaType.image.png) else Response.status(Status.NotFound)
-    ),
+    Method.GET / "client.js"                -> handler(web.resource("client.js", MediaType.application.javascript)),
+    Method.GET / "app.css"                  -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "lunch"            -> handler((_: Request) => handle("school-lunch")(lunch)),
     Method.POST / "api" / "menus"           -> handler((r: Request) => handle("school-menu")(addMenu(r))),
     Method.GET / "menus" / string("month") / "pdf" -> handler((m: String, _: Request) => handle("school-pdf")(pdf(m))),
-  )
+  ) ++ web.routes

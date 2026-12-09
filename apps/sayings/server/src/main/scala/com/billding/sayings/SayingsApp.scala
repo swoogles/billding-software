@@ -2,6 +2,7 @@ package com.billding.sayings
 
 import com.billding.platform.db.{Database, DbSettings}
 import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 
@@ -20,6 +21,18 @@ object SayingsApp extends HostedApp:
   val access    = Access.SignedIn
   // People in the family group can start a family without an invite, and join ours automatically.
   override val grantGroups: Set[String] = Set("family")
+
+  /** Installable, so a saying can be written down from the Home Screen the moment it's said. */
+  val web = WebApp(
+    folder          = "sayings",
+    name            = "Sayings",
+    shortName       = "Sayings",
+    description     = "The funny and sweet things your kids say.",
+    themeColor      = "#7a4bd1",
+    backgroundColor = "#f6f4fa",
+    // Its styles are in the page itself.
+    shell           = List("/client.js"),
+  )
 
   val Schema = "sayings"
 

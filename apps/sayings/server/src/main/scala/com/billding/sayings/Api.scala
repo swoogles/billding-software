@@ -32,12 +32,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   private def email(request: Request) =
     ZIO.fromOption(SignedInUser.email(request).map(_.toLowerCase)).orElse(refuse(Status.Unauthorized, "not signed in"))
 
-  private def resource(path: String, contentType: MediaType): Response =
-    Option(getClass.getClassLoader.getResourceAsStream(s"sayings/$path")) match
-      case Some(in) =>
-        val bytes = try in.readAllBytes() finally in.close()
-        Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType)))
-      case None => Response.text("Not found").status(Status.NotFound)
+  import SayingsApp.web
 
   private def uuid(raw: String, what: String) =
     ZIO.fromOption(Try(UUID.fromString(raw)).toOption).orElse(refuse(Status.NotFound, s"no such $what"))
@@ -374,12 +369,12 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       ),
     )
 
-  private val page = handler(resource("index.html", MediaType.text.html))
+  private val page = handler(web.page)
 
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                                   -> page,
-    Method.GET / "invite" / string("token")           -> handler((_: String, _: Request) => resource("index.html", MediaType.text.html)),
-    Method.GET / "client.js"                          -> handler(resource("client.js", MediaType.application.javascript)),
+    Method.GET / "invite" / string("token")           -> handler((_: String, _: Request) => web.page),
+    Method.GET / "client.js"                          -> handler(web.resource("client.js", MediaType.application.javascript)),
     Method.GET / "api" / "me"                         -> handler((r: Request) => handle("sayings-me")(me(r))),
     Method.POST / "api" / "families"                  -> handler((r: Request) => handle("sayings-family")(createFamily(r))),
     Method.PUT / "api" / "families" / string("f")     -> handler((f: String, r: Request) => handle("sayings-family")(renameFamily(f, r))),
@@ -410,7 +405,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
     Method.DELETE / "api" / "families" / string("f") / "entries" / string("e") ->
       handler((f: String, e: String, r: Request) => handle("sayings-delete")(delete(f, e, r))),
     Method.GET / "photos" / string("id")                       -> handler((id: String, r: Request) => handle("sayings-photo")(photo(id, r))),
-  )
+  ) ++ web.routes
 
 object Api:
   val MaxPhotoBytes: Int = 9 * 1024 * 1024

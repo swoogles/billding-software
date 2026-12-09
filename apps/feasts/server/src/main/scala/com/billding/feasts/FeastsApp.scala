@@ -3,6 +3,7 @@ package com.billding.feasts
 import com.billding.platform.claude.{Claude, ClaudeError}
 import com.billding.platform.db.{Database, DbSettings}
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -19,6 +20,17 @@ object FeastsApp extends HostedApp:
 
   val Schema = "feasts"
 
+  /** Installable, opens offline, and takes recipe links from the share sheet. */
+  val web = WebApp(
+    folder          = "feasts",
+    name            = "Family Feasts",
+    shortName       = "Feasts",
+    description     = "Our recipes, and the grocery list that goes with them.",
+    themeColor      = "#f6f4ee",
+    backgroundColor = "#2f4a3a",
+    acceptsShares   = true,
+  )
+
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(p => IllegalStateException(s"Feasts settings: $p"))
@@ -34,12 +46,7 @@ object FeastsApp extends HostedApp:
 
 /** The pages (one client-side app) and the recipe API. */
 final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
-  private def resource(path: String, contentType: MediaType, extra: Header*): Response =
-    Option(getClass.getClassLoader.getResourceAsStream(s"feasts/$path")) match
-      case Some(in) =>
-        val bytes = try in.readAllBytes() finally in.close()
-        Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType) +: extra))
-      case None => Response.text("Not found").status(Status.NotFound)
+  import FeastsApp.web
 
   /** What the phone sends to import: a link, or photos of the pages. */
   private final case class ImportRequest(url: Option[String] = None, photos: Option[List[RecipePhoto]] = None)
@@ -67,7 +74,7 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
           case _ => ZIO.succeed(json(Status.BadRequest, s"Send a link, or between 1 and ${ClaudeReader.MaxPhotos} photos."))
         }
 
-  private val page = handler(resource("index.html", MediaType.text.html))
+  private val page = handler(web.page)
 
   private def json(status: Status, error: String) = Response.json(Map("error" -> error).toJson).status(status)
 
@@ -110,20 +117,13 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
     // Client-side routes all load the same page.
     Method.GET / ""                                -> page,
     Method.GET / "tags"                            -> page,
-    Method.GET / "recipes" / string("id")          -> handler((_: String, _: Request) => resource("index.html", MediaType.text.html)),
+    Method.GET / "recipes" / string("id")          -> handler((_: String, _: Request) => web.page),
     Method.GET / "recipes" / string("id") / string("view") ->
-      handler((_: String, _: String, _: Request) => resource("index.html", MediaType.text.html)),
+      handler((_: String, _: String, _: Request) => web.page),
     Method.GET / "share"                           -> page,
-    Method.GET / "client.js"                       -> handler(resource("client.js", MediaType.application.javascript)),
-    // The service worker checks for itself on every launch, so it must never come from a cache.
-    Method.GET / "sw.js"                           -> handler(resource("sw.js", MediaType.application.javascript, Header.CacheControl.NoCache)),
-    Method.GET / "manifest.webmanifest"            -> handler(resource("manifest.webmanifest", MediaType("application", "manifest+json"))),
-    Method.GET / "icons" / string("file")          -> handler((file: String, _: Request) =>
-      if file.matches("""[a-z0-9-]+\.png""") then resource(s"icons/$file", MediaType.image.png) else Response.status(Status.NotFound)
-    ),
+    Method.GET / "client.js"                       -> handler(web.resource("client.js", MediaType.application.javascript)),
     Method.POST / "api" / "import"                 -> handler((r: Request) => handle("feasts-import")(importRecipe(r))),
-    Method.GET / "app.css"                         -> handler(resource("app.css", MediaType.text.css)),
-    Method.GET / "icon.svg"                        -> handler(resource("icon.svg", MediaType.image.`svg+xml`)),
+    Method.GET / "app.css"                         -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "me"                      -> handler((r: Request) =>
       Response.json(Map("email" -> SignedInUser.email(r).getOrElse("")).toJson)
     ),
@@ -136,4 +136,4 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
     Method.GET / "api" / "recipes" / string("id")  -> handler((id: String, _: Request) =>
       handle("feasts-get")(store.find(id).map(_.fold(Response.json("""{"error":"no such recipe"}""").status(Status.NotFound))(r => Response.json(r.toJson))))
     ),
-  )
+  ) ++ web.routes

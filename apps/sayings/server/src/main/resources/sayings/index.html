@@ -5,12 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sayings</title>
   <meta name="theme-color" content="#7a4bd1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sayings">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
+  <!-- With credentials: the app sits behind sign-in, and a manifest is fetched without them otherwise. -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <style>
     :root { color-scheme: light dark; --accent: #7a4bd1; --accent-soft: #efe7fb; --line: #e2e2e2; --muted: #777; --card: #fff; }
     @media (prefers-color-scheme: dark) { :root { --accent: #b59af0; --accent-soft: #2d2342; --line: #3a3a3a; --card: #1e1e1e; } }
     body { background: #f6f4fa; }
     @media (prefers-color-scheme: dark) { body { background: #121212; } }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; line-height: 1.45; }
+    .top-links { display: flex; justify-content: flex-end; font-size: .85rem; padding-top: env(safe-area-inset-top, 0px); }
+    .top-links a { color: var(--muted); text-decoration: none; }
     .page { max-width: 36rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
     h1 { font-size: 1.6rem; margin: .5rem 0 1rem; color: var(--accent); }
     .compose textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 1.05rem; padding: .7rem;
