@@ -27,6 +27,10 @@ From the repo root, with `main` checked out and tests passing:
 fly deploy --ha=false --build-arg GIT_SHA=$(git rev-parse HEAD)
 ```
 
+Fly's remote builders have been hanging in the Scala.js and Tailwind steps. If `fly deploy`
+sits on one sbt step for more than a few minutes, stop it and run `tools/deploy.sh`: it builds
+the app with local Docker and has Fly build only the runtime image around it.
+
 The image builds on Fly's remote builder (sbt and the Scala.js bundles included, about 10 minutes
 cold). Every schema migrates on startup. Watch it come up with `fly logs`: a bad setting stops startup
 with a log line naming the variable (`stage=host-config`, `auth-config`, `dd-config`).

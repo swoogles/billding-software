@@ -199,17 +199,16 @@ lazy val openspacesServer = (project in file("apps/openspaces/server"))
     // uses the stylesheet the last local build wrote to src/main/prebuilt instead. Every local
     // build refreshes that copy: commit it with the change that altered it.
     tailwind4sCompile / skip := tailwindPrebuilt,
-    Compile / unmanagedResourceDirectories ++=
-      (if (tailwindPrebuilt) Seq(baseDirectory.value / "src" / "main" / "prebuilt") else Nil),
     Compile / resources := {
-      val all = (Compile / resources).value
-      val managed = (Compile / resourceManaged).value
-      if (tailwindPrebuilt)
-        // A copy compiled by an earlier, non-prebuilt build in the same target/ would clash.
-        all.filterNot(f => f.getPath.startsWith(managed.getPath) && f.getName == "styles.css")
-      else {
+      val kept = baseDirectory.value / "src" / "main" / "prebuilt" / "public" / "styles.css"
+      val all  = (Compile / resources).value
+      val out  = (Compile / resourceManaged).value / "public" / "styles.css"
+      if (tailwindPrebuilt) {
+        // Where Tailwind would have written it, so there's one copy, whatever target/ holds.
+        IO.copyFile(kept, out)
+        (all.filterNot(_.getName == "styles.css") :+ out).distinct
+      } else {
         all.find(f => f.getPath.replace('\\', '/').endsWith("public/styles.css")).foreach { compiled =>
-          val kept = baseDirectory.value / "src" / "main" / "prebuilt" / "public" / "styles.css"
           if (!kept.exists || IO.read(kept) != IO.read(compiled)) IO.copyFile(compiled, kept)
         }
         all
