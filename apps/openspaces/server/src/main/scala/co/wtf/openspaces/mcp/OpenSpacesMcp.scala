@@ -18,22 +18,21 @@ import zio.http.*
 import zio.schema.*
 import zio.schema.annotation.description
 
-/** A read-only MCP server at `/mcp`, so an assistant can answer questions about the event:
-  * what topics are proposed, what's scheduled where, and which activities, lightning talks and
-  * hackathon projects exist.
+/** The MCP server at `/mcp`, so an assistant can answer questions about the event (what topics
+  * are proposed, what's scheduled where, and which activities, lightning talks and hackathon
+  * projects exist) and do anything the web app lets the caller do ([[WriteTools]]).
   *
   * Callers authenticate through central sign-in: the gate in front of `/mcp` only lets through
   * bearer tokens auth.<domain> issued for OpenSpaces' MCP, and says who the caller is. Here the
   * caller must also be an approved user or an admin, like the WebSocket. Tools that answer "my
-  * ..." questions read the caller from [[caller]].
-  * No tool changes data.
+  * ..." questions, and every write, use the caller from [[caller]].
   */
 object OpenSpacesMcp:
 
   /** Everything the MCP routes need. */
   type Env = UserRepository & AdminConfig & DiscussionStore & ActivityService &
     LightningTalkService & HackathonProjectService & WeatherService & co.wtf.openspaces.auth.AuthenticatedTicketService &
-    co.wtf.openspaces.ChaosControl
+    co.wtf.openspaces.ChaosControl & co.wtf.openspaces.SessionService
 
   /** The person whose token is on the current request, for tools that answer "my ..." questions.
     * zio-http-mcp only fills in `ctx.principal` in OAuth mode (`.auth(...)`), which GitHub tokens
@@ -65,14 +64,14 @@ object OpenSpacesMcp:
   case class ScheduleDay(day: String, times: List[ScheduledTime]) derives Schema
   case class Schedule(days: List[ScheduleDay]) derives Schema
 
-  case class ActivityView(description: String, creator: String, eventTime: String, members: List[String], slackThreadUrl: Option[String])
+  case class ActivityView(id: Long, description: String, creator: String, eventTime: String, members: List[String], slackThreadUrl: Option[String])
       derives Schema
   case class Activities(activities: List[ActivityView]) derives Schema
 
-  case class LightningTalkView(speaker: String, night: Option[String], slot: Option[Int], slackThreadUrl: Option[String]) derives Schema
+  case class LightningTalkView(id: Long, speaker: String, night: Option[String], slot: Option[Int], slackThreadUrl: Option[String]) derives Schema
   case class LightningTalks(talks: List[LightningTalkView]) derives Schema
 
-  case class ProjectView(title: String, owner: String, members: List[String], slackThreadUrl: Option[String]) derives Schema
+  case class ProjectView(id: Long, title: String, owner: String, members: List[String], slackThreadUrl: Option[String]) derives Schema
   case class Projects(projects: List[ProjectView]) derives Schema
 
   case class MySchedule(
@@ -152,13 +151,13 @@ object OpenSpacesMcp:
     Topics(sorted.filter(t => words.forall(w => s"${t.title} ${t.facilitator}".toLowerCase.contains(w))))
 
   private def activityView(a: Activity): ActivityView =
-    ActivityView(a.descriptionText, a.creatorName, a.eventTime.toString, a.members.map(_.person.unwrap), a.slackThreadUrl)
+    ActivityView(a.id.unwrap, a.descriptionText, a.creatorName, a.eventTime.toString, a.members.map(_.person.unwrap), a.slackThreadUrl)
 
   private def talkView(p: LightningTalkProposal): LightningTalkView =
-    LightningTalkView(p.speakerName, p.assignment.map(_.night.toString), p.assignment.map(_.slot.unwrap), p.slackThreadUrl)
+    LightningTalkView(p.id.unwrap, p.speakerName, p.assignment.map(_.night.toString), p.assignment.map(_.slot.unwrap), p.slackThreadUrl)
 
   private def projectView(p: HackathonProject): ProjectView =
-    ProjectView(p.title.unwrap, p.ownerDisplayName.getOrElse(p.owner.unwrap), p.members.map(_.person.unwrap), p.slackThreadUrl)
+    ProjectView(p.id.unwrap, p.title.unwrap, p.ownerDisplayName.getOrElse(p.owner.unwrap), p.members.map(_.person.unwrap), p.slackThreadUrl)
 
   /** Everything `person` is part of, in time order where there is a time. */
   def mySchedule(
@@ -337,11 +336,14 @@ object OpenSpacesMcp:
       .auth(gateAuth(baseUrl))
       .withExtensions(extensions)
       .instructions(
-        "Read-only view of an open-space unconference: proposed discussion topics and their votes, " +
-          "the room/time schedule, social activities, lightning talks and hackathon projects. " +
+        "An open-space unconference: proposed discussion topics and their votes, the room/time " +
+          "schedule, social activities, lightning talks and hackathon projects. " +
           "Times are the event's local time. For questions about the user's own plans (\"my sessions\", " +
           "\"what am I in\"), use my_schedule; it knows who the user is from their token. To show the " +
-          "schedule itself, use show_schedule.",
+          "schedule itself, use show_schedule. The other tools act as the user, exactly as they could in " +
+          "the app: propose and vote on topics, schedule them, create and join activities and hackathon " +
+          "projects, sign up for a lightning talk. Everyone sees the change at once, so do what the user " +
+          "asked and no more. The list tools give the ids the write tools take.",
       )
       .tool(scheduleApp.showSchedule)
       .tool(scheduleApp.scheduleState)
@@ -356,6 +358,27 @@ object OpenSpacesMcp:
       .tool(listActivities)
       .tool(listLightningTalks)
       .tool(listHackathonProjects)
+      // Writes: everything the web app lets the caller do.
+      .tool(WriteTools.proposeTopic)
+      .tool(WriteTools.voteOnTopic)
+      .tool(WriteTools.renameTopic)
+      .tool(WriteTools.scheduleTopic)
+      .tool(WriteTools.unscheduleTopic)
+      .tool(WriteTools.swapTopics)
+      .tool(WriteTools.lockTopicTime)
+      .tool(WriteTools.createActivity)
+      .tool(WriteTools.setActivityInterest)
+      .tool(WriteTools.updateActivity)
+      .tool(WriteTools.deleteActivity)
+      .tool(WriteTools.setLightningTalk)
+      .tool(WriteTools.drawLightningTalks)
+      .tool(WriteTools.createProject)
+      .tool(WriteTools.joinProject)
+      .tool(WriteTools.leaveProject)
+      .tool(WriteTools.renameProject)
+      .tool(WriteTools.deleteProject)
+      .tool(WriteTools.shareLocation)
+      .tool(WriteTools.stopSharingLocation)
 
   /** zio-http-mcp fills in `ctx.principal` (which, among other things, owns webhook
     * subscriptions) only in OAuth mode. The gate has done the real OAuth, so [[routes]] hands the

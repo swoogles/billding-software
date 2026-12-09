@@ -1,4 +1,6 @@
 service billding-software on scala {
+  call add-menu-url
+  call api.anthropic.com
   call api.github.com
   call api.open-meteo.com
   call client-id
@@ -11,6 +13,8 @@ service billding-software on scala {
   write database-url
 }
 store database-url on postgres outside
+external add-menu-url outside
+external api.anthropic.com outside
 external api.github.com outside
 external api.open-meteo.com outside
 external client-id outside

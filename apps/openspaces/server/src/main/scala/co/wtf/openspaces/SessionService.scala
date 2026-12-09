@@ -474,6 +474,38 @@ case class SessionService(
       )
     yield ()
 
+  // ---- Acting for someone who isn't on a WebSocket (the MCP server) ----
+  //
+  // The same checks as the socket (see isAuthorizedFor) and the same apply/publish path, so
+  // everyone's open app updates live and Slack hears about it. What's returned includes a
+  // Rejected/Unauthorized result, which only the caller sees.
+
+  def actFor(person: Person, action: DiscussionAction): Task[List[DiscussionActionConfirmed]] =
+    actFor(discussions, person, action)
+
+  def actFor(person: Person, action: ActivityAction): Task[List[ActivityActionConfirmed]] =
+    actFor(activities, person, action)
+
+  def actFor(person: Person, action: LightningTalkAction): Task[List[LightningTalkActionConfirmed]] =
+    actFor(lightningTalks, person, action)
+
+  def actFor(person: Person, action: HackathonProjectAction): Task[List[HackathonProjectActionConfirmed]] =
+    actFor(hackathonProjects, person, action)
+
+  /** Share or stop sharing `person`'s location. Only their own; false if not allowed. */
+  def shareLocationFor(person: Person, action: LocationAction): Task[Boolean] =
+    if action.actor != person then ZIO.succeed(false)
+    else
+      isAuthorizedFor(person, action).flatMap { ok =>
+        ZIO.when(ok)(locationService.applyAction(action).flatMap(r => broadcastToAll(LocationActionConfirmedMessage(r)))).as(ok)
+      }
+
+  private def actFor[A <: ActorAction, C](entity: EntityChannel[A, C], person: Person, action: A): Task[List[C]] =
+    (if action.actor == person then isAuthorizedFor(person, action) else ZIO.succeed(false)).flatMap { ok =>
+      if ok then entity.applyAction(action).tap(ZIO.foreachDiscard(_)(publish(entity, _, None)))
+      else ZIO.succeed(List(entity.unauthorized(action)))
+    }
+
   /** Apply an action and broadcast to all clients + Slack. Used by scheduler. */
   def applyAndBroadcast(action: DiscussionAction): Task[DiscussionActionConfirmed] =
     for
@@ -526,14 +558,19 @@ case class SessionService(
   ): Task[Boolean] =
     import neotype.unwrap
     channelRegistry.get.map(_.connected.get(channel)).flatMap {
-      case Some(user) if user == action.actor =>
-        val username = user.unwrap
-        if adminConfig.isAdmin(username) then ZIO.succeed(true)
-        else if requiresAdmin(action) then ZIO.succeed(false)
-        else userRepository.isApproved(username)
-      case _ =>
-        ZIO.succeed(false)
+      case Some(user) if user == action.actor => isAuthorizedFor(user, action)
+      case _                                  => ZIO.succeed(false)
     }
+
+  /** `user` (already known to be the action's actor) is approved, or an admin, and admin-only
+    * actions come from an admin.
+    */
+  private def isAuthorizedFor(user: Person, action: ActorAction): Task[Boolean] =
+    import neotype.unwrap
+    val username = user.unwrap
+    if adminConfig.isAdmin(username) then ZIO.succeed(true)
+    else if requiresAdmin(action) then ZIO.succeed(false)
+    else userRepository.isApproved(username)
 
   private def requiresAdmin(action: ActorAction): Boolean =
     action match

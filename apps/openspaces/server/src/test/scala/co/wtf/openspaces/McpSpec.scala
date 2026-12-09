@@ -64,11 +64,11 @@ object McpSpec extends ZIOSpecDefault:
         body    <- pending.body.asString
       yield assertTrue(pending.status == Status.Forbidden, body.contains("isn't approved"))
     },
-    test("an approved user sees the read-only tools") {
+    test("an approved user sees the read tools (McpWriteSpec covers the write tools)") {
       for json <- rpc("tools/list", token = Some("test_token_alice"))
       yield
         val names = field(json, "result", "tools").flatMap(_.asArray).toList.flatten.flatMap(t => field(t, "name")).collect { case Json.Str(n) => n }
-        assertTrue(names.toSet == Set("my_schedule", "find_topics", "list_topics", "get_schedule", "weather_forecast", "list_activities", "list_lightning_talks", "list_hackathon_projects", "show_schedule", "schedule_state", "live_ticket", "set_chaos"))
+        assertTrue(Set("my_schedule", "find_topics", "list_topics", "get_schedule", "weather_forecast", "list_activities", "list_lightning_talks", "list_hackathon_projects", "show_schedule", "schedule_state", "live_ticket", "set_chaos").subsetOf(names.toSet))
     },
     test("list_topics filters by scheduled and reports the room") {
       for
@@ -198,6 +198,11 @@ object McpSpec extends ZIOSpecDefault:
     TestLayers.lightningTalkServiceLayer,
     TestLayers.hackathonProjectServiceLayer,
     TestLayers.userRepositoryLayer, // usernames starting with "pending" are not approved
+    TestLayers.locationServiceLayer,
+    TestLayers.slackNotifierLayer,
+    TestLayers.confirmedActionRepositoryLayer,
+    TestLayers.discussionRepositoryLayer,
+    SessionService.layer,
     co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
     ZLayer.succeed(AdminConfig(Set("boss"), "access-requests")),
     // A stand-in forecast: one snowy day per requested day, starting at `start`.
