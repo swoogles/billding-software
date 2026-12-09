@@ -34,8 +34,13 @@ object CookMode:
     div(
       cls := "cook",
       onMountUnmountCallback(
-        _ => { Cooking.start(id, recipe.title); WakeLock.hold(); watchSize.observe(slideBox.ref) },
-        _ => { WakeLock.release(); watchSize.disconnect() },
+        _ => { Cooking.start(id, recipe.title); WakeLock.hold(); FullScreen.enterForCooking(); watchSize.observe(slideBox.ref) },
+        _ => {
+          WakeLock.release()
+          watchSize.disconnect()
+          // Switching dishes remounts cook mode; only leaving it altogether ends full screen.
+          dom.window.setTimeout(() => if !Main.cooking then FullScreen.leaveCooking(), 0)
+        },
       ),
       CookText.chosen.signal --> (_ => fit()),
       slide.signal --> (n => Cooking.remember(id, n)),

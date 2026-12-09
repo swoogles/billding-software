@@ -64,6 +64,10 @@ object Main:
   private val route = Var(parseRoute())
 
   /** Moves to a page. `replace` for typing in search, so Back isn't one letter at a time. */
+  private[feasts] def cooking: Boolean = route.now() match
+    case Route.Cook(_) => true
+    case _             => false
+
   private[feasts] def go(next: Route, replace: Boolean = false): Unit =
     if replace then dom.window.history.replaceState(null, "", urlOf(next))
     else

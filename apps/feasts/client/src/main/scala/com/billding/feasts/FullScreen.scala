@@ -5,7 +5,8 @@ import org.scalajs.dom
 
 import scala.scalajs.js
 
-/** Hides the browser's tabs and address bar, for a tablet propped up in the kitchen. The whole
+/** Hides the browser's tabs and address bar, for a tablet propped up in the kitchen; cook mode
+  * does it by itself. The whole
   * page goes full screen, so moving between recipes and cook mode keeps it. Safari on iPad
   * only has the prefixed calls before 16.4. Not offered where it can't work (iPhone Safari) or
   * isn't needed (opened from the Home Screen, which already has no browser bars).
@@ -40,7 +41,25 @@ object FullScreen:
         result.asInstanceOf[js.Promise[Any]].`then`[Unit]((_: Any) => (), (e: Any) => dom.console.warn(s"full screen: refused: $e"))
     }
 
+  // Whether cook mode turned it on, so closing cook mode turns it off only then.
+  private var forCooking = false
+
+  /** Cook mode opens from a tap, which is what browsers ask for before going full screen. Opened
+    * any other way (a reload), the browser refuses and cooking carries on as it is.
+    */
+  def enterForCooking(): Unit =
+    if offered && !on.now() then
+      forCooking = true
+      call(root, "requestFullscreen", "webkitRequestFullscreen")
+
+  def leaveCooking(): Unit =
+    if forCooking then
+      forCooking = false
+      if on.now() then call(doc, "exitFullscreen", "webkitExitFullscreen")
+
   def toggle(): Unit =
+    forCooking = false
+
     if on.now() then call(doc, "exitFullscreen", "webkitExitFullscreen")
     else call(root, "requestFullscreen", "webkitRequestFullscreen")
 
