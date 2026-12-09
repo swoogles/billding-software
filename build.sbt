@@ -184,6 +184,9 @@ lazy val openspacesServiceworker = (project in file("apps/openspaces/servicework
   )
 
 // OpenSpaces' server side, as a HostedApp. It runs inside the host (host/), not on its own.
+/** Set in the Docker build: use OpenSpaces' committed stylesheet instead of running Tailwind. */
+lazy val tailwindPrebuilt = sys.env.get("TAILWIND_PREBUILT").contains("true")
+
 lazy val openspacesServer = (project in file("apps/openspaces/server"))
   .enablePlugins(Tailwind4sPlugin)
   .dependsOn(openspacesShared.jvm, platformHosting)
@@ -192,6 +195,26 @@ lazy val openspacesServer = (project in file("apps/openspaces/server"))
     // public/styles.css is compiled from src/main/tailwind, with the client's classes too.
     tailwind4sScan += (openspacesClient / Compile / classDirectory).value,
     tailwind4sScan := tailwind4sScan.dependsOn(openspacesClient / Compile / compile).value,
+    // Fly's builders hang running Tailwind's compiler, so the Docker build (TAILWIND_PREBUILT=true)
+    // uses the stylesheet the last local build wrote to src/main/prebuilt instead. Every local
+    // build refreshes that copy: commit it with the change that altered it.
+    tailwind4sCompile / skip := tailwindPrebuilt,
+    Compile / unmanagedResourceDirectories ++=
+      (if (tailwindPrebuilt) Seq(baseDirectory.value / "src" / "main" / "prebuilt") else Nil),
+    Compile / resources := {
+      val all = (Compile / resources).value
+      val managed = (Compile / resourceManaged).value
+      if (tailwindPrebuilt)
+        // A copy compiled by an earlier, non-prebuilt build in the same target/ would clash.
+        all.filterNot(f => f.getPath.startsWith(managed.getPath) && f.getName == "styles.css")
+      else {
+        all.find(f => f.getPath.replace('\\', '/').endsWith("public/styles.css")).foreach { compiled =>
+          val kept = baseDirectory.value / "src" / "main" / "prebuilt" / "public" / "styles.css"
+          if (!kept.exists || IO.read(kept) != IO.read(compiled)) IO.copyFile(compiled, kept)
+        }
+        all
+      }
+    },
     name := "openspaces-server",
     // The E2E and WebSocket suites load the JS bundles from the server's resources, which git
     // doesn't track, so every test run (test, testOnly, testQuick) builds them first.

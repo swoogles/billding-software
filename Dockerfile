@@ -12,6 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV SBT_OPTS="-Xmx3g -Xss4m"
+# Fly's builders hang in Tailwind's compiler: use OpenSpaces' committed stylesheet (see build.sbt).
+ENV TAILWIND_PREBUILT=true
 # sbt 2's launcher normally runs a thin client and leaves an sbt server running in the background.
 # In a build step we want one foreground JVM that exits with the step: `sbt --server`.
 
