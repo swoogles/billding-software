@@ -45,7 +45,7 @@ object SignedInUser:
 
   /** What the gate adds to a request it lets through. */
   def claim(request: Request, email: String, githubLogin: Option[String], granted: Boolean = false, admin: Boolean = false): Request =
-    val claimed = stripClaims(request).addHeader(HeaderName, email)
+    val claimed = stripClaims(request).addHeader(HeaderName, Emails.canonical(email))
     val withAdmin = if admin then claimed.addHeader(AdminHeader, "true") else claimed
     val withGrant = if granted then withAdmin.addHeader(GrantedHeader, "true") else withAdmin
     githubLogin.foldLeft(withGrant)((r, login) => r.addHeader(GitHubLoginHeader, login))

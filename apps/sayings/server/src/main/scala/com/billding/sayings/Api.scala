@@ -30,7 +30,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
     }
 
   private def email(request: Request) =
-    ZIO.fromOption(SignedInUser.email(request).map(_.toLowerCase)).orElse(refuse(Status.Unauthorized, "not signed in"))
+    ZIO.fromOption(SignedInUser.email(request).map(com.billding.platform.hosting.Emails.canonical)).orElse(refuse(Status.Unauthorized, "not signed in"))
 
   import SayingsApp.web
 
@@ -150,9 +150,9 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   private def removeMember(raw: String, who: String, request: Request) =
     for
       (id, me) <- member(raw, request)
-      ok       <- families.removeMember(id, who.toLowerCase)
+      ok       <- families.removeMember(id, com.billding.platform.hosting.Emails.canonical(who))
       _        <- refuse(Status.Conflict, "A family needs at least one member.").unless(ok)
-      _        <- ZIO.logInfo("Member removed") @@ ZIOAspect.annotated("stage" -> "sayings-member", "by" -> me, "removed" -> who.toLowerCase)
+      _        <- ZIO.logInfo("Member removed") @@ ZIOAspect.annotated("stage" -> "sayings-member", "by" -> me, "removed" -> com.billding.platform.hosting.Emails.canonical(who))
     yield Response.status(Status.NoContent)
 
   // ---- Invite links ----

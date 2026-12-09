@@ -350,6 +350,21 @@ object CentralAuthSpec extends ZIOSpecDefault:
         location(fromSigned).contains(s"$Home/"),
       )
     },
+    test("a Gmail address is one person whatever its dots: granted one way, signed in another") {
+      for
+        (routes, _) <- world(Map("Hali.Frasure@gmail.com" -> Set("group:family")))
+        b           <- browser(routes)
+        page        <- signIn(b, Family, "halifrasure@googlemail.com")
+        body        <- text(page)
+        other       <- browser(routes)
+        dotted      <- signIn(other, Family, "h.a.l.i.frasure@gmail.com").flatMap(text)
+      yield assertTrue(
+        page.status == Status.Ok,
+        body == "familyhello sees halifrasure@gmail.com",
+        dotted == "familyhello sees halifrasure@gmail.com",
+        com.billding.platform.hosting.Emails.canonical(" Bill.F+santa@Example.com ") == "bill.f+santa@example.com",
+      )
+    },
     test("signing in at the auth server itself lands on the launcher, never a dead end") {
       for
         (routes, _)    <- world(Map.empty)

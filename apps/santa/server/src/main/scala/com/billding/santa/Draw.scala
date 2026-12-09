@@ -46,7 +46,7 @@ object Draw:
 object Members:
   private val EmailPattern = "^[^@\\s,]+@[^@\\s,]+\\.[^@\\s,]+$".r
 
-  def normalizeEmail(email: String): String = email.trim.toLowerCase
+  def normalizeEmail(email: String): String = com.billding.platform.hosting.Emails.canonical(email)
 
   /** The people, and a problem for each line that isn't one (naming the line, not repeating it). */
   def parse(lines: String): (List[Member], List[String]) =

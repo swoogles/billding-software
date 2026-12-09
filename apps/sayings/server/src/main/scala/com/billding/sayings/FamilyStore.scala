@@ -56,7 +56,7 @@ final class FamilyStore(ds: DataSource):
       val q = c.prepareStatement(
         "SELECT f.id, f.name, f.founding FROM families f JOIN members m ON m.family_id = f.id WHERE m.email = ? ORDER BY m.joined_at, f.name"
       )
-      q.setString(1, email.toLowerCase)
+      q.setString(1, com.billding.platform.hosting.Emails.canonical(email))
       val fams = rows(q.executeQuery())(rs => (rs.getObject(1, classOf[UUID]), rs.getString(2), rs.getBoolean(3)))
       val kids = kidsOf(c, fams.map(_._1))
       fams.map((id, name, founding) => Family(id, name, founding, kids.getOrElse(id, Nil)))
@@ -73,7 +73,7 @@ final class FamilyStore(ds: DataSource):
   def isMember(familyId: UUID, email: String): Task[Boolean] =
     withConnection("is-member") { c =>
       val q = c.prepareStatement("SELECT 1 FROM members WHERE family_id = ? AND email = ?")
-      q.setObject(1, familyId); q.setString(2, email.toLowerCase)
+      q.setObject(1, familyId); q.setString(2, com.billding.platform.hosting.Emails.canonical(email))
       q.executeQuery().next()
     }
 
@@ -81,7 +81,7 @@ final class FamilyStore(ds: DataSource):
     transaction("create-family") { c =>
       val id = UUID.randomUUID()
       val f  = c.prepareStatement("INSERT INTO families (id, name, created_by) VALUES (?, ?, ?)")
-      f.setObject(1, id); f.setString(2, name); f.setString(3, by.toLowerCase); f.executeUpdate()
+      f.setObject(1, id); f.setString(2, name); f.setString(3, com.billding.platform.hosting.Emails.canonical(by)); f.executeUpdate()
       addMember(c, id, by)
       kids.foreach((n, b) => insertKid(c, id, n, b))
       id
@@ -89,7 +89,7 @@ final class FamilyStore(ds: DataSource):
 
   private def addMember(c: Connection, familyId: UUID, email: String): Unit =
     val m = c.prepareStatement("INSERT INTO members (family_id, email) VALUES (?, ?) ON CONFLICT DO NOTHING")
-    m.setObject(1, familyId); m.setString(2, email.toLowerCase); m.executeUpdate()
+    m.setObject(1, familyId); m.setString(2, com.billding.platform.hosting.Emails.canonical(email)); m.executeUpdate()
 
   private def insertKid(c: Connection, familyId: UUID, name: String, birthDate: Option[LocalDate]): UUID =
     val id = UUID.randomUUID()
@@ -139,7 +139,7 @@ final class FamilyStore(ds: DataSource):
       if count <= 1 then false
       else
         val d = c.prepareStatement("DELETE FROM members WHERE family_id = ? AND email = ?")
-        d.setObject(1, familyId); d.setString(2, email.toLowerCase)
+        d.setObject(1, familyId); d.setString(2, com.billding.platform.hosting.Emails.canonical(email))
         d.executeUpdate() == 1
     }
 
@@ -150,7 +150,7 @@ final class FamilyStore(ds: DataSource):
       val token   = newToken()
       val expires = Instant.now().plusSeconds(InviteDays * 24 * 3600L)
       val q = c.prepareStatement("INSERT INTO invites (token, kind, family_id, created_by, expires_at) VALUES (?, ?, ?, ?, ?)")
-      q.setString(1, token); q.setString(2, kind); q.setObject(3, familyId); q.setString(4, by.toLowerCase); q.setTimestamp(5, Timestamp.from(expires))
+      q.setString(1, token); q.setString(2, kind); q.setObject(3, familyId); q.setString(4, com.billding.platform.hosting.Emails.canonical(by)); q.setTimestamp(5, Timestamp.from(expires))
       q.executeUpdate()
       token
     }.flatMap(token => invite(token).someOrFail(IllegalStateException("invite vanished")))
@@ -197,7 +197,7 @@ final class FamilyStore(ds: DataSource):
           |FROM families f WHERE f.id = i.family_id AND i.token = ? AND i.kind = ? AND i.used_at IS NULL AND i.expires_at > now()
           |RETURNING i.token, i.kind, i.family_id, f.name, i.created_by, i.expires_at, i.used_at""".stripMargin
       )
-      q.setString(1, email.toLowerCase); q.setString(2, token); q.setString(3, kind)
+      q.setString(1, com.billding.platform.hosting.Emails.canonical(email)); q.setString(2, token); q.setString(3, kind)
       rows(q.executeQuery())(inviteRow).headOption.map(action(c, _))
     }
 
@@ -208,7 +208,7 @@ final class FamilyStore(ds: DataSource):
     useInvite(token, email, "new_family") { (c, _) =>
       val id = UUID.randomUUID()
       val f  = c.prepareStatement("INSERT INTO families (id, name, created_by) VALUES (?, ?, ?)")
-      f.setObject(1, id); f.setString(2, name); f.setString(3, email.toLowerCase); f.executeUpdate()
+      f.setObject(1, id); f.setString(2, name); f.setString(3, com.billding.platform.hosting.Emails.canonical(email)); f.executeUpdate()
       addMember(c, id, email)
       kids.foreach((n, b) => insertKid(c, id, n, b))
       id
@@ -218,7 +218,7 @@ final class FamilyStore(ds: DataSource):
   def acceptShare(token: String, email: String, into: UUID): Task[Option[UUID]] =
     useInvite(token, email, "share") { (c, i) =>
       val s = c.prepareStatement("INSERT INTO shares (from_family, to_family, accepted_by) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
-      s.setObject(1, i.familyId); s.setObject(2, into); s.setString(3, email.toLowerCase); s.executeUpdate()
+      s.setObject(1, i.familyId); s.setObject(2, into); s.setString(3, com.billding.platform.hosting.Emails.canonical(email)); s.executeUpdate()
       i.familyId
     }
 

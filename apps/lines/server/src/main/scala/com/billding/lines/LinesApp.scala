@@ -111,7 +111,7 @@ final class Api(store: ScriptStore):
   private def error(status: Status, message: String) = Response.json(Map("error" -> message).toJson).status(status)
 
   private def as(stage: String, request: Request)(f: String => Task[Response]): UIO[Response] =
-    SignedInUser.email(request).map(_.trim.toLowerCase) match
+    SignedInUser.email(request).map(com.billding.platform.hosting.Emails.canonical) match
       case None => ZIO.succeed(error(Status.Unauthorized, "Sign in to keep your own scripts."))
       case Some(email) =>
         f(email).catchAll(e =>

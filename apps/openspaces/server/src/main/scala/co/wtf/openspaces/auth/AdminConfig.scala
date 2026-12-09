@@ -8,7 +8,7 @@ case class AdminConfig(
   accessRequestChannelName: String
 ):
   def isAdmin(username: String): Boolean =
-    adminUsers.contains(username.toLowerCase)
+    adminUsers.contains(com.billding.platform.hosting.Emails.canonical(username))
 
 object AdminConfig:
   private val DefaultAccessRequestChannelName = "access-requests"
@@ -18,7 +18,7 @@ object AdminConfig:
       val adminUsersRaw = sys.env.getOrElse("ADMIN_USERS", "swoogles")
       val adminUsers = adminUsersRaw
         .split(",")
-        .map(_.trim.toLowerCase)
+        .map(com.billding.platform.hosting.Emails.canonical)
         .filter(_.nonEmpty)
         .toSet
       val accessRequestChannel = sys.env.getOrElse(

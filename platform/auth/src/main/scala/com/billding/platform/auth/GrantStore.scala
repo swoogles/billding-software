@@ -12,7 +12,7 @@ object Grant:
   private val TargetPattern = "^(all|(group|app):[a-z0-9-]+)$".r
   private val EmailPattern  = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$".r
 
-  def normalizeEmail(email: String): String = email.trim.toLowerCase
+  def normalizeEmail(email: String): String = com.billding.platform.hosting.Emails.canonical(email)
 
   /** Why a grant can't be stored, if it can't. */
   def problem(email: String, target: String): Option[String] =
