@@ -39,8 +39,7 @@ object RoutingStuff {
     routes = List(
       prodRoute,
     ),
-    getPageTitle =
-      _.toString, // mock page title (displayed in the browser tab next to favicon)
+    getPageTitle = _ => "CB Buses",
     serializePage = _.toJson, // for the History API's log
     deserializePage = pageStr =>
       pageStr.fromJson[BusPage].fold(e => throw new IllegalArgumentException(s"Unreadable page in history: $e"), identity),
