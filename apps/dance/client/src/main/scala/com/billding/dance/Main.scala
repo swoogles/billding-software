@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{AppBar, Button, Http, Notice, Pwa, Text}
+import com.billding.platform.client.{AppBar, Button, Pwa, Text, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -69,34 +69,18 @@ object Main:
   // ------------------------------------------------------------------------------------------
 
   object Page:
-    private val CacheKey = "dance.prefs"
-    private val notice   = Notice()
+    private val saved    = UserDoc("dance.prefs", Prefs())
+    private val notice   = saved.notice
     private val now      = Var(js.Date.now())
-    private val prefs    = Var(Option.empty[Prefs])
+    private val prefs    = saved.signal
     private val showPast = Var(false)
     private val newTodo  = Var("")
 
-    private def cached: Option[Prefs] =
-      Try(Option(dom.window.localStorage.getItem(CacheKey)).flatMap(_.fromJson[Prefs].toOption)).toOption.flatten
+    private def load(): Unit = saved.load()
 
-    private def load(): Unit =
-      cached.foreach(p => prefs.set(Some(p)))
-      Http.get[Prefs]("/api/me").foreach {
-        case Right(p) => prefs.set(Some(p)); keep(p)
-        case Left(err) => if prefs.now().isEmpty then prefs.set(Some(Prefs())); notice.fail(s"Couldn't load your picks: $err")
-      }
+    private def change(f: Prefs => Prefs): Unit = saved.update(f.andThen(_.copy(chosen = true)))
 
-    private def keep(p: Prefs): Unit = Try(dom.window.localStorage.setItem(CacheKey, p.toJson))
-
-    private def change(f: Prefs => Prefs): Unit =
-      val next = f(prefs.now().getOrElse(Prefs())).copy(chosen = true)
-      prefs.set(Some(next)); keep(next)
-      Http.put[Prefs]("/api/me", next.toJson).foreach {
-        case Right(_)  => notice.clear()
-        case Left(err) => notice.fail(s"Not saved: $err (it's kept on this device)")
-      }
-
-    private val chosen: Signal[Set[String]] = prefs.signal.map(_.map(_.pieces).getOrElse(Set.empty)).distinct
+    private val chosen: Signal[Set[String]] = prefs.map(_.map(_.pieces).getOrElse(Set.empty)).distinct
 
     def view: HtmlElement =
       load()
@@ -110,7 +94,7 @@ object Main:
           cls := "butte",
           child <-- now.signal.map(countdown),
           notice.view,
-          child <-- prefs.signal.map {
+          child <-- prefs.map {
             case None    => Text.muted("Loading…")
             case Some(_) => emptyNode
           },
@@ -149,7 +133,7 @@ object Main:
 
     private def chooser: HtmlElement =
       div(cls := "chooser",
-        child <-- prefs.signal.map(p =>
+        child <-- prefs.map(p =>
           if p.exists(!_.chosen) then h2(cls := "ask", "Which pieces are you in?") else h2("Your pieces")),
         div(cls := "picks",
           Butte.pieces.map { piece =>
@@ -289,7 +273,7 @@ object Main:
           newTodo.set("")
       div(
         h2("To buy, bring or do"),
-        children <-- prefs.signal.combineWith(chosen).map { (p, c) =>
+        children <-- prefs.combineWith(chosen).map { (p, c) =>
           val done   = p.map(_.done).getOrElse(Set.empty)
           val shared = Butte.todos.filter(_.piece.forall(c)).map { t =>
             todoRow(t.text, done(t.id), t.piece.flatMap(Butte.piece).map(_.name),

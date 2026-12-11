@@ -1,40 +1,27 @@
 package com.billding.dance
 
-import com.billding.platform.hosting.Requests.*
+import com.billding.platform.db.UserDocs
 import zio.*
 import zio.http.*
-import zio.json.*
 
-/** The page, and each person's picks. The schedule itself is in the page (Butte), not stored. */
-final class Api(store: PeopleStore):
-  import DanceApp.web
+import javax.sql.DataSource
 
-  private def mine(request: Request) =
-    for
-      who    <- me(request)
-      stored <- store.get(who)
-      prefs  <- stored match
-                  case None => ZIO.succeed(Prefs())
-                  case Some(json) =>
-                    ZIO.fromEither(json.fromJson[Prefs]).mapError(e => IllegalStateException(s"stored prefs don't read: $e"))
-    yield ok(prefs)
-
-  private def save(request: Request) =
-    for
-      who   <- me(request)
-      in    <- body[Prefs](request, Api.MaxBody)
-      clean  = in.copy(own = in.own.map(t => t.copy(text = t.text.trim)), chosen = true)
-      _     <- Prefs.problems(clean) match
-                 case Nil => ZIO.unit
-                 case ps  => refuse(Status.BadRequest, ps.take(3).mkString("; "))
-      _     <- store.put(who, clean.toJson)
-    yield ok(clean)
-
-  val routes: Routes[Any, Response] = Routes(
-    Method.GET / ""            -> handler(web.page),
-    Method.GET / "api" / "me"  -> handler((r: Request) => handle("dance-me")(mine(r))),
-    Method.PUT / "api" / "me"  -> handler((r: Request) => handle("dance-save")(save(r))),
-  ) ++ web.routes
-
+/** The page, and each person's picks (a Prefs document, platform/db's UserDocs, in `people`).
+  * The schedule itself is in the page (Butte), not stored.
+  */
 object Api:
   val MaxBody: Int = 64 * 1024
+
+  def routes(ds: DataSource): Task[Routes[Any, Response]] =
+    UserDocs.open(ds, table = "people").map(docs =>
+      Routes(Method.GET / "" -> handler(DanceApp.web.page))
+        ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
+        ++ DanceApp.web.routes
+    )
+
+  /** Own to-dos trimmed, `chosen` set once saved, and no pieces or to-dos that don't exist. */
+  private def check(in: Prefs): Either[List[String], Prefs] =
+    val clean = in.copy(own = in.own.map(t => t.copy(text = t.text.trim)), chosen = true)
+    Prefs.problems(clean) match
+      case Nil => Right(clean)
+      case ps  => Left(ps)

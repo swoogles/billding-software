@@ -12,7 +12,7 @@ object DanceApiSpec extends ZIOSpecDefault:
     val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body))
     ZIO.scoped(routes.runZIO(as.fold(base)(SignedInUser.claim(base, _, None))).flatMap(r => r.body.asString.map(r.status -> _)))
 
-  private val routes = TestDatabase.pool(DanceApp.Schema).map(ds => Api(PeopleStore(ds)).routes)
+  private val routes = TestDatabase.pool(DanceApp.Schema).flatMap(Api.routes)
 
   private val withDb = if TestDatabase.available then TestAspect.identity else TestAspect.ignore
 

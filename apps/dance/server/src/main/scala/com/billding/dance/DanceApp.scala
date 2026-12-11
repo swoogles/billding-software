@@ -30,4 +30,4 @@ object DanceApp extends HostedApp:
   val Schema = "dance"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    context.database(Schema).map(pool => Api(PeopleStore(pool)).routes)
+    context.database(Schema).flatMap(Api.routes)

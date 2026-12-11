@@ -17,11 +17,7 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 The host finds apps itself and `Apps.client/server` wire the usual deps (2026-12-11). Left: a
 `tools/new-app <app> "<Title>" <subdomain>` script that writes a working app (HostedApp + WebApp,
 an API using `Requests`, a client using `Page`/`AppBar`, icon.svg + icons, app.css, a test, the
-three build.sbt lines and a README row). Best after item 3 so the starter app can save something.
-
-## 3. Per-person JSON document (`UserDoc[A]`) with `GET/PUT /api/me`
-Generalize Dance's `PeopleStore` + `mine`/`save`: one validated JSON doc per signed-in person,
-no SQL needed. Small "picks / to-dos / tracker" apps need no server code.
+three build.sbt lines and a README row). The starter app should save a `UserDoc` (platform/db + platform/client, see Move the Butte) so it does something real from the first deploy.
 
 ## 9. Client helpers (`platform/client`)
 - `App.start(name)(view)`: offline registration + render into the root (apps use `#app` vs `#root`).
