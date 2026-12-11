@@ -192,24 +192,7 @@
   }
 }
 
-/*
- * The page around the controls. The heading is the only thing competing with the road for
- * the top of a phone, so it gives most of its room back.
- */
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-}
-
-h2 {
-  text-align: center;
-  margin: 8px 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--quiet);
-}
+/* The page around the controls: platform.css draws the bar and the page itself. */
 
 @media (max-width: 420px) {
   .controls button {
@@ -241,15 +224,10 @@ h2 {
        same brighter blue the counting line is painted in. */
     --live: #5b9cff;
   }
-
-  body {
-    background: #14171c;
-    color: var(--ink);
-  }
 }
 
-/* Under the controls: whether the app is saved for offline use (and "Update app" when a new
-   release is waiting), and the way back to every other app. */
+/* Under the controls: whether the app is saved for offline use. "Update app" and the way back
+   to every other app are in the shared bar. */
 .page-foot {
   max-width: 900px;
   margin: 0 auto;
@@ -263,23 +241,8 @@ h2 {
   color: var(--quiet);
 }
 
-.page-foot a {
-  color: var(--live);
-}
-
 .offline-status {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.update-app {
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--live);
-  border-radius: 22px;
-  background: var(--live);
-  color: var(--paper);
-  font: inherit;
-  font-weight: 600;
 }

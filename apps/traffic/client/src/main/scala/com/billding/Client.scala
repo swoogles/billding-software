@@ -16,7 +16,7 @@ import squants.motion.{Acceleration, Distance}
 import org.scalajs.dom
 import org.scalajs.dom.{Element, Node}
 
-import com.billding.platform.client.Pwa
+import com.billding.platform.client.{AppBar, Pwa}
 import com.raquo.laminar.api.L.{render, Observer, Signal}
 import com.raquo.airstream.ownership.Owner
 import squants.{Mass, QuantityVector, Time, Velocity}
@@ -91,7 +91,9 @@ object Client {
   def run(): Unit = {
     // Saved whole for offline use; a new release waits behind "Update app". Public, so no sign-in.
     Pwa.Offline.register(signInOn401 = false)
-    Option(dom.document.getElementById("offline-status")).foreach(render(_, Pwa.Offline.status()))
+    // The shared bar (with "Update app" and All apps); the footer keeps only the offline line.
+    Option(dom.document.getElementById("app-bar")).foreach(render(_, AppBar.public("Embouteillage")()))
+    Option(dom.document.getElementById("offline-status")).foreach(render(_, Pwa.Offline.readiness))
     val controlsContainer = dom.document.getElementById("controls-container")
     // Mounted by Laminar rather than appended as a node, which is what puts the bindings in
     // the panel's labels under an owner and keeps them live.
