@@ -57,7 +57,7 @@ object Main:
     render(root, div(
       AppBar("Lines"),
       mainTag(child <-- place.signal.map(p => p.play.isDefined || p.mine.isDefined).distinct.map(if _ then Practicing.view else Library.view)),
-      footerTag(cls := "page-foot", Pwa.Offline.status()),
+      Pwa.Offline.footer,
     ))
 
 /** The plays, and your own scripts. */

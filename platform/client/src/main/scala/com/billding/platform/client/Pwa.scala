@@ -24,8 +24,8 @@ object Pwa:
 
   /** What every app's client starts with (WebApp's default, `Updates.WhenAsked`): registers the
     * service worker, learns whether the app is saved for offline use, and offers each new
-    * release as "Update app" rather than switching mid-use. Show `Offline.status()` or
-    * `Offline.updateButton()` somewhere in the page, or build your own from the signals.
+    * release as "Update app" rather than switching mid-use. The app bar offers "Update app";
+    * put `Offline.footer` under the page to say whether it works offline.
     */
   object Offline:
     private val readyVar   = Var(false)
@@ -141,6 +141,9 @@ object Pwa:
       */
     def status(canUpdate: Signal[Boolean] = Val(true)): HtmlElement =
       readiness.amend(updateButton(canUpdate))
+
+    /** The page's footer: whether the app works offline ("Update app" is in the bar). */
+    def footer: HtmlElement = footerTag(cls := "page-foot", readiness)
 
     /** The same line without "Update app", for a page whose app bar already offers it. */
     def readiness: HtmlElement =

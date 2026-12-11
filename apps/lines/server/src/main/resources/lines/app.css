@@ -6,7 +6,6 @@ main { max-width: 42rem; }
 .plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.5rem; }
 .card.play { display: block; text-decoration: none; color: inherit; font-weight: 600; margin: 0; }
 .card.mine { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-.button.small { min-height: 36px; padding: 0 0.8rem; font-size: 0.9rem; }
 .add { margin-top: 1.25rem; }
 
 .controls { padding: 0.25rem 0 0.5rem; border-bottom: 1px solid var(--line); }
@@ -36,8 +35,8 @@ main { max-width: 42rem; }
 .word.hidden:not(.revealed)::before { content: attr(data-hint); position: absolute; left: 0; color: var(--fg); }
 .word.revealed { color: var(--accent); }
 
-.page-foot { max-width: 42rem; margin: 0 auto; padding: 0 1rem calc(1.5rem + var(--safe-bottom)); font-size: 0.85rem; color: var(--muted); }
-.offline-status { display: flex; align-items: center; gap: 0.6rem; }
+/* Room at the bottom for the bars below that stay in reach. */
+.page-foot { max-width: 42rem; padding-bottom: calc(5rem + var(--safe-bottom)); }
 
 /* « ‹ › » for your own lines, always in reach at the bottom. */
 .linenav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; justify-content: center; align-items: center; gap: 0.4rem;
@@ -45,4 +44,3 @@ main { max-width: 42rem; }
 .linenav .button { min-width: 3rem; font-size: 1.2rem; padding: 0 0.7rem; }
 .linenav .position { min-width: 6.5rem; text-align: center; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .speech.focus { box-shadow: 0 0 0 3px var(--accent); }
-.page-foot { padding-bottom: calc(5rem + var(--safe-bottom)); }
