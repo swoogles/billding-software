@@ -247,12 +247,25 @@ lazy val linesE2e = (project in file("apps/lines/e2e"))
   )
 
 // ---------------------------------------------------------------------------------------------
+// Move the Butte (apps/dance): the show's countdown, schedule, videos and to-dos
+// ---------------------------------------------------------------------------------------------
+
+// The schedule, pieces and each person's picks.
+lazy val danceShared = Apps.shared("dance")
+
+lazy val danceClient = Apps.client("dance").dependsOn(danceShared.js, platformClient)
+
+lazy val danceServer = Apps.server("dance")
+  .dependsOn(danceShared.jvm, platformPwa, platformDb % "compile->compile;test->test")
+  .settings(Apps.serves(danceClient -> "dance/client.js"))
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 
 lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
-  .dependsOn(platformAuth, openspacesServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer, linesServer)
+  .dependsOn(platformAuth, openspacesServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer, linesServer, danceServer)
   .settings(
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.

@@ -1,0 +1,67 @@
+/* Move the Butte: a purple accent over the shared tokens, plus the countdown, chips and schedule. */
+:root { --accent: #6a35d9; --uprising: #7a3ff2; --disco: #e0457b; --must: #b3261e; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3; --must: #f2b8b5; }
+}
+
+.butte h2 { margin: 1.6rem 0 0.5rem; font-size: 1.15rem; }
+
+.hero { text-align: center; padding: 1.4rem 1rem 1.2rem; margin: 0.5rem 0 0.8rem; border-radius: 18px;
+  background: linear-gradient(135deg, #6a35d9, #e0457b); color: #fff; }
+.hero .big { font-size: 3rem; font-weight: 800; line-height: 1.05; letter-spacing: -0.02em; }
+.hero .label { font-size: 1.05rem; font-weight: 600; opacity: 0.95; }
+.hero .sub { margin-top: 0.35rem; font-size: 0.9rem; opacity: 0.85; }
+
+.chooser h2 { margin-top: 0.8rem; }
+.chooser h2.ask { color: var(--accent); }
+.picks { display: grid; gap: 0.5rem; }
+.pick { display: grid; grid-template-columns: auto 1fr; column-gap: 0.6rem; align-items: center; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 0.6rem 0.8rem; min-height: var(--tap); }
+.pick input { grid-row: span 2; width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
+.pick-name { font-weight: 700; }
+.pick-when { color: var(--muted); font-size: 0.85rem; }
+.pick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+
+.pieces { margin-top: 0.8rem; }
+.card.piece { display: flex; gap: 0.9rem; align-items: center; }
+.card.piece .count { font-size: 2.2rem; font-weight: 800; min-width: 2.6rem; text-align: center; color: var(--accent); }
+.card.piece p { margin: 0.1rem 0 0; font-size: 0.88rem; }
+
+.card.next .eyebrow { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
+.card.next h3 { margin: 0.15rem 0; }
+.card.next p { margin: 0.1rem 0; }
+
+.month h3 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 1rem 0 0.3rem; }
+.events { list-style: none; padding: 0; margin: 0; }
+.event { display: grid; grid-template-columns: 6.6rem 1fr; gap: 0.7rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.event .date { font-weight: 700; }
+.event .time { color: var(--muted); font-size: 0.85rem; }
+.event .what strong { margin-right: 0.35rem; }
+.event .pill { margin: 0 0.25rem 0.15rem 0; vertical-align: 1px; }
+.event .place { font-size: 0.88rem; }
+.event .detail { color: var(--muted); font-size: 0.88rem; margin-top: 0.1rem; }
+.event.show .what strong, .event.dress .what strong { color: var(--accent); }
+.event.past { opacity: 0.5; }
+.pill.must { color: var(--must); border-color: var(--must); background: transparent; }
+.pill.piece-uprising { color: var(--uprising); border-color: var(--uprising); background: transparent; }
+.pill.piece-roller-disco { color: var(--disco); border-color: var(--disco); background: transparent; }
+
+.videos { display: grid; gap: 1rem; }
+.video .thumb, .video iframe { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; border: 0;
+  border-radius: 12px; overflow: hidden; padding: 0; background: #000; cursor: pointer; margin-bottom: 0.35rem; }
+.video .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.video .play { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2.6rem; color: #fff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
+.video strong { margin-right: 0.35rem; }
+
+.todo { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0; border-top: 1px solid var(--line); min-height: var(--tap); }
+.todo label { flex: 1; display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
+.todo input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
+.todo.done span:not(.pill) { text-decoration: line-through; color: var(--muted); }
+.todo .remove { font-size: 1.3rem; min-width: var(--tap); }
+.add-todo { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
+.add-todo input { flex: 1; }
+
+.links { padding-left: 1.1rem; }
+.links li { margin: 0.35rem 0; }
+.footer { margin-top: 2rem; font-size: 0.85rem; text-align: center; }
