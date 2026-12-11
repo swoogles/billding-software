@@ -30,8 +30,6 @@ object SayingsApp extends HostedApp:
     description     = "The funny and sweet things your kids say.",
     themeColor      = "#7a4bd1",
     backgroundColor = "#f6f4fa",
-    // Its styles are in the page itself.
-    shell           = List("/client.js"),
   )
 
   val Schema = "sayings"
