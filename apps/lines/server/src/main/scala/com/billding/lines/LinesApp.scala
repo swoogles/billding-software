@@ -1,7 +1,8 @@
 package com.billding.lines
 
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.hosting.{Access, AppContext, HostedApp, Requests, SignedInUser}
+import com.billding.platform.hosting.Requests.error
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -103,16 +104,8 @@ final class Api(store: ScriptStore):
   /** Big enough for any play (Hamlet is about 180 KB). */
   val MaxScript = 600_000
 
-  private def error(status: Status, message: String) = Response.json(Map("error" -> message).toJson).status(status)
-
   private def as(stage: String, request: Request)(f: String => Task[Response]): UIO[Response] =
-    SignedInUser.email(request).map(com.billding.platform.hosting.Emails.canonical) match
-      case None => ZIO.succeed(error(Status.Unauthorized, "Sign in to keep your own scripts."))
-      case Some(email) =>
-        f(email).catchAll(e =>
-          (ZIO.logErrorCause(s"Lines request failed: ${e.getMessage}", Cause.fail(e)) @@ ZIOAspect.annotated("stage" -> stage, "app" -> "lines"))
-            .as(error(Status.InternalServerError, "Something went wrong. Try again."))
-        )
+    Requests.as(stage, request, signIn = "Sign in to keep your own scripts.")(f)
 
   private def id(raw: String): Option[UUID] = Try(UUID.fromString(raw)).toOption
 

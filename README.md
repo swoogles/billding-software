@@ -60,6 +60,7 @@ Settings are listed in `.env.example`.
 ## Adding an app
 
 1. Create `apps/<app>/server` with an object extending `HostedApp`: a name, a subdomain, and its routes.
+   Its API uses `Requests` from platform/hosting (`as(stage, request) { email => ... }`, `body[A]`, `refuse(status, why)`, `ok(a)`, `pathId`): replies are `{"error": ...}` for platform/client's `Http`, and failures are logged with their stage.
    Its `routes(context)` reads settings with `context.setting(either)` (a bad one stops startup with a clear log line), gets its tables with `context.database("<schema>")` and Claude with `context.claude("<feature>")`, and can ask `context.isLocal`.
 2. In `build.sbt`, `lazy val <app>Server = Apps.server("<app>")`, and add it to the `host` project's `dependsOn`. That's all a server needs: every project gets the build's defaults (project/BuildDefaults.scala), a server gets ZIO, zio-http and `platformHosting`, its name comes from its folder, and it gets its own layer in the image.
    - A browser client: `lazy val <app>Client = Apps.client("<app>")` (Laminar, an ES module), and on the server `.settings(Apps.serves(<app>Client -> "<folder>/client.js"))`. Code both share: `Apps.shared("<app>")`. See Feasts in `build.sbt`.

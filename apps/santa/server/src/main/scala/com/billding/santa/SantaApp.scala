@@ -1,7 +1,8 @@
 package com.billding.santa
 
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.hosting.{Access, AppContext, HostedApp, Refused, Requests, SignedInUser}
+import com.billding.platform.hosting.Requests.{body, error, ok, pathId, refuse}
 import com.billding.platform.mail.{Mailer, SmtpSettings}
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -74,34 +75,16 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
   import SantaApp.web
   import SantaStore.*
 
-  private def error(status: Status, message: String) = Response.json(Map("error" -> message).toJson).status(status)
-  private def ok[A: JsonEncoder](a: A)               = Response.json(a.toJson)
-
-  private final case class Refused(response: Response) extends Exception
-
-  /** Runs a request for the signed-in person, turning failures into replies and logging the
-    * unexpected ones with the stage they failed at.
-    */
+  /** [[Requests.as]], with the store's refusals answered in words. */
   private def as(stage: String, request: Request)(f: String => Task[Response]): UIO[Response] =
-    SignedInUser.email(request).map(Members.normalizeEmail) match
-      case None => ZIO.succeed(error(Status.Unauthorized, "Sign in first."))
-      case Some(email) =>
-        f(email).catchAll {
-          case Refused(response) => ZIO.succeed(response)
-          case NotYours          => ZIO.succeed(error(Status.NotFound, "That isn't one of yours."))
-          case AlreadyDrawn      => ZIO.succeed(error(Status.Conflict, "Names were already drawn for that year."))
-          case e =>
-            (ZIO.logErrorCause(s"Secret Santa request failed: ${e.getMessage}", Cause.fail(e)) @@ ZIOAspect.annotated("stage" -> stage, "app" -> "santa"))
-              .as(error(Status.InternalServerError, "Something went wrong. Try again."))
-        }
+    Requests.as(stage, request)(email =>
+      f(email).catchSome {
+        case NotYours     => refuse(Status.NotFound, "That isn't one of yours.")
+        case AlreadyDrawn => refuse(Status.Conflict, "Names were already drawn for that year.")
+      }
+    )
 
-  private def body[A: JsonDecoder](request: Request): Task[A] =
-    request.body.asString.flatMap(text => ZIO.fromEither(text.fromJson[A]).mapError(_ => Refused(error(Status.BadRequest, "That request didn't make sense."))))
-
-  private def id(raw: String): Task[UUID] =
-    ZIO.fromOption(Try(UUID.fromString(raw)).toOption).orElseFail(Refused(error(Status.NotFound, "Not found.")))
-
-  private def refuse(status: Status, message: String) = ZIO.fail(Refused(error(status, message)))
+  private def id(raw: String) = pathId(raw)
 
   /** The exchange, if `email` organizes it; otherwise a 404 (not a 403, so ids say nothing). */
   private def organizing(email: String, exchange: UUID) =

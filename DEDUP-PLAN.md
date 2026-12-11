@@ -13,12 +13,6 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 - Optional: one pool for the whole host instead of one per app (needs `SET search_path` per
   checkout; weigh cross-app contention first).
 
-## 5. Shared API kit (`platform/hosting`)
-Six apps define their own `Refused`, `refuse`, `handle(stage)`, `email(request)`, `body[A]`,
-`uuid`. Extract to one place (same error JSON and failure logging everywhere).
-Bug risk to fix with it: `Emails.canonical` is applied by hand — Santa, Sayings, Lines, Dance do;
-Feasts, School, Discuss use the raw email. Make `SignedInUser.email` canonical.
-
 ## 1. `newApp` scaffold + one-line registration
 An app is registered in 3 places (`build.sbt` entries, `host` dependsOn, `host/.../Main.scala`
 list). Add an `Apps.app(...)` helper and a generated app list for the host, then a

@@ -4,7 +4,8 @@ import com.billding.dd.audio.*
 import com.billding.dd.db.*
 import com.billding.dd.stick.*
 import com.billding.dd.storage.*
-import com.billding.platform.hosting.SignedInUser
+import com.billding.platform.hosting.{Refused, SignedInUser}
+import com.billding.platform.hosting.Requests.{handle, pathId, refuse}
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -19,12 +20,6 @@ import java.util.UUID
 object Api:
   type Env = ParticipantRepo & DiscussionRepo & DiscussionParticipantRepo & SegmentRepo & InviteLinkRepo &
     AudioStorage & TalkingStick & EpisodeService
-
-  /** Ends a request early with this response. */
-  final case class Refused(response: Response) extends Exception(null, null, false, false)
-
-  private def refuse(status: Status, error: String) =
-    ZIO.fail(Refused(Response.json(Json.Obj("error" -> Json.Str(error)).toJson).status(status)))
 
   private def obj(fields: (String, Json)*): Response = Response.json(Json.Obj(fields*).toJson)
 
@@ -44,8 +39,7 @@ object Api:
           )
         )
 
-  private def uuid(raw: String) =
-    ZIO.fromOption(scala.util.Try(UUID.fromString(raw)).toOption).orElse(refuse(Status.NotFound, "no such discussion"))
+  private def uuid(raw: String) = pathId(raw, "discussion")
 
   /** The caller, if they take part in the discussion; otherwise the request is refused. */
   def member(rawId: String, request: Request): ZIO[ParticipantRepo & DiscussionParticipantRepo, Throwable, (UUID, ParticipantRow)] =
@@ -55,16 +49,6 @@ object Api:
       allowed <- ZIO.serviceWithZIO[DiscussionParticipantRepo](_.isParticipant(id, caller.id))
       _       <- refuse(Status.Forbidden, "not a participant in this discussion").unless(allowed)
     yield (id, caller)
-
-  /** Runs a handler, turning refusals into their response and logging anything else. */
-  private def handle[R](stage: String)(effect: ZIO[R, Throwable, Response]): ZIO[R, Nothing, Response] =
-    effect.catchAll {
-      case Refused(response) => ZIO.succeed(response)
-      case e =>
-        ZIO.logErrorCause(s"DistributedDiscussion request failed: ${e.getMessage}", Cause.fail(e))
-          @@ ZIOAspect.annotated("stage", stage) as
-          Response.json(Json.Obj("error" -> Json.Str("something went wrong")).toJson).status(Status.InternalServerError)
-    }
 
   // ---- Pages ----
 
