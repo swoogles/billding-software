@@ -33,7 +33,9 @@ object TestDatabase:
 
   def pool(schema: String): ZIO[Scope, Throwable, DataSource] =
     for
-      name <- Random.nextUUID.map(u => s"test_${schema}_${u.toString.take(8)}")
+      // The JVM's UUID, not ZIO's Random: under ZIO Test that is seeded the same in every suite,
+      // so two suites running at once (an app's own tests and its e2e) asked for one database.
+      name <- ZIO.succeed(java.util.UUID.randomUUID()).map(u => s"test_${schema}_${u.toString.take(8)}")
       _    <- ZIO.acquireRelease(admin(s"CREATE DATABASE $name"))(_ => admin(s"DROP DATABASE IF EXISTS $name WITH (FORCE)").orDie)
       ds   <- Database.pool(DbSettings(url(name), user, password).inSchema(schema))
       _    <- Database.migrate(ds, schema)
