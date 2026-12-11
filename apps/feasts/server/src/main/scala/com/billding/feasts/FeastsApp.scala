@@ -3,6 +3,7 @@ package com.billding.feasts
 import com.billding.platform.claude.{Claude, ClaudeError, claude}
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.hosting.Requests.{error, handle}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -49,7 +50,7 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
   /** Claude's reading of a recipe, as text the phone parses; or what went wrong, in plain words. */
   private def importRecipe(request: Request): Task[Response] =
     reader match
-      case None => ZIO.succeed(json(Status.ServiceUnavailable, "Recipe import is not set up on the server yet."))
+      case None => ZIO.succeed(error(Status.ServiceUnavailable, "Recipe import is not set up on the server yet."))
       case Some(claude) =>
         request.body.asString.map(_.fromJson[ImportRequest]).flatMap {
           case Right(ImportRequest(Some(url), _)) =>
@@ -60,22 +61,20 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
               )
               .mapError(e => ClaudeError(e.status, e.message))
               .flatMap(page => claude.readPage(page, who(request)))
-              .fold(e => json(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
+              .fold(e => error(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
           case Right(ImportRequest(None, Some(photos))) =>
             claude.readPhotos(photos, who(request))
-              .fold(e => json(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
-          case _ => ZIO.succeed(json(Status.BadRequest, s"Send a link, or between 1 and ${ClaudeReader.MaxPhotos} photos."))
+              .fold(e => error(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
+          case _ => ZIO.succeed(error(Status.BadRequest, s"Send a link, or between 1 and ${ClaudeReader.MaxPhotos} photos."))
         }
 
   private val page = handler(web.page)
 
-  private def json(status: Status, error: String) = Response.json(Map("error" -> error).toJson).status(status)
-
   /** The saved recipe, or why not: no title, or a body that isn't a recipe. */
   private def draftOf(request: Request): Task[Either[Response, RecipeDraft]] =
     request.body.asString.map(_.fromJson[RecipeDraft].map(_.tidy) match
-      case Left(_)                       => Left(json(Status.BadRequest, "that isn't a recipe"))
-      case Right(d) if d.title.isEmpty   => Left(json(Status.BadRequest, "a recipe needs a title"))
+      case Left(_)                       => Left(error(Status.BadRequest, "that isn't a recipe"))
+      case Right(d) if d.title.isEmpty   => Left(error(Status.BadRequest, "a recipe needs a title"))
       case Right(d)                      => Right(d)
     )
 
@@ -85,7 +84,7 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
     draftOf(request).flatMap {
       case Left(refused) => ZIO.succeed(refused)
       case Right(draft)  =>
-        store.create(draft, who(request)).flatMap(store.find).map(_.fold(json(Status.InternalServerError, "not saved"))(r =>
+        store.create(draft, who(request)).flatMap(store.find).map(_.fold(error(Status.InternalServerError, "not saved"))(r =>
           Response.json(r.toJson).status(Status.Created)
         )) <* (ZIO.logInfo("Recipe added") @@ ZIOAspect.annotated("stage", "feasts-create"))
     }
@@ -95,16 +94,10 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
       case Left(refused) => ZIO.succeed(refused)
       case Right(draft)  =>
         store.update(id, draft, who(request)).flatMap {
-          case false => ZIO.succeed(json(Status.NotFound, "no such recipe"))
-          case true  => store.find(id).map(_.fold(json(Status.NotFound, "no such recipe"))(r => Response.json(r.toJson)))
+          case false => ZIO.succeed(error(Status.NotFound, "no such recipe"))
+          case true  => store.find(id).map(_.fold(error(Status.NotFound, "no such recipe"))(r => Response.json(r.toJson)))
         }
     }
-
-  private def handle(stage: String)(effect: Task[Response]): UIO[Response] =
-    effect.catchAllCause(cause =>
-      (ZIO.logErrorCause("Feasts request failed", cause) @@ ZIOAspect.annotated("stage", stage))
-        .as(Response.json("""{"error":"something went wrong"}""").status(Status.InternalServerError))
-    )
 
   val routes: Routes[Any, Response] = Routes(
     // Client-side routes all load the same page.
@@ -125,6 +118,6 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
       handle("feasts-delete")(store.delete(id).as(Response.status(Status.NoContent)))
     ),
     Method.GET / "api" / "recipes" / string("id")  -> handler((id: String, _: Request) =>
-      handle("feasts-get")(store.find(id).map(_.fold(Response.json("""{"error":"no such recipe"}""").status(Status.NotFound))(r => Response.json(r.toJson))))
+      handle("feasts-get")(store.find(id).map(_.fold(error(Status.NotFound, "no such recipe"))(r => Response.json(r.toJson))))
     ),
   ) ++ web.routes

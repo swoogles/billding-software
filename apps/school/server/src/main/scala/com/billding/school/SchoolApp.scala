@@ -2,7 +2,8 @@ package com.billding.school
 
 import com.billding.platform.claude.{Claude, ClaudeError, claude}
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.Requests.*
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -48,20 +49,12 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
 
   private val page = handler(web.page)
 
-  private def json(status: Status, error: String) = Response.json(Map("error" -> error).toJson).status(status)
-
-  private def handle(stage: String)(effect: Task[Response]): UIO[Response] =
-    effect.catchAll(e =>
-      (ZIO.logErrorCause(s"School request failed: ${e.getMessage}", Cause.fail(e)) @@ ZIOAspect.annotated("stage", stage))
-        .as(json(Status.InternalServerError, "something went wrong"))
-    )
-
   private def lunch: Task[Response] =
     for
       today        <- Clock.localDateTime.map(_ => LocalDate.now(SchoolApp.Zone))
       found        <- store.lunch(today.minusDays(1))
       (days, menus) = found
-    yield Response.json(Lunch(days, menus, MenuReader.MenuPage).toJson)
+    yield ok(Lunch(days, menus, MenuReader.MenuPage))
 
   private final case class AddMenu(url: String)
   private given JsonDecoder[AddMenu] = DeriveJsonDecoder.gen
@@ -69,13 +62,12 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
   /** A month's menu from its link: downloaded, read by Claude, checked, saved. */
   private def addMenu(request: Request): Task[Response] =
     reader match
-      case None => ZIO.succeed(json(Status.ServiceUnavailable, "Reading menus is not set up on the server yet."))
+      case None => refuse(Status.ServiceUnavailable, "Reading menus is not set up on the server yet.")
       case Some(r) =>
-        val by = SignedInUser.email(request).getOrElse("")
-        request.body.asString.map(_.fromJson[AddMenu]).flatMap {
-          case Left(_) => ZIO.succeed(json(Status.BadRequest, "Send the menu's link."))
-          case Right(AddMenu(url)) =>
-            (for
+        for
+          by      <- me(request)
+          url     <- body[AddMenu](request).map(_.url).orElse(refuse(Status.BadRequest, "Send the menu's link."))
+          replied <- (for
               fetched     <- r.fetch(url)
               (link, pdf)  = fetched
               menu        <- r.read(pdf, by)
@@ -84,8 +76,8 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
                                ZIOAspect.annotated("stage" -> "school-menu", "warnings" -> menu.warnings.mkString(" | "))
             yield MenuRead(menu.month.toString, menu.days.count(!_.noSchool), menu.days.count(_.noSchool), menu.warnings))
               .tapError(e => ZIO.logWarning(s"Lunch menu not read: ${e.message}") @@ ZIOAspect.annotated("stage" -> "school-menu", "link" -> url.take(300)))
-              .fold(e => json(Status.fromInt(e.status), e.message), read => Response.json(read.toJson))
-        }
+              .fold(e => error(Status.fromInt(e.status), e.message), read => ok(read))
+        yield replied
 
   private def pdf(raw: String): Task[Response] =
     Try(YearMonth.parse(raw)).toOption.fold(ZIO.succeed(Response.status(Status.NotFound)))(month =>
