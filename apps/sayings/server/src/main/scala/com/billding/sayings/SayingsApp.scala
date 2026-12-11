@@ -1,6 +1,6 @@
 package com.billding.sayings
 
-import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -46,17 +46,15 @@ object SayingsApp extends HostedApp:
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
-      dir      <- ZIO.fromEither(dataDir(sys.env, isLocal(context))).mapError(configError).tapError(logConfigError)
+      dir      <- context.setting(dataDir(context.env, context.isLocal))
       _        <- ZIO.attemptBlocking {
                     Files.createDirectories(dir)
                     Files.delete(Files.createTempFile(dir, ".write-check", ""))
-                  }.mapError(e => configError(s"SAYINGS_DIR $dir isn't a writable directory: ${e.getMessage}")).tapError(logConfigError)
-      _        <- ZIO.fail(configError("SAYINGS_BIRTHDATE must be a date like 2020-01-31"))
-                    .when(sys.env.get("SAYINGS_BIRTHDATE").exists(_.trim.nonEmpty) && birthDate(sys.env).isEmpty)
-                    .tapError(logConfigError)
-      settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
-      pool     <- Database.pool(settings.inSchema(Schema))
-      _        <- Database.migrate(pool, Schema)
+                  }.either.flatMap(written => context.setting(written.left.map(e => s"SAYINGS_DIR $dir isn't a writable directory: ${e.getMessage}")))
+      _        <- context.setting(Either.cond(
+                    !(context.env.get("SAYINGS_BIRTHDATE").exists(_.trim.nonEmpty) && birthDate(context.env).isEmpty),
+                    (), "SAYINGS_BIRTHDATE must be a date like 2020-01-31"))
+      pool     <- context.database(Schema)
       families  = FamilyStore(pool)
       _        <- ZIO.succeed { invites = Some(families) }
       adopted  <- families.adoptOrphans(
@@ -88,13 +86,6 @@ object SayingsApp extends HostedApp:
 
   def childName(env: Map[String, String]): Option[String] = env.get("SAYINGS_CHILD_NAME").map(_.trim).filter(_.nonEmpty)
 
-  private def isLocal(context: AppContext) =
-    val host = java.net.URI(context.publicUrl).getHost
-    host == "localhost" || host.endsWith(".localhost")
-
-  private def configError(problem: String) = IllegalStateException(s"Sayings settings: $problem")
-
-  private def logConfigError(e: Throwable) = ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "sayings-config")
 
 /** Sayings' old address, from when it was only our family's: forwards every path to the new one,
   * so bookmarks and installed copies keep working.

@@ -1,7 +1,7 @@
 package com.billding.feasts
 
-import com.billding.platform.claude.{Claude, ClaudeError}
-import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.claude.{Claude, ClaudeError, claude}
+import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -33,15 +33,8 @@ object FeastsApp extends HostedApp:
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
-      settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(p => IllegalStateException(s"Feasts settings: $p"))
-                    .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "feasts-config"))
-      reader   <- ZIO.fromEither(Claude.fromEnv(sys.env).map(_.map(ClaudeReader(_)))).mapError(p => IllegalStateException(s"Feasts settings: $p"))
-                    .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "feasts-config"))
-      _        <- reader.fold(ZIO.logWarning("Recipe import is off: ANTHROPIC_API_KEY is not set") @@ ZIOAspect.annotated("stage", "feasts-config"))(_ =>
-                    ZIO.logInfo(s"Recipe import is on, reading with ${Claude.Haiku}")
-                  )
-      pool     <- Database.pool(settings.inSchema(Schema))
-      _        <- Database.migrate(pool, Schema)
+      reader   <- context.claude("Recipe import").map(_.map(ClaudeReader(_)))
+      pool     <- context.database(Schema)
     yield Api(RecipeStore(pool), reader).routes
 
 /** The pages (one client-side app) and the recipe API. */

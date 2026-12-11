@@ -53,6 +53,18 @@ object DbSettings:
       val query = Option(uri.getRawQuery).filter(_.nonEmpty).fold("")(q => s"?$q")
       DbSettings(s"jdbc:postgresql://$host:$port/$database$query", credentials._1, credentials._2)
 
+/** What an app calls at startup to get its tables: `context.database("feasts")`. */
+extension (context: com.billding.platform.hosting.AppContext)
+  /** The shared database (DATABASE_URL, or DB_* locally), with unqualified names resolving to
+    * `schema` and its migrations from `classpath:db/<schema>` applied. Closed with the scope.
+    */
+  def database(schema: String): ZIO[Scope, Throwable, DataSource] =
+    for
+      settings <- context.setting(DbSettings.fromEnv(context.env))
+      pool     <- Database.pool(settings.inSchema(schema))
+      _        <- Database.migrate(pool, schema)
+    yield pool
+
 object Database:
   /** A small connection pool that drains to zero when idle, so a scale-to-zero database (Neon
     * suspends after 5 idle minutes) can suspend. Closed when the scope closes.

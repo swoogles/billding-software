@@ -1,6 +1,6 @@
 package com.billding.santa
 
-import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
 import com.billding.platform.mail.{Mailer, SmtpSettings}
 import com.billding.platform.pwa.WebApp
@@ -49,18 +49,14 @@ object SantaApp extends HostedApp:
   val Zone: ZoneId = ZoneId.of("America/Denver")
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    val local = isLocal(context)
     for
-      settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
-      smtp     <- ZIO.fromEither(SmtpSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
-      spacing  <- ZIO.fromEither(SantaConfig.spacing(sys.env)).mapError(configError).tapError(logConfigError)
-      mailer    = smtp.map(Mailer.Smtp(_)).orElse(Option.when(local)(Mailer.Log))
+      smtp     <- context.setting(SmtpSettings.fromEnv(context.env))
+      spacing  <- context.setting(SantaConfig.spacing(context.env))
+      mailer    = smtp.map(Mailer.Smtp(_)).orElse(Option.when(context.isLocal)(Mailer.Log))
       _        <- ZIO.when(mailer.isEmpty)(
-                    ZIO.logWarning("Secret Santa can't send email: AUTH_SMTP_USER/AUTH_SMTP_PASSWORD are not set, so drawing names is off")
-                      @@ ZIOAspect.annotated("stage" -> "santa-config", "app" -> "santa")
+                    context.warn("Secret Santa can't send email: AUTH_SMTP_USER/AUTH_SMTP_PASSWORD are not set, so drawing names is off")
                   )
-      pool     <- Database.pool(settings.inSchema(Schema))
-      _        <- Database.migrate(pool, Schema)
+      pool     <- context.database(Schema)
       routes   <- build(SantaStore(pool), mailer, context.publicUrl, spacing)
     yield routes
 
@@ -73,12 +69,6 @@ object SantaApp extends HostedApp:
       _      <- ZIO.foreachDiscard(sender)(_.run.forkScoped)
     yield Api(store, mailer, sender, appUrl).routes
 
-  private def isLocal(context: AppContext) =
-    val host = java.net.URI(context.publicUrl).getHost
-    host == "localhost" || host.endsWith(".localhost") || host == "127.0.0.1"
-
-  private def configError(problem: String) = IllegalStateException(s"Secret Santa settings: $problem")
-  private def logConfigError(e: Throwable)  = ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage" -> "santa-config", "app" -> "santa")
 
 final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender], appUrl: String):
   import SantaApp.web

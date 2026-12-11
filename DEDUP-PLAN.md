@@ -7,11 +7,11 @@ places (see the Move the Butte commits). Each item below removes copy-paste acro
 deploys), and **delete an item's section the moment it's live**. Delete this file when it's empty.
 Several sessions will work through it; this file is the handoff, so keep it current.
 
-## 4. Apps get their database and Claude from `AppContext`
-Seven apps repeat: `DbSettings.fromEnv` + config-error logging + `Database.pool(settings.inSchema)`
-+ `Database.migrate`; School and Feasts repeat the same for `Claude.fromEnv`. Make it
-`context.database(schema)` / `context.claude`, and let the host hold one pool for everyone
-(today each app opens its own pool of up to 5 connections to Neon).
+## 4b. Leftovers from `context.database` (done 2026-12-11 for the seven apps)
+- OpenSpaces still opens its own Hikari pool (`apps/openspaces/.../db/DbConfig.scala`); move it to
+  `context.database("openspaces")` if its schema/search_path allow.
+- Optional: one pool for the whole host instead of one per app (needs `SET search_path` per
+  checkout; weigh cross-app contention first).
 
 ## 5. Shared API kit (`platform/hosting`)
 Six apps define their own `Refused`, `refuse`, `handle(stage)`, `email(request)`, `body[A]`,

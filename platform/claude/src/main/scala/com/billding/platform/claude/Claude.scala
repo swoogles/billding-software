@@ -54,6 +54,17 @@ final class Claude(client: AnthropicClient, model: String):
         }
       }
 
+/** What an app calls at startup for its Claude feature: `context.claude("Recipe import")`. */
+extension (context: com.billding.platform.hosting.AppContext)
+  /** Claude when ANTHROPIC_API_KEY is set (logging that `feature` is on), `None` when it isn't
+    * (warning that `feature` is off); a malformed key stops startup.
+    */
+  def claude(feature: String, model: String = Claude.Haiku): IO[Throwable, Option[Claude]] =
+    context.setting(Claude.fromEnv(context.env, model)).tap {
+      case None    => context.warn(s"$feature is off: ANTHROPIC_API_KEY is not set")
+      case Some(_) => ZIO.logInfo(s"$feature is on, with $model")
+    }
+
 object Claude:
   /** Reads recipes and menus well (even handwriting) at a small fraction of Opus's price. */
   val Haiku = "claude-haiku-5-5"

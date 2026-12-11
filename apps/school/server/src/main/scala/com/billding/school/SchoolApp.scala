@@ -1,7 +1,7 @@
 package com.billding.school
 
-import com.billding.platform.claude.{Claude, ClaudeError}
-import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.claude.{Claude, ClaudeError, claude}
+import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -39,17 +39,9 @@ object SchoolApp extends HostedApp:
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
-      settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
-      claude   <- ZIO.fromEither(Claude.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
-      _        <- claude.fold(ZIO.logWarning("Reading lunch menus is off: ANTHROPIC_API_KEY is not set") @@ ZIOAspect.annotated("stage", "school-config"))(_ =>
-                    ZIO.logInfo(s"Reading lunch menus with ${Claude.Haiku}")
-                  )
-      pool     <- Database.pool(settings.inSchema(Schema))
-      _        <- Database.migrate(pool, Schema)
+      claude   <- context.claude("Reading lunch menus")
+      pool     <- context.database(Schema)
     yield Api(MenuStore(pool), claude.map(MenuReader(_))).routes
-
-  private def configError(problem: String) = IllegalStateException(s"School settings: $problem")
-  private def logConfigError(e: Throwable)  = ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "school-config")
 
 final class Api(store: MenuStore, reader: Option[MenuReader]):
   import SchoolApp.web

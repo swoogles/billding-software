@@ -98,7 +98,26 @@ final case class AppContext(
     * signed in with GitHub. False for a host without central sign-in, and when the check fails.
     */
   hasGrant: String => UIO[Boolean] = _ => ZIO.succeed(false),
-)
+  /** The app's name (`HostedApp.name`), for its log lines. */
+  app: String = "app",
+  /** Where the app reads its settings. The process's environment, except in tests. */
+  env: Map[String, String] = sys.env,
+):
+  /** Served from this machine (`localhost` or `*.localhost`), as in development and tests. */
+  def isLocal: Boolean =
+    val host = Option(java.net.URI(publicUrl).getHost).getOrElse("")
+    host == "localhost" || host.endsWith(".localhost") || host == "127.0.0.1"
+
+  /** A setting that must read well for the app to start: a `Left` problem stops startup, logged
+    * with stage `<app>-config` and the app's name, as "<app> settings: <problem>".
+    */
+  def setting[A](read: Either[String, A]): IO[Throwable, A] =
+    ZIO.fromEither(read).mapError(problem => IllegalStateException(s"$app settings: $problem"))
+      .tapError(e => ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage" -> s"$app-config", "app" -> app))
+
+  /** Logs a warning at startup with the app's config stage, e.g. a feature that's off. */
+  def warn(message: String): UIO[Unit] =
+    ZIO.logWarning(message) @@ ZIOAspect.annotated("stage" -> s"$app-config", "app" -> app)
 
 /** Puts non-public apps behind sign-in. The host wraps every such app's routes with it. */
 trait Gatekeeper:

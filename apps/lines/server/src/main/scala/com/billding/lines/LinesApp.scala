@@ -1,6 +1,6 @@
 package com.billding.lines
 
-import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -44,13 +44,8 @@ object LinesApp extends HostedApp:
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
-      settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(configError).tapError(logConfigError)
-      pool     <- Database.pool(settings.inSchema(Schema))
-      _        <- Database.migrate(pool, Schema)
+      pool <- context.database(Schema)
     yield Api(ScriptStore(pool)).routes
-
-  private def configError(problem: String) = IllegalStateException(s"Lines settings: $problem")
-  private def logConfigError(e: Throwable)  = ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage" -> "lines-config", "app" -> "lines")
 
 /** Scripts people added, each visible to its owner alone. */
 final class ScriptStore(ds: DataSource):

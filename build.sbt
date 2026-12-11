@@ -16,10 +16,12 @@ lazy val platformHosting = (project in file("platform/hosting"))
 
 // The shared Postgres database: a connection pool and per-app schema migrations.
 lazy val platformDb = (project in file("platform/db"))
+  .dependsOn(platformHosting)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.postgres, Deps.hikari, Deps.flyway, Deps.flywayPostgres))
 
 // Claude for any app: the official SDK, configured from ANTHROPIC_API_KEY, with logging.
 lazy val platformClaude = (project in file("platform/claude"))
+  .dependsOn(platformHosting)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.anthropic))
 
 // Installable apps: each app's manifest, offline service worker and icons, from a few facts.

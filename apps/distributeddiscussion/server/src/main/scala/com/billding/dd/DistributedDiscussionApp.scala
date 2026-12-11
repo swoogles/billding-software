@@ -4,7 +4,7 @@ import com.billding.dd.audio.*
 import com.billding.dd.db.*
 import com.billding.dd.stick.*
 import com.billding.dd.storage.*
-import com.billding.platform.db.{Database, DbSettings}
+import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -49,13 +49,9 @@ object DistributedDiscussionApp extends HostedApp:
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
-      config   <- ZIO.fromEither(DdConfig.fromEnv(sys.env, isLocal = isLocal(context)))
-                    .mapError(configError)
-                    .tapError(logConfigError)
-      _        <- DdConfig.check(config).mapError(configError).tapError(logConfigError)
-      settings <- ZIO.fromEither(DbSettings.fromEnv(sys.env)).mapError(p => configError(List(p))).tapError(logConfigError)
-      pool     <- Database.pool(settings.inSchema(Schema))
-      _        <- Database.migrate(pool, Schema)
+      config   <- context.setting(DdConfig.fromEnv(context.env, isLocal = context.isLocal).left.map(_.mkString("; ")))
+      _        <- DdConfig.check(config).either.flatMap(checked => context.setting(checked.left.map(_.mkString("; "))))
+      pool     <- context.database(Schema)
       _        <- ZIO.logInfo(s"Audio is kept in ${config.audioDir}")
       env      <- services.build.provideSomeLayer[Scope](ZLayer.succeed(pool) ++ ZLayer.succeed(config))
       _        <- ZIO.succeed {
@@ -67,15 +63,6 @@ object DistributedDiscussionApp extends HostedApp:
                   }
     yield Api.routes.provideEnvironment(env) ++ web.routes
 
-  private def isLocal(context: AppContext) =
-    val host = java.net.URI(context.publicUrl).getHost
-    host == "localhost" || host.endsWith(".localhost")
-
-  private def configError(problems: List[String]) =
-    IllegalStateException(s"DistributedDiscussion settings: ${problems.mkString("; ")}")
-
-  private def logConfigError(e: Throwable) =
-    ZIO.logError(e.getMessage) @@ ZIOAspect.annotated("stage", "dd-config")
 
   private val services =
     ZLayer.makeSome[javax.sql.DataSource & DdConfig, Api.Env](

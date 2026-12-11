@@ -18,7 +18,7 @@ object Host:
                    val hostnames = app.extraHosts.map(_.toLowerCase) + config.hostname(app.subdomain).toLowerCase
                    val publicUrl = config.publicUrl(app.subdomain)
                    ZIO.logInfo(s"Starting app ${app.name} at ${hostnames.toList.sorted.mkString(", ")} (${app.access})") *>
-                     app.routes(AppContext(publicUrl, who => gatekeeper.hasGrant(app, who)))
+                     app.routes(AppContext(publicUrl, who => gatekeeper.hasGrant(app, who), app.name))
                        .flatMap(routes =>
                          app.access match
                            case Access.Public => ZIO.succeed(routes)
