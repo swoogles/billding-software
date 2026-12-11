@@ -18,7 +18,7 @@ import zio.http.*
 object DistributedDiscussionApp extends HostedApp:
   val name      = "distributeddiscussion"
   val subdomain = "discuss"
-  override val title       = "Discuss"
+  override val title       = "DistributedDiscussion"
   override val description = "Record a podcast together, one turn at a time"
   override val grantGives  = "Lets them start discussions (anyone signed in can join one by invite)"
   val access    = Access.SignedIn
