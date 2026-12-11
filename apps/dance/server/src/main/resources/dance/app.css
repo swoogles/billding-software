@@ -1,0 +1,51 @@
+/* Formations' own look on top of /platform.css: blue, and the stage. */
+:root { --bg: #f3f6fb; --accent: #1f6fd1; --accent-soft: #e3edfb; --team-x: #2f7fe0; --team-o: #f08a24;
+        --floor: #ffffff; --wing: #e4e7ee; --grid: #dde2ea; --axis: #e0a0a0; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121212; --surface: #1e1e1e; --accent: #7fb0f0; --on-accent: #0c1a2c; --accent-soft: #1d2a3c;
+          --team-x: #5aa2f5; --team-o: #f5a04e; --floor: #1b2230; --wing: #2a2f3a; --grid: #2c3444; --axis: #7a4a4a; }
+}
+main.editor { max-width: 1100px; }
+.home h1 { color: var(--accent); }
+.pieces { list-style: none; padding: 0; margin: 1rem 0; }
+.pieces li { margin: .4rem 0; }
+.piece-link { display: block; padding: .7rem .9rem; border-radius: .6rem; background: var(--surface); text-decoration: none; color: inherit; }
+.paste { width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; }
+.top { display: flex; align-items: center; gap: .7rem; margin: .4rem 0 .6rem; }
+.top .back { text-decoration: none; white-space: nowrap; }
+.top .title { flex: 1; min-width: 0; font-size: 1.25rem; font-weight: 600; }
+.conflict p { margin: 0 0 .6rem; }
+
+/* Formations in order, small */
+.strip { display: flex; gap: .45rem; overflow-x: auto; padding: .2rem 0 .6rem; -webkit-overflow-scrolling: touch; }
+.thumb { flex: 0 0 auto; width: 92px; padding: .25rem; border-radius: .5rem; border: 2px solid transparent;
+         background: var(--surface); cursor: pointer; display: flex; flex-direction: column; align-items: stretch; gap: .15rem; color: inherit; }
+.thumb.on { border-color: var(--accent); }
+.thumb.add { width: 48px; justify-content: center; align-items: center; font-size: 1.6rem; color: var(--accent); }
+.thumb-svg { width: 100%; height: auto; background: var(--wing); border-radius: .25rem; }
+.thumb-name { font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The stage */
+.stage-wrap { position: relative; }
+.stage { width: 100%; height: auto; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+.stage .wings { fill: var(--wing); }
+.floor { fill: var(--floor); }
+.stage .floor { stroke: #c33; stroke-width: .06; }
+.stage .gridline { stroke: var(--grid); stroke-width: .03; }
+.stage .axis { stroke: var(--axis); stroke-width: .05; }
+.stage .num { font-size: .42px; fill: var(--muted); text-anchor: middle; }
+.stage .label { font-size: .5px; fill: var(--muted); text-anchor: middle; letter-spacing: .08px; font-weight: 600; }
+.stage .dancer { cursor: grab; }
+.stage .dancer circle { stroke: rgba(0,0,0,.25); stroke-width: .04; }
+.stage .glyph { font-size: .32px; fill: #fff; text-anchor: middle; font-weight: 700; pointer-events: none; }
+.stage .ghost { fill: none; stroke-width: .06; stroke-dasharray: .12 .08; }
+.stage .ghost-X { stroke: var(--team-x); }
+.stage .ghost-O { stroke: var(--team-o); }
+.now-playing { position: absolute; top: .4rem; left: .6rem; font-size: .9rem; background: var(--surface); padding: .15rem .5rem; border-radius: .4rem; opacity: .9; }
+
+/* Tools */
+.tools { margin-top: .6rem; }
+.tools .row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .55rem 0; }
+.tools .check, .tools .radio { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
+.tools .check input, .tools .radio input { width: auto; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 .9rem; }
