@@ -600,7 +600,7 @@ object ConnectionStatusBanner:
       child <-- state.map {
         case ConnectionState.Disconnected =>
           button(
-            cls := "connection-banner-retry",
+            cls := "connection-banner-retry button small danger",
             onClick.mapToUnit --> onManualReconnect,
             "Retry",
           )
@@ -647,7 +647,7 @@ object ConnectionStatusBanner:
       child <-- connectionState.map {
         case ConnectionState.Disconnected =>
           button(
-            cls := "connection-banner-retry",
+            cls := "connection-banner-retry button small danger",
             onClick.mapToUnit --> onManualReconnect,
             "Retry",
           )

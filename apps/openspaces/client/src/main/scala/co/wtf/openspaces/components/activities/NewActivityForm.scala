@@ -105,12 +105,12 @@ object NewActivityForm:
       div(
         cls := "HackathonProjects-createFormButtons",
         button(
-          cls := "HackathonProjects-submitButton",
+          cls := "HackathonProjects-submitButton button primary",
           "Create",
           onClick --> Observer(_ => validateAndCreate()),
         ),
         button(
-          cls := "HackathonProjects-cancelButton",
+          cls := "HackathonProjects-cancelButton button",
           "Cancel",
           onClick --> Observer(_ => onClose()),
         ),

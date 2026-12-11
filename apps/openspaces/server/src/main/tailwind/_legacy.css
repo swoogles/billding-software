@@ -114,10 +114,7 @@
 
 .open-spaces-button,
 .ViewToggle-button,
-.connection-banner-retry,
 .HackathonProjects-createButton,
-.HackathonProjects-submitButton,
-.HackathonProjects-cancelButton,
 .HackathonProjectCard-joinButton,
 .HackathonProjectCard-leaveButton {
     border: 1px solid var(--color-border-strong);
@@ -250,11 +247,8 @@ html {
     .AdminModeToggle-label,
     .AdminModeToggle-label input,
     .ViewToggle-button,
-    .connection-banner-retry,
     .emptySlotWithActiveDiscussion,
     .HackathonProjects-createButton,
-    .HackathonProjects-submitButton,
-    .HackathonProjects-cancelButton,
     .HackathonProjectCard-joinButton,
     .HackathonProjectCard-leaveButton) {
     cursor: pointer;
@@ -263,9 +257,6 @@ html {
 :is(
     .connection-banner,
     .HackathonProjects-createButton,
-    .HackathonProjects-input,
-    .HackathonProjects-submitButton,
-    .HackathonProjects-cancelButton,
     .HackathonProjectCard-joinButton,
     .HackathonProjectCard-leaveButton) {
     padding: var(--pad-md) var(--pad-lg);
@@ -340,7 +331,6 @@ body {
     .AdminControls-version,
     .AdminModeToggle-label,
     .connection-indicator-dot,
-    .connection-banner-retry,
     .HackathonProjectCard-moreMembers,
     .HackathonProjectCard-largeWarning
 ) {
@@ -993,7 +983,7 @@ button {
     justify-content: space-between;
     background-color: var(--color-error-light);
     border: 1px solid var(--color-error);
-    border-radius: var(--radius-sm);
+    border-radius: 12px;
     padding: var(--pad-md) var(--pad-lg);
     margin: var(--pad-sm) 0;
     color: var(--color-error-dark);
@@ -1228,16 +1218,6 @@ button {
 
 .connection-banner-message {
     flex: 1;
-}
-
-.connection-banner-retry {
-    padding: var(--pad-sm) var(--pad-md);
-    background-color: var(--color-error);
-    color: var(--color-white);
-}
-
-.connection-banner-retry:hover {
-    background-color: var(--color-error-dark);
 }
 
 @keyframes connection-pulse {
@@ -1893,43 +1873,8 @@ button {
     border-radius: var(--radius-md);
 }
 
-.HackathonProjects-input {
-    width: 100%; 
-    border: 2px solid transparent;
-    border-radius: var(--radius-md);
-    background: rgba(255, 255, 255, 0.95);
-}
-
-.HackathonProjects-input:focus {
-    outline: none;
-    border-color: var(--color-primary);
-}
-
 .HackathonProjects-createFormButtons {
     display: flex;
-}
-
-.HackathonProjects-submitButton,
-.HackathonProjects-cancelButton {
-    flex: 1;
-    font-size: var(--font-size-lg);
-    transition: opacity 0.2s ease;
-}
-
-.HackathonProjects-submitButton {
-    background: var(--color-white);
-    color: var(--color-primary);
-}
-
-.HackathonProjects-cancelButton {
-    background: transparent;
-    color: var(--color-white);
-    border-color: rgba(255, 255, 255, 0.5);
-}
-
-.HackathonProjects-submitButton:hover,
-.HackathonProjects-cancelButton:hover {
-    opacity: 0.9;
 }
 
 .HackathonProjectCard--interested {
