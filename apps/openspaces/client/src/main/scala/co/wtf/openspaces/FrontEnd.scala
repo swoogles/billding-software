@@ -631,8 +631,6 @@ object FrontEnd extends ZIOAppDefault{
                   org.scalajs.dom.console.log(s"Received unhandled WebSocket message: ${other.getClass.getName}")
           },
           errorBanner.component,
-          // Pending approval banner for unauthorized users
-          PendingApprovalBanner(),
           // User management modal (admin only)
           child <-- AppState.showUserManagement.signal.map { show =>
             if show then
@@ -645,6 +643,8 @@ object FrontEnd extends ZIOAppDefault{
           },
           // Name badge and sound toggle at the top
           NameBadge(name, connectionStatus.state, soundMuted, sendLocationAction),
+          // Under the bar, for people not approved yet.
+          PendingApprovalBanner(),
           // Admin mode toggles (only visible to admins, compact in header)
           div(
             cls := "AdminToggles",

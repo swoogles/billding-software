@@ -162,7 +162,7 @@ object HackathonProjectsView:
             onYes = () => confirmJoin(),
           )
         case None =>
-          div()
+          emptyNode
       },
       
       // Confirmation modal for creating
@@ -189,7 +189,7 @@ object HackathonProjectsView:
             onYes = () => confirmCreate(),
           )
         case None =>
-          div()
+          emptyNode
       },
 
       // Confirmation modal for leaving/deleting
@@ -217,7 +217,7 @@ object HackathonProjectsView:
             onYes = () => confirmLeave(),
           )
         case None =>
-          div()
+          emptyNode
       },
       
       // My current project section

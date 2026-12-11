@@ -3,28 +3,17 @@ package co.wtf.openspaces.components
 import com.raquo.laminar.api.L.{*, given}
 import co.wtf.openspaces.AppState
 
-/** Banner shown to users who are not yet approved.
-  * Displays a friendly message indicating their access is pending.
+/** For people signed in but not approved yet: a note under the bar (platform.css's .note) saying
+  * what they can do meanwhile. In the page's flow, so it never covers the bar or the first card.
   */
 object PendingApprovalBanner:
   def apply(): HtmlElement =
     div(
-      cls := "PendingApprovalBanner",
+      cls := "note PendingApprovalBanner",
+      role := "status",
       display <-- AppState.authStatusLoaded.signal.combineWith(AppState.isAuthorized.signal).map {
-        case (loaded, authorized) =>
-          if loaded && !authorized then "flex" else "none"
+        case (loaded, authorized) => if loaded && !authorized then "block" else "none"
       },
-      div(
-        cls := "PendingApprovalBanner-content",
-        div(
-          cls := "PendingApprovalBanner-icon",
-          "⏳",
-        ),
-        div(
-          cls := "PendingApprovalBanner-text",
-          h2("Access Pending"),
-          p("Your access request has been submitted. An administrator will review it shortly."),
-          p(cls := "PendingApprovalBanner-subtext", "You can view the schedule and discussions, but some actions are restricted until approved."),
-        ),
-      ),
+      strong("Waiting for approval. "),
+      "An organizer will look at your request shortly. Until then you can see the schedule and discussions, but some actions wait for approval.",
     )

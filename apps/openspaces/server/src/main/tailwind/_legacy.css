@@ -1723,47 +1723,10 @@ button {
    Pending Approval Banner
    ========================================== */
 
+/* Pending approval: platform.css's .note, set in from the page's edges. */
 .PendingApprovalBanner {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    color: white;
-    padding: var(--pad-md) var(--pad-lg);
-    z-index: 1000;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.PendingApprovalBanner-content {
-    display: flex;
-    align-items: center;
-    gap: var(--pad-md);
-    max-width: 600px;
-}
-
-.PendingApprovalBanner-icon {
-    font-size: 2rem;
-}
-
-.PendingApprovalBanner-text h2 {
-    margin: 0 0 0.25rem 0;
-    font-size: var(--font-size-lg);
-}
-
-.PendingApprovalBanner-text p {
-    margin: 0;
+    margin: var(--pad-sm) var(--pad-md) 0;
     font-size: var(--font-size-sm);
-    opacity: 0.9;
-}
-
-.PendingApprovalBanner-subtext {
-    font-size: var(--font-size-xs) !important;
-    opacity: 0.75 !important;
-    margin-top: 0.25rem !important;
 }
 
 /* ==========================================
