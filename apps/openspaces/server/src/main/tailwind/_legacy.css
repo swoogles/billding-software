@@ -197,7 +197,6 @@ html {
     .InlineEditableTitle-displayRow,
     .Menu-actions,
     .AdminControls,
-    .AdminModeToggle-label,
     .connection-banner-content
 ) {
     gap: var(--gap-default);
@@ -207,8 +206,6 @@ html {
     .InlineEditableTitle-editBtn,
     .InlineEditableTitle-cancelBtn,
     .ErrorBanner-dismiss,
-    .AdminModeToggle-label,
-    .AdminModeToggle-label input,
     .emptySlotWithActiveDiscussion) {
     cursor: pointer;
 }
@@ -285,7 +282,6 @@ body {
     .Menu-label,
     .Menu-roomSlot,
     .AdminControls-version,
-    .AdminModeToggle-label,
     .connection-indicator-dot
 ) {
     font-size: var(--font-size-xs);
@@ -995,19 +991,6 @@ button {
     justify-content: flex-end;
 }
 
-.AdminModeToggle {
-    display: flex;
-    justify-content: flex-end;
-    padding: var(--pad-xs) var(--pad-lg);
-    background-color: var(--color-warning-light);
-    border-bottom: 1px solid var(--color-warning);
-}
-
-.AdminModeToggle-label {
-    display: flex;
-    color: var(--color-warning-dark);
-}
-
 /* Legacy ViewToggle - keeping for reference, replaced by BottomNav */
 .ViewToggle {
     display: none;
@@ -1019,10 +1002,7 @@ button {
 
 /* Admin toggles in header - compact row */
 .AdminToggles {
-    display: flex;
-    gap: var(--pad-sm);
     padding: 0 var(--pad-lg);
-    margin-bottom: var(--pad-sm);
 }
 
 .AdminToggles:empty {

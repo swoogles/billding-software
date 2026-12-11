@@ -647,7 +647,7 @@ object FrontEnd extends ZIOAppDefault{
           PendingApprovalBanner(),
           // Admin mode toggles (only visible to admins, compact in header)
           div(
-            cls := "AdminToggles",
+            cls := "AdminToggles chips",
             AdminModeToggle(isAdmin, adminModeEnabled),
             LoadingPreviewToggle(isAdmin, AppState.showLoadingPreview),
           ),

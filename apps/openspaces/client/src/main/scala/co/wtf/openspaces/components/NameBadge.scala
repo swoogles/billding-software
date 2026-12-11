@@ -105,52 +105,41 @@ object NameBadge:
         ),
     )
 
-/** Admin mode toggle - shows at very top, only for admins */
+/** Admin-only switches under the bar, as platform.css's toggle chips. */
 object AdminModeToggle:
   def apply(
     $isAdmin: Signal[Boolean],
     adminModeEnabled: Var[Boolean],
   ) =
-    div(
-      cls := "AdminModeToggle",
-      // Only show for admins
-      display <-- $isAdmin.map(if _ then "flex" else "none"),
-      label(
-        cls := "AdminModeToggle-label",
-        input(
-          typ := "checkbox",
-          checked <-- adminModeEnabled.signal,
-          onChange.mapToChecked --> adminModeEnabled,
-        ),
-        span("Admin Mode"),
-      ),
+    button(
+      typ := "button",
+      cls := "chip",
+      display <-- $isAdmin.map(if _ then "inline-flex" else "none"),
+      aria.pressed <-- adminModeEnabled.signal.map(_.toString),
+      onClick --> (_ => adminModeEnabled.update(!_)),
+      "Admin mode",
     )
 
 object LoadingPreviewToggle:
   import org.scalajs.dom
-  
+
   def apply(
     $isAdmin: Signal[Boolean],
     showLoadingPreview: Var[Boolean],
   ) =
-    div(
-      cls := "AdminModeToggle", // Reuse same styling
-      // Only show for admins
-      display <-- $isAdmin.map(if _ then "flex" else "none"),
-      label(
-        cls := "AdminModeToggle-label",
-        input(
-          typ := "checkbox",
-          checked <-- showLoadingPreview.signal,
-          onChange.mapToChecked --> { checked =>
-            showLoadingPreview.set(checked)
-            // Toggle the loading screen visibility
-            Option(dom.document.getElementById("loading-screen")).foreach { el =>
-              if checked then el.classList.remove("loading-screen--hidden")
-              else el.classList.add("loading-screen--hidden")
-            }
-          },
-        ),
-        span("Loading Preview"),
-      ),
+    button(
+      typ := "button",
+      cls := "chip",
+      display <-- $isAdmin.map(if _ then "inline-flex" else "none"),
+      aria.pressed <-- showLoadingPreview.signal.map(_.toString),
+      onClick --> { _ =>
+        val checked = !showLoadingPreview.now()
+        showLoadingPreview.set(checked)
+        // Toggle the loading screen visibility
+        Option(dom.document.getElementById("loading-screen")).foreach { el =>
+          if checked then el.classList.remove("loading-screen--hidden")
+          else el.classList.add("loading-screen--hidden")
+        }
+      },
+      "Loading preview",
     )
