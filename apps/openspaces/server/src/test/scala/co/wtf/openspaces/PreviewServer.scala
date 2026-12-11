@@ -2,7 +2,7 @@ package co.wtf.openspaces
 
 import zio.*
 import zio.http.*
-import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthRoutes, AuthenticatedTicketService}
+import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthRoutes, AuthenticatedTicketService, CentralGrants}
 import co.wtf.openspaces.discussions.DiscussionState
 
 /** OpenSpaces with sample discussions and no database, Slack or GitHub, for looking at the UI:
@@ -43,6 +43,7 @@ object PreviewServer extends ZIOAppDefault:
       BackendSocketApp.layer,
       TicketRoutesApp.layer,
       AuthRoutes.layer,
+      CentralGrants.layer(_ => ZIO.succeed(false)),
       SessionService.layer,
       AuthenticatedTicketService.layer,
       ZLayer.succeed(AdminConfig(Set(Admin), "test-channel")),

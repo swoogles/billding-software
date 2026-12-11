@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthenticatedTicketService, AuthRoutes, RequestIdentity}
+import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthenticatedTicketService, AuthRoutes, CentralGrants, RequestIdentity}
 import co.wtf.openspaces.db._
 import co.wtf.openspaces.discussions.SchedulingService
 import co.wtf.openspaces.github.GitHubProfileService
@@ -31,8 +31,8 @@ object OpenSpacesApp extends HostedApp {
   // its script and styles are public, and its live socket only answers a ticket from live_ticket.
   override val publicPaths    = Set("/agentview.js", "/styles.css", "/discussions")
   // OpenSpaces still keeps its own approval list; a central grant approves on it, so the admin
-  // page at auth.<domain>/admin can let people in. Turning the grant off doesn't revoke: do that
-  // in OpenSpaces' own admin view.
+  // page at auth.<domain>/admin can let people in. For them the grant is the one switch: OpenSpaces'
+  // Revoke leaves them alone (see CentralGrants). Turning the grant off doesn't revoke by itself.
   override val grantGives     = "Approves them, as approving their access request in OpenSpaces does"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] = {
@@ -40,18 +40,17 @@ object OpenSpacesApp extends HostedApp {
     val publicUrl = context.publicUrl.stripSuffix("/")
 
     for {
-      env    <- services(publicUrl).build
+      env    <- services(publicUrl, context.hasGrant).build
       _      <- ConfigCheck.logProblems
       // The jobs below start with `.fork`, which makes each one a child of the fiber that starts
       // it. That fiber has to outlive them, so it starts them and then waits until the host's
       // scope closes.
       _      <- (startBackgroundJobs *> ZIO.never).provideEnvironment(env).forkScoped
       routes <- allRoutes(publicUrl).provideEnvironment(env)
-      seen   <- Ref.make(Set.empty[Person])
     } yield RequestIdentity.middleware(
       routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty),
-      onGranted = approveGranted(env.get[UserRepository], seen),
-      isPending = pending(env.get[UserRepository], env.get[AdminConfig], seen),
+      onGranted = approveGranted(env.get[UserRepository], env.get[CentralGrants].approved),
+      isPending = pending(env.get[UserRepository], env.get[AdminConfig], env.get[CentralGrants].approved),
     )
   }
 
@@ -124,13 +123,14 @@ object OpenSpacesApp extends HostedApp {
       _ <- ZIO.serviceWithZIO[SessionService](_.startLocationExpirationCheck(interval = 10.minutes))
     } yield ()
 
-  private def services(publicUrl: String) =
+  private def services(publicUrl: String, hasGrant: String => UIO[Boolean]) =
     ZLayer.make[
-      ApplicationState & BackendSocketApp & RandomActionSpawner & AuthRoutes &
+      ApplicationState & BackendSocketApp & RandomActionSpawner & AuthRoutes & CentralGrants &
         co.wtf.openspaces.mcp.ScheduleEvents.Extension &
         Option[SlackOAuthRoutes] & SchedulingService & SessionService & RequestEnv
     ](
       ApplicationState.layer,
+      CentralGrants.layer(hasGrant),
       BackendSocketApp.layer,
       SessionService.layer,
       SchedulingService.layer,

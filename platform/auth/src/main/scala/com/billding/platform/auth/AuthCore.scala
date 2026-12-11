@@ -139,6 +139,8 @@ object AuthCore:
   val SignInPath   = "/auth/signin"
   /** Every app's way back to the launcher, so apps link to it without knowing the domain. */
   val AppsPath     = "/auth/apps"
+  /** In every app: on to the central admin page (who can use what), which checks for an admin. */
+  val AdminPath    = "/auth/admin"
 
   /** Where a members-only app serves MCP, and its protected resource metadata (RFC 9728). */
   val McpPath         = "/mcp"

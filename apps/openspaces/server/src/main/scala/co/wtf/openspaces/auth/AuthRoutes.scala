@@ -13,6 +13,7 @@ case class AuthRoutes(
   userRepository: UserRepository,
   sessionService: SessionService,
   slackNotifier: SlackNotifier,
+  centralGrants: CentralGrants,
 ):
   import neotype.unwrap
   import RandomActionApi._
@@ -37,12 +38,13 @@ case class AuthRoutes(
             ).orDie
           else ZIO.succeed(None)
           approvedUsers <- if isAdmin then
-            userRepository.findApprovedUsers.map(users =>
-              Some(users.map(u => ApprovedUserInfo(
-                u.githubUsername,
-                u.displayName
-              )).toList)
-            ).orDie
+            userRepository.findApprovedUsers.orDie.flatMap(users =>
+              ZIO.foreachPar(users.toList)(u =>
+                centralGrants.hasGrant(u.githubUsername).map(granted =>
+                  ApprovedUserInfo(u.githubUsername, u.displayName, centrallyGranted = granted)
+                )
+              ).withParallelism(8).map(Some(_))
+            )
           else ZIO.succeed(None)
         yield AuthStatusResponse(
           username = username,
@@ -78,16 +80,22 @@ case class AuthRoutes(
           ZIO.succeed(UserActionResult(false, "Unauthorized: Only admins can revoke users"))
         else if adminConfig.isAdmin(request.username) then
           ZIO.succeed(UserActionResult(false, "Cannot revoke admin users"))
-        else
-          (for
-            success <- userRepository.revokeUser(request.username)
-            _ <- ZIO.when(success)(
-              sessionService.broadcastAuthorizationRevoked(request.username)
-            )
-          yield 
-            if success then UserActionResult(true, s"User ${request.username} revoked")
-            else UserActionResult(false, s"User ${request.username} not found or already revoked")
-          ).orDie
+        else centralGrants.hasGrant(request.username).flatMap {
+          case true =>
+            ZIO.succeed(UserActionResult(false,
+              s"${request.username} holds a central grant for OpenSpaces: remove it on the central admin page (/auth/admin)"))
+          case false =>
+            (for
+              success <- userRepository.revokeUser(request.username)
+              _ <- centralGrants.forget(request.username)
+              _ <- ZIO.when(success)(
+                sessionService.broadcastAuthorizationRevoked(request.username)
+              )
+            yield 
+              if success then UserActionResult(true, s"User ${request.username} revoked")
+              else UserActionResult(false, s"User ${request.username} not found or already revoked")
+            ).orDie
+        }
         }
       },
 
@@ -171,11 +179,12 @@ case class AuthRoutes(
     )
 
 object AuthRoutes:
-  val layer: ZLayer[AdminConfig & UserRepository & SessionService & SlackNotifier, Nothing, AuthRoutes] =
+  val layer: ZLayer[AdminConfig & UserRepository & SessionService & SlackNotifier & CentralGrants, Nothing, AuthRoutes] =
     ZLayer.fromZIO:
       for
         adminConfig <- ZIO.service[AdminConfig]
         userRepository <- ZIO.service[UserRepository]
         sessionService <- ZIO.service[SessionService]
         slackNotifier <- ZIO.service[SlackNotifier]
-      yield AuthRoutes(adminConfig, userRepository, sessionService, slackNotifier)
+        centralGrants <- ZIO.service[CentralGrants]
+      yield AuthRoutes(adminConfig, userRepository, sessionService, slackNotifier, centralGrants)

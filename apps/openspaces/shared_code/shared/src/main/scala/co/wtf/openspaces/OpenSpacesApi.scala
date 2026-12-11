@@ -49,6 +49,8 @@ case class PendingUserInfo(
 case class ApprovedUserInfo(
   username: String,
   displayName: Option[String],
+  /** Holds a central grant (auth.<domain>/admin): only removing it there takes them out. */
+  centrallyGranted: Boolean = false,
 ) derives Schema, JsonCodec
 
 case class ApproveUserRequest(username: String) derives Schema, JsonCodec

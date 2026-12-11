@@ -16,6 +16,18 @@ import zio.http.*
 final class AuthGate(core: AuthCore) extends Gatekeeper:
   import AuthCore.*
 
+  /** An email is checked as is; a GitHub login through the emails that have signed in with it. */
+  override def hasGrant(app: HostedApp, who: String): UIO[Boolean] =
+    core.app(app.name).fold(ZIO.succeed(false)) { registered =>
+      val emails =
+        if who.contains('@') then ZIO.succeed(List(who))
+        else core.identities.people.map(_.filter(_.githubLogin.exists(_.equalsIgnoreCase(who))).map(_.email))
+      emails.flatMap(ZIO.exists(_)(core.hasGrant(_, registered))).tapErrorCause(cause =>
+        ZIO.logWarningCause("Couldn't look up a grant; treating as not granted", cause)
+          @@ ZIOAspect.annotated("stage", "gate-has-grant") @@ ZIOAspect.annotated("app", app.name)
+      ).orElseSucceed(false)
+    }
+
   def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response] =
     val registered = core.app(app.name).getOrElse(
       throw IllegalStateException(s"App ${app.name} is members-only but isn't registered with the auth server")
@@ -67,6 +79,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
                   case Left(denied) => denied
                 })
               case AppsPath     => Handler.succeed(toLauncher)
+              case AdminPath    => Handler.succeed(Response.seeOther(URL.decode(s"${core.authUrl}/admin").toOption.get))
               case open if app.publicPaths.contains(open) =>
                 appRoutes.contramap[Request](SignedInUser.stripClaims)
               case _            => forwardAs(check(request, registered))

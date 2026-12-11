@@ -93,11 +93,19 @@ enum Access:
 final case class AppContext(
   /** The app's public origin, with no trailing slash, e.g. "https://openspaces.billdingsoftware.com". */
   publicUrl: String,
+  /** Whether someone holds a central grant for this app (or is an admin), asked about anyone, not
+    * just the person making the request. `who` is an email, or the GitHub login of someone who has
+    * signed in with GitHub. False for a host without central sign-in, and when the check fails.
+    */
+  hasGrant: String => UIO[Boolean] = _ => ZIO.succeed(false),
 )
 
 /** Puts non-public apps behind sign-in. The host wraps every such app's routes with it. */
 trait Gatekeeper:
   def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response]
+
+  /** See [[AppContext.hasGrant]]. */
+  def hasGrant(app: HostedApp, who: String): UIO[Boolean] = ZIO.succeed(false)
 
 object Gatekeeper:
   /** For hosts with only public apps (and tests): refuses to serve any other app at all. */

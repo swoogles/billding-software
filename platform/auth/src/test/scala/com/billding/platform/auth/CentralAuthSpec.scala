@@ -28,6 +28,10 @@ object CentralAuthSpec extends ZIOSpecDefault:
           Method.POST / "change" -> handler((r: Request) => Response.text("changed")),
           Method.GET / "view.js" -> handler((r: Request) => Response.text(s"view for ${SignedInUser.email(r).getOrElse("nobody")}")),
           Method.GET / "granted" -> handler((r: Request) => Response.text(SignedInUser.isGranted(r).toString)),
+          // Asks about someone else: OpenSpaces' admin view does, for each approved person.
+          Method.GET / "holds" -> handler((r: Request) =>
+            context.hasGrant(r.queryParam("who").getOrElse("")).map(g => Response.text(g.toString))
+          ),
           // Like OpenSpaces' pending screen: signed in, but waiting for the app's own approval.
           Method.GET / "waiting" -> handler((r: Request) => SignedInUser.askForAccess(Response.text("pending"))),
         ))
@@ -334,6 +338,29 @@ object CentralAuthSpec extends ZIOSpecDefault:
         g           <- granted(guest)
         a           <- granted(admin)
       yield assertTrue(h == "true", g == "false", a == "true")
+    },
+    test("an app can ask whether anyone holds its grant, by email or by linked GitHub login") {
+      def holds(b: Browser, who: String) =
+        b.send(Request.get(URL.decode(s"$Conference/holds?who=$who").toOption.get)).flatMap(text)
+      for
+        (routes, _) <- world(Map("host@example.com" -> Set("app:conference")))
+        host        <- browser(routes)
+        _           <- signIn(host, Conference, "host@example.com", github = Some("hosty"))
+        b           <- browser(routes)
+        _           <- signIn(b, Conference, "guest@example.com")
+        byEmail     <- holds(b, "host@example.com")
+        byLogin     <- holds(b, "hosty")
+        guest       <- holds(b, "guest@example.com")
+        stranger    <- holds(b, "nobody-on-github")
+        admin       <- holds(b, "bill@example.com")
+      yield assertTrue(byEmail == "true", byLogin == "true", guest == "false", stranger == "false", admin == "true")
+    },
+    test("every app's /auth/admin leads to the central admin page") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        response    <- b.send(Request.get(URL.decode(s"$Conference/auth/admin").toOption.get))
+      yield assertTrue(response.status == Status.SeeOther, location(response).contains(s"$Auth/admin"))
     },
     test("/auth/signin signs a page in again and returns to it, and only within the app") {
       for

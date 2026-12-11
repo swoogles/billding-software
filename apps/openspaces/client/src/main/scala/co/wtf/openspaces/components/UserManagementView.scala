@@ -167,11 +167,15 @@ object UserManagementView:
                     div(cls := "UserManagementView-username", user.displayName.getOrElse(user.username)),
                     div(cls := "UserManagementView-handle", s"@${user.username}"),
                   ),
-                  button(
-                    cls := "UserManagementView-revokeBtn",
-                    "✗ Revoke",
-                    onClick --> Observer(_ => revokeUser(user.username)),
-                  ),
+                  // A central grant is the one switch for them: removing it is done centrally.
+                  if user.centrallyGranted then
+                    a(cls := "button small quiet", href := "/auth/admin", title := "Granted on the central admin page", "Granted centrally")
+                  else
+                    button(
+                      cls := "UserManagementView-revokeBtn",
+                      "✗ Revoke",
+                      onClick --> Observer(_ => revokeUser(user.username)),
+                    ),
                 )
               },
             )

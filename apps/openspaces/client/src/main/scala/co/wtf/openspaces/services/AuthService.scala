@@ -79,7 +79,7 @@ object AuthService:
         }
         // Convert ApprovedUserInfo to ApprovedUser
         response.approvedUsers.foreach { users =>
-          AppState.approvedUsers.set(users.map(u => ApprovedUser(u.username, u.displayName)))
+          AppState.approvedUsers.set(users.map(u => ApprovedUser(u.username, u.displayName, u.centrallyGranted)))
         }
         AppState.authStatusLoaded.set(true)
       }.recover { case e =>

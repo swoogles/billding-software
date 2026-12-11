@@ -59,6 +59,7 @@ case class PendingUser(
 case class ApprovedUser(
   username: String,
   displayName: Option[String],
+  centrallyGranted: Boolean = false,
 ) derives JsonCodec
 
 /** Admin actions for user authorization */
