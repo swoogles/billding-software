@@ -55,9 +55,8 @@ lazy val openspacesShared = Apps.shared("openspaces", "shared_code")
     Deps.neotype, Deps.neotypeZioJson, Deps.neotypeZioSchema,
   ))
 
-lazy val openspacesClient = Apps.client("openspaces")
+lazy val openspacesClient = Apps.client("openspaces", openspacesShared)
   .enablePlugins(Tailwind4sPlugin)
-  .dependsOn(openspacesShared.js, platformClient)
   .settings(
     // tw"…" here is checked against the server's theme; the CSS is in the server's stylesheet.
     tailwind4sSource := (LocalRootProject / baseDirectory).value / "apps" / "openspaces" / "server" / "src" / "main" / "tailwind",
@@ -76,7 +75,7 @@ lazy val openspacesServiceworker = Apps.serviceWorker("openspaces")
 
 lazy val openspacesServer = Apps.server("openspaces")
   .enablePlugins(Tailwind4sPlugin)
-  .dependsOn(openspacesShared.jvm, platformPwa)
+  .dependsOn(openspacesShared.jvm)
   .settings(
     // public/styles.css is compiled from src/main/tailwind, with the client's classes too.
     tailwind4sScan += (openspacesClient / Compile / classDirectory).value,
@@ -98,26 +97,18 @@ lazy val openspacesServer = Apps.server("openspaces")
 // DistributedDiscussion (apps/distributeddiscussion): asynchronous podcasting
 // ---------------------------------------------------------------------------------------------
 
-lazy val distributeddiscussionClient        = Apps.client("distributeddiscussion").dependsOn(platformClient)
+lazy val distributeddiscussionClient = Apps.client("distributeddiscussion")
 
-lazy val distributeddiscussionServer = Apps.server("distributeddiscussion")
-  .dependsOn(platformDb, platformPwa)
-  .settings(
-    // Under resources/distributeddiscussion/, not public/: every app's resources share one
-    // classpath in the host, and OpenSpaces already has public/index.html.
-    Apps.serves(distributeddiscussionClient -> "distributeddiscussion/client.js"),
-    libraryDependencies += Deps.magnum,
-  )
+lazy val distributeddiscussionServer = Apps.server("distributeddiscussion", distributeddiscussionClient)
+  .settings(libraryDependencies += Deps.magnum)
 
 // ---------------------------------------------------------------------------------------------
 // Sayings (apps/sayings): the family's notebook of things our daughter says
 // ---------------------------------------------------------------------------------------------
 
-lazy val sayingsClient = Apps.client("sayings").dependsOn(platformClient)
+lazy val sayingsClient = Apps.client("sayings")
 
-lazy val sayingsServer = Apps.server("sayings")
-  .dependsOn(platformPwa, platformDb)
-  .settings(Apps.serves(sayingsClient -> "sayings/client.js"))
+lazy val sayingsServer = Apps.server("sayings", sayingsClient)
 
 // ---------------------------------------------------------------------------------------------
 // Family Feasts (apps/feasts): the family's recipes and grocery list
@@ -126,14 +117,11 @@ lazy val sayingsServer = Apps.server("sayings")
 // The recipe model and cookbook logic (amounts, units, ingredient lines, search).
 lazy val feastsShared = Apps.shared("feasts")
 
-lazy val feastsClient = Apps.client("feasts").dependsOn(feastsShared.js, platformClient)
+lazy val feastsClient = Apps.client("feasts", feastsShared)
 
-lazy val feastsServer = Apps.server("feasts")
-  .dependsOn(feastsShared.jvm, platformPwa, platformDb, platformClaude)
-  .settings(
-    Apps.serves(feastsClient -> "feasts/client.js"),
-    libraryDependencies += Deps.jsoup,
-  )
+lazy val feastsServer = Apps.server("feasts", feastsClient, feastsShared)
+  .dependsOn(platformClaude)
+  .settings(libraryDependencies += Deps.jsoup)
 
 // ---------------------------------------------------------------------------------------------
 // School (apps/school): what's for lunch, read from the district's monthly menu PDF
@@ -141,11 +129,9 @@ lazy val feastsServer = Apps.server("feasts")
 
 lazy val schoolShared = Apps.shared("school")
 
-lazy val schoolClient = Apps.client("school").dependsOn(schoolShared.js, platformClient)
+lazy val schoolClient = Apps.client("school", schoolShared)
 
-lazy val schoolServer = Apps.server("school")
-  .dependsOn(schoolShared.jvm, platformPwa, platformDb, platformClaude)
-  .settings(Apps.serves(schoolClient -> "school/client.js"))
+lazy val schoolServer = Apps.server("school", schoolClient, schoolShared).dependsOn(platformClaude)
 
 // ---------------------------------------------------------------------------------------------
 // cb-bus (apps/cbbus): the unofficial Crested Butte RTA bus schedule and trip planner. All in the
@@ -158,7 +144,7 @@ lazy val cbbusCommon = (project in file("apps/cbbus/common"))
   .settings(libraryDependencies ++= Seq(Deps.javaTimeJs, Deps.javaTimeJsTzdb))
 
 lazy val cbbusClient = Apps.client("cbbus")
-  .dependsOn(cbbusCommon, platformClient)
+  .dependsOn(cbbusCommon)
   .settings(
     scalacOptions ++= Seq("-Xmax-inlines", "150"),
     libraryDependencies ++= Seq(Deps.waypoint, Deps.animus),
@@ -166,7 +152,6 @@ lazy val cbbusClient = Apps.client("cbbus")
 
 // platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
 lazy val cbbusServer = Apps.server("cbbus")
-  .dependsOn(platformPwa)
   .settings(
     Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}"),
     Compile / sourceGenerators += CbBus.offlineFiles.taskValue,
@@ -187,12 +172,10 @@ lazy val cbbusE2e = (project in file("apps/cbbus/e2e"))
 // ---------------------------------------------------------------------------------------------
 
 lazy val trafficClient = Apps.client("traffic")
-  .dependsOn(platformClient)
   .settings(libraryDependencies ++= Seq(Deps.squants, Deps.scalatest % Test))
 
 // platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
 lazy val trafficServer = Apps.server("traffic")
-  .dependsOn(platformPwa)
   .settings(Apps.serves(trafficClient -> "traffic/main.js"))
 
 // End-to-end tests: Playwright drives the app through its real server. Alone:
@@ -211,11 +194,9 @@ lazy val trafficE2e = (project in file("apps/traffic/e2e"))
 
 lazy val santaShared = Apps.shared("santa")
 
-lazy val santaClient = Apps.client("santa").dependsOn(santaShared.js, platformClient)
+lazy val santaClient = Apps.client("santa", santaShared)
 
-lazy val santaServer = Apps.server("santa")
-  .dependsOn(santaShared.jvm, platformPwa, platformDb % "compile->compile;test->test", platformMail)
-  .settings(Apps.serves(santaClient -> "santa/client.js"))
+lazy val santaServer = Apps.server("santa", santaClient, santaShared).dependsOn(platformMail)
 
 // End-to-end tests: Playwright through the real routes and a throwaway database in the local
 // Postgres. Alone: `sbt santaE2e/test`.
@@ -234,11 +215,9 @@ lazy val santaE2e = (project in file("apps/santa/e2e"))
 // The script format, its parser and the practice views, shared by the page and the server.
 lazy val linesShared = Apps.shared("lines")
 
-lazy val linesClient = Apps.client("lines").dependsOn(linesShared.js, platformClient)
+lazy val linesClient = Apps.client("lines", linesShared)
 
-lazy val linesServer = Apps.server("lines")
-  .dependsOn(linesShared.jvm, platformPwa, platformDb % "compile->compile;test->test")
-  .settings(Apps.serves(linesClient -> "lines/client.js"))
+lazy val linesServer = Apps.server("lines", linesClient, linesShared)
 
 // End-to-end tests: Playwright through the real routes. Alone: `sbt linesE2e/test`.
 lazy val linesE2e = (project in file("apps/lines/e2e"))
@@ -255,11 +234,9 @@ lazy val linesE2e = (project in file("apps/lines/e2e"))
 // The schedule, pieces and each person's picks.
 lazy val danceShared = Apps.shared("dance")
 
-lazy val danceClient = Apps.client("dance").dependsOn(danceShared.js, platformClient)
+lazy val danceClient = Apps.client("dance", danceShared)
 
-lazy val danceServer = Apps.server("dance")
-  .dependsOn(danceShared.jvm, platformPwa, platformDb % "compile->compile;test->test")
-  .settings(Apps.serves(danceClient -> "dance/client.js"))
+lazy val danceServer = Apps.server("dance", danceClient, danceShared)
 
 // ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
@@ -267,8 +244,11 @@ lazy val danceServer = Apps.server("dance")
 
 lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
-  .dependsOn(platformAuth, openspacesServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer, linesServer, danceServer)
+  // Every apps/<app>/server, and their HostedApp objects as AllApps.list (project/AllApps.scala).
+  .dependsOn(platformAuth)
+  .dependsOn(AllApps.servers(file("."))*)
   .settings(
+    Compile / sourceGenerators += AllApps.generate.taskValue,
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.
     run / fork := true,

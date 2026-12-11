@@ -18,9 +18,9 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     ZIO.succeed(Routes(Method.GET / "" -> handler((r: Request) => page(r))) ++ Launcher.web.routes)
 
-  /** The apps this person may open, in the order the host lists them. */
+  /** The apps this person may open, alphabetical by title. */
   def openableBy(email: String): UIO[List[HostedApp]] =
-    ZIO.filter(apps.filter(app => app.listed && app.name != name)) { app =>
+    ZIO.filter(apps.filter(app => app.listed && app.name != name).sortBy(_.title.toLowerCase)) { app =>
       app.access match
         case Access.Public => ZIO.succeed(true)
         case _ =>

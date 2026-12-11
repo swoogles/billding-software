@@ -1,38 +1,16 @@
 package com.billding.host
 
-import co.wtf.openspaces.OpenSpacesApp
-import com.billding.cbbus.CbBusApp
-import com.billding.traffichost.TrafficApp
-import com.billding.santa.SantaApp
-import com.billding.lines.LinesApp
-import com.billding.dance.DanceApp
-import com.billding.dd.DistributedDiscussionApp
-import com.billding.sayings.{SayingsApp, SayingsOldAddress}
-import com.billding.feasts.FeastsApp
-import com.billding.school.SchoolApp
 import com.billding.platform.auth.CentralAuth
 import com.billding.platform.hosting.{Host, HostConfig, HostLogging, HostedApp}
 import zio.*
 
 /** The one deployable: every app, each at its own subdomain, with central sign-in at
-  * auth.<domain>. Adding an app means adding it here and to the `host` project's dependencies in
-  * build.sbt.
+  * auth.<domain>. The build finds the apps: an app is in once its folder is.
   */
 object Main extends ZIOAppDefault:
 
-  val apps: List[HostedApp] = List(
-    OpenSpacesApp,
-    DistributedDiscussionApp,
-    SayingsApp,
-    SayingsOldAddress,
-    FeastsApp,
-    SchoolApp,
-    CbBusApp,
-    TrafficApp,
-    SantaApp,
-    LinesApp,
-    DanceApp,
-  )
+  /** Every app under apps/, found by the build (project/AllApps.scala). */
+  val apps: List[HostedApp] = AllApps.list
 
   override val bootstrap: ZLayer[ZIOAppArgs, Any, Any] = HostLogging.bootstrap
 

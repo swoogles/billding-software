@@ -4,8 +4,9 @@ import org.scalajs.linker.interface.ModuleKind
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport.*
 import sbtcrossproject.{CrossProject, CrossType}
-import sbtcrossproject.CrossPlugin.autoImport.JVMPlatform
+import sbtcrossproject.CrossPlugin.autoImport.{JVMCrossProjectOps, JVMPlatform}
 import scalajscrossproject.ScalaJSCrossPlugin.autoImport.*
+import scalajscrossproject.ScalaJSCrossPlugin.autoImport.JSCrossProjectOps
 
 /** The kinds of project an app is made of, each with what that kind always needs, so an app's
   * entry in build.sbt only adds what's particular to it. An app lives in `apps/<app>/`; its
@@ -14,15 +15,27 @@ import scalajscrossproject.ScalaJSCrossPlugin.autoImport.*
   */
 object Apps {
 
-  /** `apps/<app>/server`: a HostedApp the host serves. */
+  /** `apps/<app>/server`: a HostedApp the host serves, with what every app's server uses:
+    * platform/hosting, platform/pwa (`WebApp`) and platform/db (`context.database`, and its
+    * tests' `TestDatabase`).
+    */
   def server(app: String): Project =
     Project(s"${app}Server", file(s"apps/$app/server"))
-      .dependsOn(LocalProject("platformHosting"))
+      .dependsOn(LocalProject("platformHosting"), LocalProject("platformPwa"), LocalProject("platformDb") % "compile->compile;test->test")
       .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test))
 
-  /** `apps/<app>/client`: the app's page in the browser, an ES module served by its server. */
-  def client(app: String): Project =
-    browser(s"${app}Client", s"apps/$app/client")
+  /** The usual app server: [[server]], with `client`'s bundle served as `/client.js` (from
+    * `resources/<app>/client.js`, the `WebApp` folder named for the app) and the JVM side of
+    * `shared`.
+    */
+  def server(app: String, client: Project, shared: CrossProject*): Project =
+    shared.foldLeft(server(app))((p, s) => p.dependsOn(ClasspathDependency(LocalProject(s.jvm.id), None))).settings(serves(client -> s"$app/client.js"))
+
+  /** `apps/<app>/client`: the app's page in the browser, an ES module served by its server, on
+    * Laminar and platform/client, with the browser side of `shared`.
+    */
+  def client(app: String, shared: CrossProject*): Project =
+    shared.foldLeft(browser(s"${app}Client", s"apps/$app/client").dependsOn(LocalProject("platformClient")))((p, s) => p.dependsOn(ClasspathDependency(LocalProject(s.js.id), None)))
       .settings(
         scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
         libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),

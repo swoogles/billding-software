@@ -13,10 +13,11 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 - Optional: one pool for the whole host instead of one per app (needs `SET search_path` per
   checkout; weigh cross-app contention first).
 
-## 1. `newApp` scaffold + one-line registration
-An app is registered in 3 places (`build.sbt` entries, `host` dependsOn, `host/.../Main.scala`
-list). Add an `Apps.app(...)` helper and a generated app list for the host, then a
-`tools/new-app` script that writes a working app (HostedApp, page, icon, test, README row).
+## 1. `tools/new-app` scaffold (registration is done)
+The host finds apps itself and `Apps.client/server` wire the usual deps (2026-12-11). Left: a
+`tools/new-app <app> "<Title>" <subdomain>` script that writes a working app (HostedApp + WebApp,
+an API using `Requests`, a client using `Page`/`AppBar`, icon.svg + icons, app.css, a test, the
+three build.sbt lines and a README row). Best after item 3 so the starter app can save something.
 
 ## 3. Per-person JSON document (`UserDoc[A]`) with `GET/PUT /api/me`
 Generalize Dance's `PeopleStore` + `mine`/`save`: one validated JSON doc per signed-in person,
