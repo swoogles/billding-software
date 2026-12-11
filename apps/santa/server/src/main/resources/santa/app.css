@@ -22,8 +22,6 @@ textarea.members { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .never-pairs { list-style: none; padding: 0; margin: 0 0 0.5rem; }
 .never-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .never-add select { width: auto; flex: 1 1 8rem; }
-label.check { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0.5rem 0; }
-label.check input { width: auto; min-height: 0; }
 
 /* The year's season: on until Christmas Day, then kept as it was. */
 .season { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.6rem 0.8rem; margin: 0 0 0.75rem;
@@ -37,4 +35,3 @@ details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; m
 .board { margin-top: 1.25rem; }
 .board h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
 .wishes a { overflow-wrap: anywhere; }
-.hint { font-size: 0.85rem; color: var(--muted); margin: 0.35rem 0 0; }

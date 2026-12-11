@@ -14,10 +14,14 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: light dark;
 }
+/* Dark follows the phone, unless the page sets data-theme="light" or "dark" on <html>. */
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #12161d; --surface: #1b212b; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2a313d;
+  :root:where(:not([data-theme='light'])) { --bg: #12161d; --surface: #1b212b; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2a313d;
     --accent: #8fb3e0; --on-accent: #10161f; --danger: #f2b8b5; --soft: #3a321b; --soft-line: #8a6d1f; }
 }
+:root[data-theme='dark'] { --bg: #12161d; --surface: #1b212b; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2a313d;
+  --accent: #8fb3e0; --on-accent: #10161f; --danger: #f2b8b5; --soft: #3a321b; --soft-line: #8a6d1f; color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -48,10 +52,12 @@ a { color: var(--accent); }
 .button:disabled { opacity: 0.55; cursor: default; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
 
-input[type='text'], input[type='url'], input[type='email'], input:not([type]), textarea, select {
+/* :where() keeps these at zero specificity, so an app's own class always wins. */
+:where(input:not([type]), input[type='text'], input[type='url'], input[type='email'], input[type='search'], input[type='date'],
+input[type='number'], input[type='password'], input[type='tel'], textarea, select) {
   width: 100%; min-height: var(--tap); padding: 0.55rem 0.75rem; border-radius: 12px; border: 1px solid var(--line);
   background: var(--surface); color: var(--fg); font: inherit; }
-textarea { min-height: 7rem; resize: vertical; }
+:where(textarea) { min-height: 7rem; resize: vertical; }
 label.field { display: block; font-weight: 700; margin: 0.9rem 0 0.35rem; }
 .link-row { display: flex; gap: 0.5rem; }
 .link-row input { flex: 1; min-width: 0; }
@@ -62,3 +68,18 @@ label.field { display: block; font-weight: 700; margin: 0.9rem 0 0.35rem; }
   border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .pill.good { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .pill.waiting { background: var(--soft); border-color: var(--soft-line); color: var(--fg); }
+
+/* Smaller pieces the Laminar components in platform/client (Components.scala) use. */
+.hint { font-size: 0.85rem; color: var(--muted); margin: 0.35rem 0 0; }
+.button.small { min-height: 2.2rem; padding: 0 0.8rem; font-size: 0.9rem; }
+.text-button { font: inherit; font-size: 0.9rem; background: none; border: 0; padding: 0.3rem 0; color: var(--accent);
+  cursor: pointer; text-decoration: underline; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; font: inherit; font-size: 0.9rem; padding: 0.3rem 0.85rem; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: inherit; text-decoration: none; cursor: pointer; }
+.chip.on, .chip[aria-current], .chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(input, textarea, select):focus { outline: none; border-color: var(--accent); }
+label.check { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0.5rem 0; }
+label.check input { width: auto; min-height: 0; }
+.list { list-style: none; padding: 0; margin: 0; }

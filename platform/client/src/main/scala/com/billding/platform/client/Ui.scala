@@ -20,10 +20,17 @@ object AppBar:
 
   /** For an app with its own router: `wordmark` is the app's own link home. */
   def withWordmark(wordmark: HtmlElement, extra: Modifier[HtmlElement]*): HtmlElement =
+    bar(wordmark, Val(true), extra)
+
+  /** For a page that mustn't reload mid-edit: "Update app" waits until `canUpdate` is true. */
+  def guarded(name: String, canUpdate: Signal[Boolean], extra: Modifier[HtmlElement]*): HtmlElement =
+    bar(a(href := "/", cls := "wordmark", icon, s" $name"), canUpdate, extra)
+
+  private def bar(wordmark: HtmlElement, canUpdate: Signal[Boolean], extra: Seq[Modifier[HtmlElement]]): HtmlElement =
     headerTag(
       cls := "bar",
       wordmark,
-      span(cls := "bar-links", Pwa.Offline.updateButton(), extra, AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
+      span(cls := "bar-links", Pwa.Offline.updateButton(canUpdate), extra, AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
     )
 
   def icon: HtmlElement = img(src := "/icon.svg", alt := "", widthAttr := 26, heightAttr := 26)

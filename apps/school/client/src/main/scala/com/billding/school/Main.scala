@@ -1,6 +1,6 @@
 package com.billding.school
 
-import com.billding.platform.client.{AppBar, Http, Pwa}
+import com.billding.platform.client.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -80,11 +80,11 @@ object Main:
     div(
       AppBar("School"),
       mainTag(
-        child.maybe <-- online.signal.map(on => Option.unless(on)(p(cls := "note", role := "status", "No signal. This is the menu as last loaded."))),
-        child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),
+        child.maybe <-- online.signal.map(on => Option.unless(on)(Text.note(role := "status", "No signal. This is the menu as last loaded."))),
+        child.maybe <-- problem.signal.map(_.map(e => Text.error(e))),
         h1("Lunch"),
         child <-- lunch.signal.combineWith(todayVar.signal).map {
-          case (None, _)        => p(cls := "muted", "Loading…")
+          case (None, _)        => Text.muted("Loading…")
           case (Some(l), today) => lunchView(l, today)
         },
         addMenuView,
@@ -110,7 +110,7 @@ object Main:
         )
       else emptyNode,
       dailyNote.fold(emptyNode)(n => p(cls := "daily muted", n)),
-      if rows.isEmpty then p(cls := "muted", "No lunches to show yet.")
+      if rows.isEmpty then Text.muted("No lunches to show yet.")
       else
         ul(
           cls := "days",
@@ -161,12 +161,12 @@ object Main:
           controlled(value <-- linkText, onInput.mapToValue --> linkText),
           onKeyDown.filter(_.key == "Enter").preventDefault --> (_ => if !reading.now() then addMenu(linkText.now())),
         ),
-        button(typ := "button", cls := "button primary", disabled <-- reading.signal.combineWith(linkText.signal).map((r, t) => r || t.trim.isEmpty),
+        Button.primary(disabled <-- reading.signal.combineWith(linkText.signal).map((r, t) => r || t.trim.isEmpty),
           child.text <-- reading.signal.map(if _ then "Reading…" else "Read"), onClick --> (_ => addMenu(linkText.now()))),
       ),
-      child.maybe <-- reading.signal.map(r => Option.when(r)(p(cls := "muted", "Reading the menu. This takes up to a minute."))),
+      child.maybe <-- reading.signal.map(r => Option.when(r)(Text.muted("Reading the menu. This takes up to a minute."))),
       child.maybe <-- result.signal.map(_.map {
-        case Left(e) => p(cls := "error", role := "alert", e)
+        case Left(e) => Text.error(role := "alert", e)
         case Right(r) =>
           div(
             cls := "done", role := "status",

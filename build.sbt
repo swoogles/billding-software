@@ -95,18 +95,18 @@ lazy val openspacesServer = Apps.server("openspaces")
 // Family hello (apps/familyhello): a placeholder, and the smallest example of a new app
 // ---------------------------------------------------------------------------------------------
 
-lazy val familyhelloServer = Apps.server("familyhello")
+lazy val familyhelloServer = Apps.server("familyhello").dependsOn(platformPwa)
   .settings(libraryDependencies += Deps.zioHttpMcp)
 
 // ---------------------------------------------------------------------------------------------
 // DistributedDiscussion (apps/distributeddiscussion): asynchronous podcasting
 // ---------------------------------------------------------------------------------------------
 
-lazy val distributeddiscussionClient        = Apps.client("distributeddiscussion")
+lazy val distributeddiscussionClient        = Apps.client("distributeddiscussion").dependsOn(platformClient)
 lazy val distributeddiscussionServiceworker = Apps.serviceWorker("distributeddiscussion")
 
 lazy val distributeddiscussionServer = Apps.server("distributeddiscussion")
-  .dependsOn(platformDb)
+  .dependsOn(platformDb, platformPwa)
   .settings(
     // Under resources/distributeddiscussion/, not public/: every app's resources share one
     // classpath in the host, and OpenSpaces already has public/index.html.

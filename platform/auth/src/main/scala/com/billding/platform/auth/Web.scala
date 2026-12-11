@@ -18,6 +18,12 @@ private[auth] object Web:
 
   def encode(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
 
+  /** platform/pwa's /platform.css, inlined so every sign-in page looks like the apps it leads to. */
+  private lazy val sharedCss: String =
+    Option(getClass.getResourceAsStream("/platform/platform.css"))
+      .map(in => try String(in.readAllBytes(), "UTF-8") finally in.close())
+      .getOrElse("")
+
   /** A small page that reads well on a phone. `body` must already be escaped; `head` is extra
     * markup for the page's head, such as the launcher's install links.
     */
@@ -32,33 +38,41 @@ private[auth] object Web:
            |  <meta name="viewport" content="width=device-width, initial-scale=1">
            |  <title>${escape(title)}</title>$head
            |  <style>
-           |    body { font-family: system-ui, sans-serif; max-width: 28rem; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; }
-           |    a.button, button { display: block; width: 100%; box-sizing: border-box; margin: .6rem 0; padding: .8rem;
-           |      font-size: 1rem; text-align: center; border: 1px solid #888; border-radius: .5rem; background: #f4f4f4;
-           |      color: inherit; text-decoration: none; cursor: pointer; }
-           |    input { width: 100%; box-sizing: border-box; padding: .7rem; font-size: 1rem; margin: .3rem 0; }
-           |    table { width: 100%; border-collapse: collapse; } td { padding: .3rem 0; vertical-align: middle; }
-           |    td form button { margin: 0; padding: .3rem; }
-           |    .muted { color: #666; font-size: .9rem; }
+           |$sharedCss
+           |    main { max-width: 30rem; padding-top: 1.5rem; }
            |    h1 { overflow-wrap: anywhere; }
-           |    h2 { font-size: 1.1rem; margin-top: 1.6rem; }
-           |    .notice { padding: .6rem; background: #fff4d6; border-radius: .4rem; }
+           |    h2 { margin-top: 1.8rem; }
+           |    p { margin: 0 0 .75rem; }
+           |    .muted { font-size: .9rem; }
+           |    a.button, main > button, form > button { display: flex; width: 100%; margin: .6rem 0; }
+           |    a.button { flex-direction: column; align-items: stretch; text-align: center; padding: .6rem 1rem; }
+           |    a.button.app { text-align: left; border-radius: 14px; font-weight: 400; }
+           |    a.button.app strong { font-size: 1.05rem; }
+           |    a.button.app .muted { font-size: .9rem; }
+           |    form button { font: inherit; font-weight: 600; min-height: var(--tap); padding: 0 1rem; border-radius: 999px; cursor: pointer;
+           |      border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); }
+           |    input { margin: .3rem 0; }
+           |    table { width: 100%; border-collapse: collapse; } td { padding: .3rem 0; vertical-align: middle; }
+           |    td form button { margin: 0; min-height: 0; padding: .3rem .7rem; }
+           |    .notice { padding: .6rem .8rem; background: var(--soft); border: 1px solid var(--soft-line); border-radius: 12px; }
            |    a.button.person { text-align: left; }
-           |    .card { border: 1px solid #ccc; border-radius: .5rem; padding: .8rem; margin: .6rem 0; }
            |    .card form { display: inline-block; margin: .4rem .4rem 0 0; }
-           |    .card button { width: auto; margin: 0; padding: .5rem .8rem; }
-           |    .card .go button, .switch.on button { background: #1a7f37; color: #fff; border-color: #1a7f37; }
-           |    .row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .7rem 0; border-bottom: 1px solid #eee; }
+           |    .card button { width: auto; margin: 0; }
+           |    .card .go button, .switch.on button { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+           |    .card button, .switch button { background: var(--surface); color: var(--fg); border-color: var(--line); }
+           |    .row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
            |    .row form { margin: 0; flex: none; }
-           |    .switch button { width: 4.5rem; margin: 0; padding: .55rem 0; }
+           |    .switch button { width: 4.5rem; margin: 0; }
            |    details { margin: 1.2rem 0; } summary { cursor: pointer; }
            |    label.choice { display: block; padding: .3rem 0; }
-           |    label.choice input { width: auto; }
+           |    label.choice input { width: auto; min-height: 0; }
            |  </style>
            |</head>
            |<body>
+           |<main>
            |  <h1>${escape(title)}</h1>
            |  $body
+           |</main>
            |</body>
            |</html>
            |""".stripMargin

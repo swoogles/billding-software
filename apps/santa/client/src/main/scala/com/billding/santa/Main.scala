@@ -1,6 +1,6 @@
 package com.billding.santa
 
-import com.billding.platform.client.{AppBar, Http, Pwa}
+import com.billding.platform.client.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -13,12 +13,10 @@ import scala.concurrent.ExecutionContext.Implicits.global
 object Main:
   def main(args: Array[String]): Unit =
     Pwa.Offline.register()
-    val root = dom.document.getElementById("root")
-    root.innerHTML = ""
     val page = dom.window.location.pathname match
       case s"/organize/$id" => Organize(id).view
       case _                => HomePage.view
-    render(root, div(AppBar("Secret Santa"), mainTag(page)))
+    Page.render(Page("Secret Santa")(page))
 
   /** Free text with its web links tappable (opening in a new tab), the words around them kept. */
   def linked(text: String): List[Modifier[HtmlElement]] =
@@ -26,18 +24,6 @@ object Main:
       case Links.Piece.Text(t)        => textToTextNode(t)
       case Links.Piece.Link(label, h) => a(href := h, target := "_blank", rel := "noopener noreferrer nofollow", label)
     }
-
-  /** A line saying what just happened, or what went wrong. */
-  final class Notice:
-    val state = Var(Option.empty[Either[String, String]])
-    def ok(message: String): Unit    = state.set(Some(Right(message)))
-    def fail(message: String): Unit  = state.set(Some(Left(message)))
-    def clear(): Unit                = state.set(None)
-    def view: Modifier[HtmlElement] =
-      child.maybe <-- state.signal.map(_.map {
-        case Left(e)  => p(cls := "error", role := "alert", e)
-        case Right(m) => p(cls := "muted", role := "status", m)
-      })
 
 object HomePage:
   private val home   = Var(Option.empty[Either[String, Home]])
@@ -57,19 +43,13 @@ object HomePage:
 
   def view: HtmlElement =
     load()
-    div(
-      child <-- home.signal.map {
-        case None           => p(cls := "muted", "Loading…")
-        case Some(Left(e))  => p(cls := "error", e)
-        case Some(Right(h)) => page(h)
-      }
-    )
+    Loaded(home.signal)(page)
 
   private def page(h: Home): HtmlElement =
     div(
       h1("Secret Santa"),
       if h.exchanges.isEmpty then
-        p(cls := "muted", s"You're not in a gift exchange yet. When an organizer adds ${h.email}, it'll show up here.")
+        Text.muted(s"You're not in a gift exchange yet. When an organizer adds ${h.email}, it'll show up here.")
       else emptyNode,
       h.exchanges.map(exchange(h.email)),
       if h.canStart then startForm else emptyNode,
@@ -84,12 +64,12 @@ object HomePage:
       // A draw this person isn't in, under the address they signed in with: say so, rather than
       // pretending nothing was drawn.
       e.seasons.find(s => s.active && !s.youreIn).fold(emptyNode) { s =>
-        p(cls := "note", s"Names were drawn for ${s.year} on ${Seasons.date(s.startedOn)}, but not for $email. ",
+        Text.note(s"Names were drawn for ${s.year} on ${Seasons.date(s.startedOn)}, but not for $email. ",
           if e.organizer then "If you were drawn under another address, change it on the Organize page (Change someone's email)."
           else "If you were drawn under another address, sign in with that one, or ask the organizer to change it.")
       },
-      if e.organizer then div(cls := "actions", a(cls := "button", href := s"/organize/${e.id}", "Organize")) else emptyNode,
-      if e.seasons.isEmpty then p(cls := "muted", "Names haven't been drawn yet. You'll get an email from Santa when they are.") else emptyNode,
+      if e.organizer then Actions(a(cls := "button", href := s"/organize/${e.id}", "Organize")) else emptyNode,
+      if e.seasons.isEmpty then Text.muted("Names haven't been drawn yet. You'll get an email from Santa when they are.") else emptyNode,
       current.map(d => drawCard(e, d)),
       child.maybe <-- boards.signal.map(_.get(e.id).map(Board.view)),
       if past.isEmpty then emptyNode
@@ -100,7 +80,7 @@ object HomePage:
     // After Christmas a year is kept as it was: read only.
     val open    = d.season.forall(_.active)
     val bought  = Var(d.bought)
-    val notice  = Main.Notice()
+    val notice  = Notice()
     div(
       cls := "card", dataAttr("year") := d.year.toString,
       h3(s"${d.year}", if d.budget.nonEmpty then span(cls := "muted", s" · up to ${d.budget}") else emptyNode),
@@ -111,12 +91,8 @@ object HomePage:
           r.wishes match
             case Some(w) => div(p(cls := "label", s"${r.name}'s wish list"), div(cls := "wishes", Main.linked(w)))
             case None    => p(cls := "pill waiting", s"${r.name} hasn't written a wish list yet. We'll email you when they do."),
-          if !open then p(cls := "muted", if d.bought then "You bought it." else "Not marked bought.")
-          else div(
-            cls := "actions",
-            button(
-              typ := "button", cls := "button",
-              cls("primary") <-- bought.signal.map(!_),
+          if !open then Text.muted(if d.bought then "You bought it." else "Not marked bought.")
+          else Actions(Button(cls("primary") <-- bought.signal.map(!_),
               child.text <-- bought.signal.map(if _ then "✓ Bought (undo)" else "I bought it"),
               onClick --> { _ =>
                 val next = !bought.now()
@@ -146,7 +122,7 @@ object HomePage:
     * Saving the same list again just closes the editor; a real change asks first, since your
     * Santa sees it right away and is emailed about it.
     */
-  private def myWishes(d: MyDraw, notice: Main.Notice): HtmlElement =
+  private def myWishes(d: MyDraw, notice: Notice): HtmlElement =
     val saved   = Var(d.myWishes.getOrElse(""))
     val draft   = Var(saved.now())
     val editing = Var(false)
@@ -178,22 +154,20 @@ object HomePage:
           div(
             cls := "wishes-view",
             child <-- saved.signal.map(w =>
-              if w.trim.isEmpty then p(cls := "muted", "You haven't written one yet.")
-              else div(div(cls := "wishes", Main.linked(w)), p(cls := "hint", "This is what your Santa sees."))
+              if w.trim.isEmpty then Text.muted("You haven't written one yet.")
+              else div(div(cls := "wishes", Main.linked(w)), Text.hint("This is what your Santa sees."))
             ),
-            div(cls := "actions",
-              button(typ := "button", cls := "button", child.text <-- saved.signal.map(w => if w.trim.isEmpty then "Write my wish list" else "Edit"),
+            Actions(Button(child.text <-- saved.signal.map(w => if w.trim.isEmpty then "Write my wish list" else "Edit"),
                 onClick --> { _ => draft.set(saved.now()); notice.clear(); editing.set(true) })),
           )
         case true =>
           div(
             cls := "wishes-edit",
-            p(cls := "muted", "Only your Santa sees this (and the organizer, who can fill it in for you). A few ideas, sizes, links: whatever helps."),
+            Text.muted("Only your Santa sees this (and the organizer, who can fill it in for you). A few ideas, sizes, links: whatever helps."),
             textArea(idAttr := s"wishes-${d.id}", aria.label := "Your wish list", controlled(value <-- draft, onInput.mapToValue --> draft)),
-            div(cls := "actions",
-              button(typ := "button", cls := "button primary", disabled <-- saving,
+            Actions(Button.primary(disabled <-- saving,
                 child.text <-- saving.signal.map(if _ then "Saving…" else "Save"), onClick --> (_ => save())),
-              button(typ := "button", cls := "button", "Cancel", onClick --> { _ => draft.set(saved.now()); editing.set(false) }),
+              Button("Cancel", onClick --> { _ => draft.set(saved.now()); editing.set(false) }),
             ),
           )
       },
@@ -202,17 +176,13 @@ object HomePage:
   private def startForm: HtmlElement =
     val name   = Var("")
     val budget = Var("")
-    val notice = Main.Notice()
+    val notice = Notice()
     div(
       cls := "start",
       h2("Start a gift exchange"),
-      label(cls := "field", forId := "new-name", "Name"),
-      input(idAttr := "new-name", typ := "text", placeholder := "e.g. Cousins 2026", controlled(value <-- name, onInput.mapToValue --> name)),
-      label(cls := "field", forId := "new-budget", "Spending limit (optional)"),
-      input(idAttr := "new-budget", typ := "text", placeholder := "e.g. $50", controlled(value <-- budget, onInput.mapToValue --> budget)),
-      div(
-        cls := "actions",
-        button(typ := "button", cls := "button primary", "Start it", disabled <-- name.signal.map(_.trim.isEmpty),
+      Field("Name", input(idAttr := "new-name", typ := "text", placeholder := "e.g. Cousins 2026", controlled(value <-- name, onInput.mapToValue --> name))),
+      Field("Spending limit (optional)", input(idAttr := "new-budget", typ := "text", placeholder := "e.g. $50", controlled(value <-- budget, onInput.mapToValue --> budget))),
+      Actions(Button.primary("Start it", disabled <-- name.signal.map(_.trim.isEmpty),
           onClick --> { _ =>
             Http.post[Created]("/api/exchanges", NewExchange(name.now(), budget.now()).toJson).foreach {
               case Left(e)   => notice.fail(e)
@@ -239,7 +209,7 @@ object Board:
     div(
       cls := "board",
       h3(s"Everyone's progress, ${d.year}"),
-      p(cls := "muted", s"$wishes of ${d.people.size} wish lists in · $bought of ${d.people.size} gifts bought. Nobody sees who has whom."),
+      Text.muted(s"$wishes of ${d.people.size} wish lists in · $bought of ${d.people.size} gifts bought. Nobody sees who has whom."),
       ul(cls := "people", d.people.map(p => li(cls := "card person", div(cls := "person-head", strong(p.name), marks(p))))),
     )
 
@@ -258,14 +228,14 @@ object Seasons:
       div(cls := "season live", role := "status",
         strong(s"${s.year} Secret Santa is on"),
         span(cls := "season-dates", s"Started ${date(s.startedOn)}, ends Christmas Day"),
-        span(cls := "pill good", if s.daysLeft == 0 then "Today!" else if s.daysLeft == 1 then "1 day left" else s"${s.daysLeft} days left"))
+        Pill.good(if s.daysLeft == 0 then "Today!" else if s.daysLeft == 1 then "1 day left" else s"${s.daysLeft} days left"))
     else div(cls := "season over", role := "status", strong(s"${s.year} Secret Santa"), span(cls := "season-dates", "Ended on Christmas Day"))
 
 /** The organizer's page for one exchange. */
 final class Organize(id: String):
   private val state = Var(Option.empty[Either[String, Organizer]])
   /** What the last change did; kept here, outside the parts that redraw when the page reloads. */
-  private val flash = Main.Notice()
+  private val flash = Notice()
 
   private def load(): Unit = Http.get[Organizer](s"/api/exchanges/$id").foreach(r => state.set(Some(r)))
 
@@ -274,11 +244,7 @@ final class Organize(id: String):
     div(
       p(a(href := "/", "← Back")),
       flash.view,
-      child <-- state.signal.map {
-        case None           => p(cls := "muted", "Loading…")
-        case Some(Left(e))  => p(cls := "error", e)
-        case Some(Right(o)) => page(o)
-      },
+      Loaded(state.signal)(page),
     )
 
   private def page(o: Organizer): HtmlElement =
@@ -295,14 +261,12 @@ final class Organize(id: String):
   private def settings(o: Organizer): HtmlElement =
     val name   = Var(o.name)
     val budget = Var(o.budget)
-    val notice = Main.Notice()
+    val notice = Notice()
     div(
       cls := "card",
-      label(cls := "field", forId := "ex-name", "Name"),
-      input(idAttr := "ex-name", typ := "text", controlled(value <-- name, onInput.mapToValue --> name)),
-      label(cls := "field", forId := "ex-budget", "Spending limit"),
-      input(idAttr := "ex-budget", typ := "text", placeholder := "e.g. $50, or leave empty", controlled(value <-- budget, onInput.mapToValue --> budget)),
-      div(cls := "actions", button(typ := "button", cls := "button", "Save", onClick --> { _ =>
+      Field("Name", input(idAttr := "ex-name", typ := "text", controlled(value <-- name, onInput.mapToValue --> name))),
+      Field("Spending limit", input(idAttr := "ex-budget", typ := "text", placeholder := "e.g. $50, or leave empty", controlled(value <-- budget, onInput.mapToValue --> budget))),
+      Actions(Button("Save", onClick --> { _ =>
         Http.put[Ok](s"/api/exchanges/$id", SaveExchange(name.now(), budget.now()).toJson).foreach(_.fold(notice.fail, _ => { flash.ok("Saved."); load() }))
       })),
       notice.view,
@@ -310,14 +274,14 @@ final class Organize(id: String):
 
   private def membersEditor(o: Organizer): HtmlElement =
     val text   = Var(o.members.map(m => s"${m.name}, ${m.email}, ${m.household}").mkString("\n"))
-    val notice = Main.Notice()
+    val notice = Notice()
     val problems = Var(List.empty[String])
     div(
       h2(s"People (${o.members.size})"),
-      p(cls := "muted", "One per line: name, email, household. Nobody draws someone from their own household. They sign in with this email."),
+      Text.muted("One per line: name, email, household. Nobody draws someone from their own household. They sign in with this email."),
       textArea(idAttr := "members", cls := "members", rows := 8, placeholder := "Ana, ana@example.com, Smith\nBen, ben@example.com, Jones",
         controlled(value <-- text, onInput.mapToValue --> text)),
-      div(cls := "actions", button(typ := "button", cls := "button primary", "Save people", onClick --> { _ =>
+      Actions(Button.primary("Save people", onClick --> { _ =>
         Http.put[MembersSaved](s"/api/exchanges/$id/members", SaveMembers(text.now()).toJson).foreach {
           case Left(e) => notice.fail(e)
           case Right(saved) if saved.problems.nonEmpty =>
@@ -336,7 +300,7 @@ final class Organize(id: String):
     val giver    = Var(o.members.headOption.fold("")(_.email))
     val receiver = Var(o.members.drop(1).headOption.fold("")(_.email))
     val both     = Var(true)
-    val notice   = Main.Notice()
+    val notice   = Notice()
     def save(pairs: List[NeverPair], message: String): Unit =
       Http.put[Ok](s"/api/exchanges/$id/never-pairs", SaveNeverPairs(pairs).toJson).foreach(_.fold(notice.fail, _ => { flash.ok(message); load() }))
     def person(choice: Var[String], idValue: String) =
@@ -345,16 +309,16 @@ final class Organize(id: String):
     else
       div(
         h2("Never pair"),
-        p(cls := "muted", "People who mustn't draw each other, on top of households", o.lastYear.fold("")(y => s" and last year's ($y) pairs"), "."),
+        Text.muted("People who mustn't draw each other, on top of households", o.lastYear.fold("")(y => s" and last year's ($y) pairs"), "."),
         ul(cls := "never-pairs", o.neverPairs.map { np =>
           li(cls := "card person",
             span(s"${name.getOrElse(np.giver, np.giver)} won't draw ${name.getOrElse(np.receiver, np.receiver)}"),
-            button(typ := "button", cls := "button small", "Remove", onClick --> (_ => save(o.neverPairs.filterNot(_ == np), "Removed."))))
+            Button(cls := "small", "Remove", onClick --> (_ => save(o.neverPairs.filterNot(_ == np), "Removed."))))
         }),
         div(cls := "never-add",
           person(giver, "never-giver"), span(cls := "muted", " won't draw "), person(receiver, "never-receiver"),
           label(cls := "check", input(typ := "checkbox", controlled(checked <-- both, onClick.mapToChecked --> both)), " both ways"),
-          button(typ := "button", cls := "button", "Add", onClick --> { _ =>
+          Button("Add", onClick --> { _ =>
             val (g, r) = (giver.now(), receiver.now())
             if g == r then notice.fail("Pick two different people.")
             else
@@ -369,17 +333,17 @@ final class Organize(id: String):
   private def changeEmailForm(o: Organizer): HtmlElement =
     val who    = Var(o.members.headOption.fold("")(_.email))
     val to     = Var("")
-    val notice = Main.Notice()
+    val notice = Notice()
     if o.members.isEmpty then div()
     else
       div(
         cls := "change-email",
         h2("Change someone's email"),
-        p(cls := "muted", "For someone who signs in with a different address than the one listed. Their draws and wish lists move with them."),
+        Text.muted("For someone who signs in with a different address than the one listed. Their draws and wish lists move with them."),
         div(cls := "never-add",
           select(idAttr := "change-who", controlled(value <-- who, onChange.mapToValue --> who), o.members.map(m => option(value := m.email, s"${m.name} (${m.email})"))),
           input(idAttr := "change-to", typ := "email", placeholder := "new@example.com", controlled(value <-- to, onInput.mapToValue --> to)),
-          button(typ := "button", cls := "button", "Change", disabled <-- to.signal.map(_.trim.isEmpty), onClick --> { _ =>
+          Button("Change", disabled <-- to.signal.map(_.trim.isEmpty), onClick --> { _ =>
             Http.put[Ok](s"/api/exchanges/$id/email", ChangeEmail(who.now(), to.now()).toJson)
               .foreach(_.fold(notice.fail, _ => { flash.ok(s"Changed to ${to.now().trim.toLowerCase}."); load() }))
           }),
@@ -395,18 +359,17 @@ final class Organize(id: String):
     val practice = Var(Option.empty[PracticeResult])
     val reveal   = Var(false)
     val confirm  = Var("")
-    val notice   = Main.Notice()
+    val notice   = Notice()
     val drawing  = Var(false)
     val avoidLast = Var(true)
     div(
       h2(s"Draw names for ${o.thisYear}"),
-      if !o.canSend then p(cls := "note", "Sending email isn't set up on the server yet, so names can't be drawn.") else emptyNode,
-      label(cls := "field", forId := "letter", "Santa's letter"),
-      letterPicker(letter, o, "letter"),
+      if !o.canSend then Text.note("Sending email isn't set up on the server yet, so names can't be drawn.") else emptyNode,
+      Field("Santa's letter", letterPicker(letter, o, "letter")),
       o.lastYear.fold(emptyNode)(y => label(cls := "check",
         input(typ := "checkbox", idAttr := "avoid-last-year", controlled(checked <-- avoidLast, onClick.mapToChecked --> avoidLast)),
         s" Don't repeat anyone's $y pair")),
-      div(cls := "actions", button(typ := "button", cls := "button", "Practice draw", onClick --> { _ =>
+      Actions(Button("Practice draw", onClick --> { _ =>
         reveal.set(false)
         Http.post[PracticeResult](s"/api/exchanges/$id/practice", Practice(letter.now(), avoidLast.now()).toJson).foreach {
           case Left(e)  => notice.fail(e); practice.set(None)
@@ -417,7 +380,7 @@ final class Organize(id: String):
         div(
           cls := "card practice",
           p(strong("Practice only."), " Nothing is saved or sent; the real draw is made fresh."),
-          button(typ := "button", cls := "button", child.text <-- reveal.signal.map(if _ then "Hide the pairs" else s"Show the ${r.pairs.size} pairs"),
+          Button(child.text <-- reveal.signal.map(if _ then "Hide the pairs" else s"Show the ${r.pairs.size} pairs"),
             onClick --> (_ => reveal.update(!_))),
           child.maybe <-- reveal.signal.map(on => Option.when(on)(ul(cls := "pairs", r.pairs.map(p => li(s"${p.giver} → ${p.receiver}"))))),
           p(cls := "label", "The letter, as one person would get it:"),
@@ -427,11 +390,8 @@ final class Organize(id: String):
       div(
         cls := "card real-draw",
         p(strong("The real draw"), s" emails each of the ${o.members.size} people their person, one every couple of minutes. It can't be undone."),
-        label(cls := "field", forId := "confirm", s"Type “${o.name}” to confirm"),
-        input(idAttr := "confirm", typ := "text", autoComplete := "off", controlled(value <-- confirm, onInput.mapToValue --> confirm)),
-        div(cls := "actions", button(
-          typ := "button", cls := "button primary",
-          disabled <-- confirm.signal.combineWith(drawing.signal).map((c, d) => d || c.trim != o.name || !o.canSend),
+        Field(s"Type “${o.name}” to confirm", input(idAttr := "confirm", typ := "text", autoComplete := "off", controlled(value <-- confirm, onInput.mapToValue --> confirm))),
+        Actions(Button.primary(disabled <-- confirm.signal.combineWith(drawing.signal).map((c, d) => d || c.trim != o.name || !o.canSend),
           child.text <-- drawing.signal.map(if _ then "Drawing…" else "Draw names and email everyone"),
           onClick --> { _ =>
             drawing.set(true)
@@ -453,7 +413,7 @@ final class Organize(id: String):
     val editing = Var(false)
     val text    = Var(p.wishes.getOrElse(""))
     val saving  = Var(false)
-    val notice  = Main.Notice()
+    val notice  = Notice()
     li(cls := "card person", dataAttr("email") := p.email,
       div(cls := "person-head",
         strong(p.name),
@@ -462,12 +422,11 @@ final class Organize(id: String):
       if !open then emptyNode
       else
         div(cls := "wish-for",
-          button(typ := "button", cls := "button small", child.text <-- editing.signal.map(if _ then "Close" else if p.hasWishes then "Wish list" else "Add their wish list"),
+          Button(cls := "small", child.text <-- editing.signal.map(if _ then "Close" else if p.hasWishes then "Wish list" else "Add their wish list"),
             onClick --> (_ => editing.update(!_))),
           child.maybe <-- editing.signal.map(on => Option.when(on)(div(
-            label(cls := "field", forId := s"wishes-for-${p.email}", s"${p.name}'s wish list"),
-            textArea(idAttr := s"wishes-for-${p.email}", placeholder := "Paste what they posted", controlled(value <-- text, onInput.mapToValue --> text)),
-            div(cls := "actions", button(typ := "button", cls := "button primary", disabled <-- saving,
+            Field(s"${p.name}'s wish list", textArea(idAttr := s"wishes-for-${p.email}", placeholder := "Paste what they posted", controlled(value <-- text, onInput.mapToValue --> text))),
+            Actions(Button.primary(disabled <-- saving,
               child.text <-- saving.signal.map(if _ then "Saving…" else s"Save ${p.name}'s list"),
               onClick --> { _ =>
                 saving.set(true)
@@ -487,15 +446,15 @@ final class Organize(id: String):
     )
 
   private def status(d: DrawStatus): HtmlElement =
-    val notice = Main.Notice()
+    val notice = Notice()
     div(
       cls := "status", dataAttr("year") := d.year.toString,
       h2(s"${d.year}"),
       d.season.fold(emptyNode)(Seasons.bar),
-      p(cls := "muted", "Who's done what. Nobody, you included, sees who has whom here."),
+      Text.muted("Who's done what. Nobody, you included, sees who has whom here."),
       ul(cls := "people", d.people.map(p => personCard(d, p))),
       if !d.season.forall(_.active) then emptyNode
-      else div(cls := "actions", button(typ := "button", cls := "button", "Remind people who are behind", onClick --> { _ =>
+      else Actions(Button("Remind people who are behind", onClick --> { _ =>
         if dom.window.confirm("Email everyone who hasn't written a wish list, or whose recipient's list is in and hasn't bought yet?") then
           Http.post[Reminded](s"/api/draws/${d.id}/remind", Remind(true).toJson).foreach {
             case Left(e)  => notice.fail(e)

@@ -1,6 +1,6 @@
 package com.billding.sayings
 
-import com.billding.platform.client.{AllApps, Pwa}
+import com.billding.platform.client.{AppBar, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -276,13 +276,9 @@ object Main:
 
   private def app: HtmlElement =
     div(
-      cls := "page",
-      div(
-        cls := "top-links",
-        // Not while a saying is half written or saving: the update reloads the page.
-        Pwa.Offline.updateButton(canUpdate = draft.signal.combineWith(saving.signal).map((d, s) => d.trim.isEmpty && !s)),
-        AllApps.link(),
-      ),
+      // Not while a saying is half written or saving: the update reloads the page.
+      AppBar.guarded("Sayings", canUpdate = draft.signal.combineWith(saving.signal).map((d, s) => d.trim.isEmpty && !s)),
+      mainTag(
       child <-- me.signal.combineWith(view.signal).map {
         case (_, View.Invited(token)) => invitePage(token)
         case (None, _)                => p(cls := "muted", "Loading…")
@@ -298,6 +294,7 @@ object Main:
               case _                 => homeView
           )
       },
+    ),
     )
 
   private def errorBanner: Modifier[HtmlElement] =
@@ -329,11 +326,11 @@ object Main:
       div(
         cls := "section-head",
         h2("From the archive"),
-        button(cls := "small", "Another", onClick --> (_ => loadRandom())),
+        button(cls := "button small", "Another", onClick --> (_ => loadRandom())),
       ),
       child <-- random.signal.map(_.fold[HtmlElement](p(cls := "muted", "Nothing written down yet."))(card)),
       a(
-        cls := "see-all", href := "#all",
+        cls := "button see-all", href := "#all",
         child.text <-- family.map(_.fold("See all the sayings")(f => if f.count == 0 then "See all the sayings" else s"See all ${f.count} sayings")),
       ),
     )
@@ -423,7 +420,7 @@ object Main:
         cls := "row",
         child <-- fileInputKey.signal.map(_ =>
           label(
-            cls := "photo-button",
+            cls := "button photo-button",
             "📷 Photos",
             input(typ := "file", accept := "image/*", multiple := true, display := "none",
               onChange.mapToFiles --> (fs => files.set(fs.toList))),
@@ -431,7 +428,7 @@ object Main:
         ),
         child.text <-- files.signal.map(fs => if fs.isEmpty then "" else s"${fs.size} photo${if fs.size == 1 then "" else "s"}"),
         button(
-          cls := "save",
+          cls := "button primary save",
           disabled <-- saving.signal.combineWith(draft.signal, files.signal).combineWith(family.combineWith(kidChoice.signal)).map {
             case (s, d, fs, f, k) =>
               s || (d.trim.isEmpty && fs.isEmpty) || f.exists(f => f.kids.size > 1 && !k.exists(id => f.kids.exists(_.id == id)))
@@ -492,11 +489,11 @@ object Main:
       div(
         cls := "row",
         if !js.isUndefined(nav.share) then
-          button(cls := "save", "Share…", onClick --> (_ =>
+          button(cls := "button primary save", "Share…", onClick --> (_ =>
             nav.share(js.Dynamic.literal(title = "Sayings", text = what, url = invite.url)).asInstanceOf[js.Promise[Unit]].toFuture.failed.foreach(_ => ())
           ))
         else emptyNode,
-        button(cls := "small", child.text <-- copied.signal.map(if _ then "Copied" else "Copy link"), onClick --> (_ =>
+        button(cls := "button small", child.text <-- copied.signal.map(if _ then "Copied" else "Copy link"), onClick --> (_ =>
           dom.window.navigator.clipboard.writeText(invite.url).toFuture.foreach(_ => copied.set(true))
         )),
       ),
@@ -537,7 +534,7 @@ object Main:
         div(
           cls := "row",
           input(typ := "text", cls := "field", aria.label := "Family name", maxLength := 60, controlled(value <-- familyName, onInput.mapToValue --> familyName)),
-          button(cls := "small", "Save", disabled <-- familyName.signal.map(n => n.trim.isEmpty || n.trim == f.name), onClick --> (_ =>
+          button(cls := "button small", "Save", disabled <-- familyName.signal.map(n => n.trim.isEmpty || n.trim == f.name), onClick --> (_ =>
             act(request(dom.HttpMethod.PUT, s"/api/families/${f.id}", Some(Map("name" -> familyName.now().trim).toJson)), () => loadMe())
           )),
         ),
@@ -556,7 +553,7 @@ object Main:
           li(
             cls := "person",
             span(m.email, if m.me then span(cls := "muted", " (you)") else emptyNode),
-            button(cls := "link-button", if m.me then "Leave" else "Remove", onClick --> { _ =>
+            button(cls := "text-button", if m.me then "Leave" else "Remove", onClick --> { _ =>
               val ask = if m.me then s"Leave ${f.name}? You'll need a new invite to come back." else s"Remove ${m.email} from ${f.name}?"
               if dom.window.confirm(ask) then
                 act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/members/${js.URIUtils.encodeURIComponent(m.email)}"),
@@ -564,7 +561,7 @@ object Main:
             }),
           )
         ))),
-        button(cls := "save", "Invite someone to the family", onClick --> (_ =>
+        button(cls := "button primary save", "Invite someone to the family", onClick --> (_ =>
           makeLink("join", s"Join ${f.name} on Sayings, with whatever account you like.")
         )),
       ),
@@ -581,7 +578,7 @@ object Main:
                 p(cls := "muted", "Their sayings come up in your random ones, and you can read their list."),
                 ul(cls := "plain", s.seeing.map(o =>
                   li(cls := "person", a(href := s"#family/${o.id}", s"${o.name} (${o.count})"),
-                    button(cls := "link-button", "Stop including", onClick --> (_ =>
+                    button(cls := "text-button", "Stop including", onClick --> (_ =>
                       if dom.window.confirm(s"Stop seeing ${o.name}'s sayings? They'd need to send a new link to undo this.") then
                         act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/seeing/${o.id}"), () => loadRandom())
                     ))))),
@@ -592,14 +589,14 @@ object Main:
                 p(cls := "muted", "You share your sayings with:"),
                 ul(cls := "plain", s.sharingWith.map(o =>
                   li(cls := "person", span(o.name),
-                    button(cls := "link-button", "Stop sharing", onClick --> (_ =>
+                    button(cls := "text-button", "Stop sharing", onClick --> (_ =>
                       if dom.window.confirm(s"Stop sharing your sayings with ${o.name}?") then
                         act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/sharing/${o.id}"))
                     ))))),
               ),
           )
         },
-        button(cls := "small", "Share our sayings with another family", onClick --> (_ =>
+        button(cls := "button small", "Share our sayings with another family", onClick --> (_ =>
           makeLink("share", s"${f.name} would like to share their kids' sayings with your family.")
         )),
         p(cls := "muted", "Their photos and yours stay private either way."),
@@ -615,7 +612,7 @@ object Main:
                 case "share"      => "See our sayings"
                 case _            => "Start a family"
               , span(cls := "muted", s" · until ${new js.Date(i.expiresAt).toLocaleDateString()}")),
-              button(cls := "link-button", "Cancel", onClick --> (_ => act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/invites/${i.token}")))),
+              button(cls := "text-button", "Cancel", onClick --> (_ => act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/invites/${i.token}")))),
             ))),
         )
       )),
@@ -623,7 +620,7 @@ object Main:
       sectionTag(
         h2("Friends"),
         p(cls := "muted", "Sayings is invite-only. Send a friend a link to start their own family's sayings."),
-        button(cls := "small", "Invite a friend to start their own", onClick --> (_ =>
+        button(cls := "button small", "Invite a friend to start their own", onClick --> (_ =>
           makeLink("new_family", "Start your family's own Sayings: a place to write down the funny and sweet things your kids say.")
         )),
       ),
@@ -646,13 +643,13 @@ object Main:
       input(typ := "text", cls := "field", placeholder := (if kid.isEmpty then "Add a kid: name" else "Name"), maxLength := 40, aria.label := "Kid's name",
         controlled(value <-- kidName, onInput.mapToValue --> kidName)),
       input(typ := "date", cls := "field date", aria.label := "Birthday", controlled(value <-- born, onInput.mapToValue --> born)),
-      button(cls := "small", if kid.isEmpty then "Add" else "Save", disabled <-- changed.map(!_), onClick --> { _ =>
+      button(cls := "button small", if kid.isEmpty then "Add" else "Save", disabled <-- changed.map(!_), onClick --> { _ =>
         kid match
           case Some(k) => send(body, dom.HttpMethod.PUT, s"/api/families/${f.id}/kids/${k.id}")
           case None    => send(body, dom.HttpMethod.POST, s"/api/families/${f.id}/kids"); kidName.set(""); born.set("")
       }),
       kid.fold(emptyNode)(k =>
-        button(cls := "link-button", "Remove", onClick --> (_ =>
+        button(cls := "text-button", "Remove", onClick --> (_ =>
           if dom.window.confirm(s"Remove ${k.name}? Their sayings stay, without a name or age.") then
             send(None, dom.HttpMethod.DELETE, s"/api/families/${f.id}/kids/${k.id}")
         ))
@@ -700,9 +697,9 @@ object Main:
           input(typ := "date", cls := "field date", aria.label := "Birthday", controlled(value <-- k.born, onInput.mapToValue --> k.born)),
         )
       )),
-      button(cls := "link-button", "+ Another kid", onClick --> (_ => kids.update(_ :+ KidDraft(Var(""), Var(""))))),
+      button(cls := "text-button", "+ Another kid", onClick --> (_ => kids.update(_ :+ KidDraft(Var(""), Var(""))))),
       child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),
-      button(cls := "save", disabled <-- busy.signal.combineWith(familyName.signal).map((b, n) => b || n.trim.isEmpty),
+      button(cls := "button primary save", disabled <-- busy.signal.combineWith(familyName.signal).map((b, n) => b || n.trim.isEmpty),
         child.text <-- busy.signal.map(if _ then "Starting…" else "Start our family's sayings"), onClick --> (_ => submit())),
     )
 
@@ -758,7 +755,7 @@ object Main:
             case "join" =>
               div(
                 p(s"You've been invited to join ", strong(i.familyName), " on Sayings: a place to write down the funny and sweet things the kids say."),
-                button(cls := "save", disabled <-- busy, child.text <-- busy.signal.map(if _ then "Joining…" else s"Join ${i.familyName}"),
+                button(cls := "button primary save", disabled <-- busy, child.text <-- busy.signal.map(if _ then "Joining…" else s"Join ${i.familyName}"),
                   onClick --> (_ => accept("{}"))),
               )
             case "share" =>
@@ -772,7 +769,7 @@ object Main:
                   if mine.size > 1 then
                     label("Include them in", select(cls := "switcher", mine.map(f => option(value := f.id, f.name)), onChange.mapToValue --> (v => into.set(Some(v)))))
                   else emptyNode,
-                  button(cls := "save", disabled <-- busy, child.text <-- busy.signal.map(if _ then "Including…" else s"Include ${i.familyName}'s sayings"),
+                  button(cls := "button primary save", disabled <-- busy, child.text <-- busy.signal.map(if _ then "Including…" else s"Include ${i.familyName}'s sayings"),
                     onClick --> (_ => accept(Map("familyId" -> into.now().getOrElse("")).toJson))),
                   p(home),
                 )

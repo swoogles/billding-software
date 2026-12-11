@@ -331,6 +331,7 @@ object Api:
     Method.GET / "client-fastopt.js"                   -> handler(resource("client-fastopt.js", MediaType.application.javascript)),
     Method.GET / "sw.js"                               -> handler(resource("sw.js", MediaType.application.javascript)),
     Method.GET / "manifest.json"                       -> handler(resource("manifest.json", MediaType.application.json)),
+    Method.GET / "platform.css"                        -> handler(com.billding.platform.pwa.WebApp.resource("platform", "platform.css", MediaType.text.css)),
     Method.GET / "join" / string("token")              -> handler((token: String, r: Request) => handle("dd-join")(join(token, r))),
 
     Method.GET / "api" / "me"                          -> handler((r: Request) => handle("dd-me")(getMe(r))),

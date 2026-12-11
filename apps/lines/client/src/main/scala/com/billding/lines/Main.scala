@@ -1,6 +1,6 @@
 package com.billding.lines
 
-import com.billding.platform.client.{AppBar, Http, Pwa}
+import com.billding.platform.client.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -72,18 +72,18 @@ object Library:
     loadMine()
     div(
       h1("Learn your lines"),
-      p(cls := "muted", "Pick a play and your part. Your lines can show as first letters, first words, or blanks with the cues around them; tap a word to see it. Or have the other parts read aloud and say yours."),
+      Text.muted("Pick a play and your part. Your lines can show as first letters, first words, or blanks with the cues around them; tap a word to see it. Or have the other parts read aloud and say yours."),
       h2("Plays"),
       div(cls := "plays", Plays.all.map(p => a(cls := "card play", href := s"/?play=${p.id}", p.title,
         onClick.preventDefault --> (_ => Main.go(Main.Place(Some(p.id), None, None, View.Full, None, None)))))),
       h2("Your scripts"),
       child <-- mine.signal.map {
-        case None => p(cls := "muted", "Loading…")
+        case None => Text.muted("Loading…")
         case Some(Left(_)) =>
           p(a(href := "/auth/signin?return=%2F", "Sign in"), " to add your own scripts. They stay private to you.")
         case Some(Right(list)) =>
           div(
-            if list.isEmpty then p(cls := "muted", "None yet.") else emptyNode,
+            if list.isEmpty then Text.muted("None yet.") else emptyNode,
             list.map(mineCard),
             addForm,
           )
@@ -104,10 +104,10 @@ object Library:
     div(
       cls := "add",
       label(cls := "field", forId := "new-script", "Add a script"),
-      p(cls := "muted", "Paste it in. Start each speech with the name in capitals and a colon (HAMLET: To be, or not to be.); put stage directions in (parentheses); a first line starting with # is the title, ## and ### are acts and scenes."),
+      Text.muted("Paste it in. Start each speech with the name in capitals and a colon (HAMLET: To be, or not to be.); put stage directions in (parentheses); a first line starting with # is the title, ## and ### are acts and scenes."),
       textArea(idAttr := "new-script", rows := 10, placeholder := "# My play\n\nTAMMY: I'm bored.\n\nCHARLIE: We could play Monopoly?",
         controlled(value <-- draft, onInput.mapToValue --> draft)),
-      div(cls := "actions", button(typ := "button", cls := "button primary", "Save script", disabled <-- draft.signal.map(_.trim.isEmpty),
+      Actions(Button.primary("Save script", disabled <-- draft.signal.map(_.trim.isEmpty),
         onClick --> { _ =>
           Http.post[Saved]("/api/mine", SaveScript(draft.now()).toJson).foreach {
             case Left(e) => notice.set(Some(Left(e)))
@@ -117,7 +117,7 @@ object Library:
               loadMine()
           }
         })),
-      child.maybe <-- notice.signal.map(_.map(_.fold(e => p(cls := "error", role := "alert", e), m => p(cls := "muted", role := "status", m)))),
+      child.maybe <-- notice.signal.map(_.map(_.fold(e => Text.error(role := "alert", e), m => Text.muted(role := "status", m)))),
     )
 
 /** One script, practiced as one character. */
@@ -126,8 +126,8 @@ object Practicing:
     div(
       p(a(href := "/", "← All plays", onClick.preventDefault --> (_ => { RunLines.stop(); Main.go(Main.Place(None, None, None, View.Full, None, None)) }))),
       child <-- Main.script.signal.map {
-        case None           => p(cls := "muted", "Loading…")
-        case Some(Left(e))  => p(cls := "error", e)
+        case None           => Text.muted("Loading…")
+        case Some(Left(e))  => Text.error(e)
         case Some(Right(s)) => page(s)
       },
     )
@@ -154,9 +154,8 @@ object Practicing:
             sectionPicker("from", "From", script, place.signal.map(_.from), v => place.now().copy(from = v)),
             sectionPicker("to", "To", script, place.signal.map(_.to), v => place.now().copy(to = v)),
           ),
-        div(cls := "actions",
-          button(typ := "button", cls := "button", "Show all words", onClick --> (_ => dom.document.querySelectorAll(".word.hidden").foreach(_.classList.add("revealed")))),
-          button(typ := "button", cls := "button", "Hide them again", onClick --> (_ => dom.document.querySelectorAll(".word.revealed").foreach(_.classList.remove("revealed")))),
+        Actions(Button("Show all words", onClick --> (_ => dom.document.querySelectorAll(".word.hidden").foreach(_.classList.add("revealed")))),
+          Button("Hide them again", onClick --> (_ => dom.document.querySelectorAll(".word.revealed").foreach(_.classList.remove("revealed")))),
           RunLines.controls(script),
         ),
       ),
@@ -225,11 +224,11 @@ object LineNav:
           case "ArrowLeft"  => e.preventDefault(); move(-1)
           case _            => ()
       },
-      button(typ := "button", cls := "button", aria.label := "Back ten of your lines", "«", onClick --> (_ => move(-10))),
-      button(typ := "button", cls := "button", aria.label := "Your previous line", "‹", onClick --> (_ => move(-1))),
+      Button(aria.label := "Back ten of your lines", "«", onClick --> (_ => move(-10))),
+      Button(aria.label := "Your previous line", "‹", onClick --> (_ => move(-1))),
       span(cls := "position", child.text <-- at.signal.map(i => if i < 0 then s"${lines.size} lines" else s"${i + 1} of ${lines.size}")),
-      button(typ := "button", cls := "button primary", aria.label := "Your next line", "›", onClick --> (_ => move(1))),
-      button(typ := "button", cls := "button", aria.label := "Ahead ten of your lines", "»", onClick --> (_ => move(10))),
+      Button.primary(aria.label := "Your next line", "›", onClick --> (_ => move(1))),
+      Button(aria.label := "Ahead ten of your lines", "»", onClick --> (_ => move(10))),
     )
 
   private def show(script: Script, i: Int): Unit =
@@ -264,7 +263,7 @@ object RunLines:
           onClick --> (_ => start(s))),
         child.maybe <-- running.signal.map(on => Option.when(on)(
           div(cls := "runbar", role := "group", aria.label := "Reading the other parts",
-            button(typ := "button", cls := "button", "Stop", onClick --> (_ => stop())),
+            Button("Stop", onClick --> (_ => stop())),
             child.maybe <-- waiting.signal.map(w => Option.when(w)(button(typ := "button", cls := "button primary next", "Said it: go on", onClick --> (_ => next())))),
           ))),
       )

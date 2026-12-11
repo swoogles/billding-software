@@ -43,8 +43,8 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
               """<p>Nothing here for this account yet. Ask Bill for access, or sign in with another account.</p>"""
             else
               openable.map { app =>
-                val description = Option(app.description).filter(_.nonEmpty).fold("")(d => s"""<br><span class="muted">${Web.escape(d)}</span>""")
-                s"""<a class="button" href="${Web.escape(host.publicUrl(app.subdomain))}/"><strong>${Web.escape(app.title)}</strong>$description</a>"""
+                val description = Option(app.description).filter(_.nonEmpty).fold("")(d => s"""<span class="muted">${Web.escape(d)}</span>""")
+                s"""<a class="button app" href="${Web.escape(host.publicUrl(app.subdomain))}/"><strong>${Web.escape(app.title)}</strong>$description</a>"""
               }.mkString("\n")
           val admin = if core.isAdmin(email) then s"""<a class="button" href="${core.authUrl}/admin">Manage who can use what</a>""" else ""
           Web.page(

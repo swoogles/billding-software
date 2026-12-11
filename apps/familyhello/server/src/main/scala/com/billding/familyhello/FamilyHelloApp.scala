@@ -1,6 +1,8 @@
 package com.billding.familyhello
 
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.pwa.StaticPage
+import com.billding.platform.pwa.StaticPage.escape
 import zio.*
 import zio.http.*
 
@@ -20,31 +22,17 @@ object FamilyHelloApp extends HostedApp:
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     ZIO.succeed(
       Routes(
-        // Response.html(String) escapes its input, so the page goes out as a raw text/html body.
-        Method.GET / "" -> handler((request: Request) =>
-          Response(body = Body.fromString(page(context.publicUrl, SignedInUser.email(request))))
-            .addHeader(Header.ContentType(MediaType.text.html, charset = Some(Charsets.Utf8)))
-        ),
+        // A page drawn on the server, with the bar and styles every app shares.
+        Method.GET / "" -> handler((request: Request) => page(context.publicUrl, SignedInUser.email(request))),
         Method.GET / "api" / "health" -> handler(Response.json("""{"app":"familyhello","status":"ok"}""")),
-      ) ++ FamilyHelloMcp.routes
+      ) ++ StaticPage.routes ++ FamilyHelloMcp.routes
     )
 
-  private def escape(s: String) =
-    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-
-  private def page(publicUrl: String, email: Option[String]): String =
-    s"""<!doctype html>
-       |<html lang="en">
-       |<head>
-       |  <meta charset="utf-8">
-       |  <meta name="viewport" content="width=device-width, initial-scale=1">
-       |  <title>Hello, family</title>
-       |</head>
-       |<body style="font-family: system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem;">
-       |  <h1>Hello, family</h1>
-       |  <p>You're signed in as <strong>${escape(email.getOrElse("nobody"))}</strong>.</p>
-       |  <p>This placeholder app is served at <code>${escape(publicUrl)}</code>.</p>
-       |  <p><a href="/auth/logout">Sign out</a></p>
-       |</body>
-       |</html>
-       |""".stripMargin
+  private def page(publicUrl: String, email: Option[String]): Response =
+    StaticPage(
+      appName = "Family hello",
+      title = "Hello, family",
+      body = s"""<h1>Hello, family</h1>
+                |<p>You're signed in as <strong>${escape(email.getOrElse("nobody"))}</strong>.</p>
+                |<p class="muted">This placeholder app is served at <code>${escape(publicUrl)}</code>.</p>""".stripMargin,
+    )

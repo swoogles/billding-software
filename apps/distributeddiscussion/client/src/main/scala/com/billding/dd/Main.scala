@@ -3,6 +3,7 @@ package com.billding.dd
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
+import com.billding.platform.client.AppBar
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -132,43 +133,33 @@ object Main:
 
   def app: HtmlElement =
     div(
-      cls := "container",
-      // Header with auth status
-      headerBar,
-      h1("🎙️ Distributed Discussion"),
-      // Messages
-      child <-- successMessage.signal.map {
-        case Some(msg) => div(cls := "success", msg, onClick --> { _ => successMessage.set(None) })
-        case None      => emptyNode
-      },
-      child <-- errorMessage.signal.map {
-        case Some(err) => div(cls := "error", err, onClick --> { _ => errorMessage.set(None) })
-        case None      => emptyNode
-      },
-      // Main content
-      child <-- appState.signal.map {
-        case AppState.Home => homeView
-        case AppState.InDiscussion(id, topic) => discussionView(id, topic)
-      },
-    )
-
-  def headerBar: HtmlElement =
-    div(
-      cls := "header-bar",
-      child <-- authUser.signal.map {
-        case Some(user) =>
-          div(
-            cls := "user-info",
-            span(
-              title := "Change your name",
-              cursor := "pointer",
-              s"👤 ${user.displayName.orElse(user.email).getOrElse("")}",
-              onClick --> { _ => rename() },
-            ),
-            button(cls := "btn-small", "Sign out", onClick --> { _ => logout() }),
-          )
-        case None => emptyNode
-      },
+      AppBar.withWordmark(
+        a(href := "/", cls := "wordmark", "🎙️ Discuss"),
+        // Your name as others hear it introduced: tap to change it.
+        child <-- authUser.signal.map {
+          case Some(user) =>
+            button(cls := "text-button", title := "Change your name",
+              user.displayName.orElse(user.email).getOrElse(""), onClick --> { _ => rename() })
+          case None => emptyNode
+        },
+      ),
+      mainTag(
+        h1("Distributed Discussion"),
+        // Messages
+        child <-- successMessage.signal.map {
+          case Some(msg) => div(cls := "success", msg, onClick --> { _ => successMessage.set(None) })
+          case None      => emptyNode
+        },
+        child <-- errorMessage.signal.map {
+          case Some(err) => div(cls := "error", err, onClick --> { _ => errorMessage.set(None) })
+          case None      => emptyNode
+        },
+        // Main content
+        child <-- appState.signal.map {
+          case AppState.Home => homeView
+          case AppState.InDiscussion(id, topic) => discussionView(id, topic)
+        },
+      ),
     )
 
   // ============ Home View ============
@@ -224,7 +215,6 @@ object Main:
             cls := "card",
             h3("Start a New Discussion"),
             input(
-              cls := "input",
               placeholder := "Enter a topic...",
               controlled(
                 value <-- topicInput.signal,
@@ -232,7 +222,7 @@ object Main:
               ),
             ),
             button(
-              cls := "btn primary",
+              cls := "button primary",
               "Create Discussion",
               onClick --> { _ =>
                 val topic = topicInput.now()
@@ -253,7 +243,6 @@ object Main:
         cls := "card",
         h3("Join Existing Discussion"),
         input(
-          cls := "input",
           placeholder := "Enter discussion ID...",
           controlled(
             value <-- discussionIdInput.signal,
@@ -261,7 +250,7 @@ object Main:
           ),
         ),
         button(
-          cls := "btn secondary",
+          cls := "button",
           "Join",
           onClick --> { _ =>
             val id = discussionIdInput.now()
@@ -324,7 +313,7 @@ object Main:
       div(
         cls := "discussion-header",
         button(
-          cls := "btn-back",
+          cls := "text-button btn-back",
           "← Back",
           onClick --> { _ => 
             stopPollingStick()
@@ -336,7 +325,7 @@ object Main:
           cls := "discussion-id-row",
           span(cls := "discussion-id", s"ID: $discussionId"),
           button(
-            cls := "btn-copy",
+            cls := "button small",
             title := "Copy discussion ID",
             "📋",
             onClick --> { _ =>
@@ -350,7 +339,7 @@ object Main:
         child <-- authUser.signal.map {
           case Some(_) =>
             button(
-              cls := "btn secondary",
+              cls := "button",
               "📤 Share Invite",
               onClick --> { _ => generateAndShareInvite(discussionId) },
             )
@@ -515,7 +504,7 @@ object Main:
     div(
       p("Ready to record."),
       button(
-        cls := "btn primary",
+        cls := "button primary",
         "🎤 Start Recording",
         onClick --> { _ => claimAndRecord(discussionId) },
       ),
@@ -547,7 +536,7 @@ object Main:
         child.text <-- claimCountdown.signal.map(c => s"Start recording in ${c}s or lose it!"),
       ),
       button(
-        cls := "btn primary pulse",
+        cls := "button primary pulse",
         "🎙️ Start Recording NOW",
         onClick --> { _ => startRecordingFlow(discussionId) },
       ),
@@ -561,7 +550,7 @@ object Main:
         child.text <-- recordingTime.signal.map(t => f"${t / 60}%d:${t % 60}%02d"),
       ),
       button(
-        cls := "btn danger",
+        cls := "button danger",
         "⏹️ Stop Recording",
         onClick --> { _ => stopRecording() },
       ),
@@ -573,12 +562,12 @@ object Main:
       div(
         cls := "button-group",
         button(
-          cls := "btn secondary",
+          cls := "button",
           "🗑️ Discard",
           onClick --> { _ => discardRecording(discussionId) },
         ),
         button(
-          cls := "btn primary",
+          cls := "button primary",
           "📤 Submit",
           onClick --> { _ => submitRecording(discussionId) },
         ),
