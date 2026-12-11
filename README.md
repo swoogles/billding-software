@@ -59,6 +59,19 @@ Settings are listed in `.env.example`.
 
 ## Adding an app
 
+The quick way, for a working app from its first deploy:
+
+```bash
+tools/new-app garden "Garden Log" --subdomain garden
+```
+
+It writes `apps/garden` (a page behind sign-in where each person keeps a list, saved with
+`UserDoc`; installable and usable offline; a test; starter icons drawn by `tools/AppIcons.java`),
+adds its three lines to `build.sbt` and a row here. Then `sbt gardenServer/test`, try it at
+`http://garden.localhost:8080` with `sbt ~host/runReload`, make it do what it's for, and push.
+
+What it sets up, by hand:
+
 1. Create `apps/<app>/server` with an object extending `HostedApp`: a name, a subdomain, and its routes.
    Its API uses `Requests` from platform/hosting (`as(stage, request) { email => ... }`, `body[A]`, `refuse(status, why)`, `ok(a)`, `pathId`): replies are `{"error": ...}` for platform/client's `Http`, and failures are logged with their stage.
    Its `routes(context)` reads settings with `context.setting(either)` (a bad one stops startup with a clear log line), gets its tables with `context.database("<schema>")` and Claude with `context.claude("<feature>")`, and can ask `context.isLocal`.

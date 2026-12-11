@@ -13,12 +13,6 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 - Optional: one pool for the whole host instead of one per app (needs `SET search_path` per
   checkout; weigh cross-app contention first).
 
-## 1. `tools/new-app` scaffold (registration is done)
-The host finds apps itself and `Apps.client/server` wire the usual deps (2026-12-11). Left: a
-`tools/new-app <app> "<Title>" <subdomain>` script that writes a working app (HostedApp + WebApp,
-an API using `Requests`, a client using `Page`/`AppBar`, icon.svg + icons, app.css, a test, the
-three build.sbt lines and a README row). The starter app should save a `UserDoc` (platform/db + platform/client, see Move the Butte) so it does something real from the first deploy.
-
 ## 9. Client helpers (`platform/client`)
 - `App.start(name)(view)`: offline registration + render into the root (apps use `#app` vs `#root`).
 - `Cached[A](key, url)`: device copy first, then refresh (School, Feasts, Dance, Sayings hand-roll it).

@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Makes a new app that works from its first deploy: a page behind sign-in where each person keeps
+a list (a UserDoc), installable and usable offline, with a test, its build entry and a README row.
+
+    tools/new-app <app> "<Title>" [--subdomain <sub>] [--color '#2f6fdb'] [--description "..."]
+
+<app> is lowercase letters and digits (it names the folder, the projects, the schema and grants).
+Then: `sbt <app>Server/test`, try it at http://<sub>.localhost:8080 with `sbt ~host/runReload`,
+replace the list with what the app is for, and push (a push to main deploys it at
+<sub>.billdingsoftware.com; a two-level subdomain like x.family also needs `fly certs add`).
+"""
+import argparse
+import colorsys
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("app")
+    p.add_argument("title")
+    p.add_argument("--subdomain")
+    p.add_argument("--color")
+    p.add_argument("--description")
+    a = p.parse_args()
+
+    app = a.app
+    if not re.fullmatch(r"[a-z][a-z0-9]{1,30}", app):
+        sys.exit("The app's name is lowercase letters and digits, starting with a letter, e.g. 'garden'.")
+    sub = a.subdomain or app
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)*", sub):
+        sys.exit(f"Not a subdomain: {sub}")
+    base = os.path.join(ROOT, "apps", app)
+    if os.path.exists(base):
+        sys.exit(f"apps/{app} already exists.")
+    title = a.title.strip()
+    desc = (a.description or f"{title}: what it's for goes here").strip()
+    color = a.color or pick_color(app)
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        sys.exit("The color is #rrggbb.")
+    short = title if len(title) <= 12 else title.split()[0][:12]
+    cls = app[0].upper() + app[1:]
+    pkg = f"com.billding.{app}"
+    path = pkg.replace(".", "/")
+    s = lambda text: text.replace("\\", "\\\\").replace('"', '\\"')
+
+    files = {
+        f"shared/shared/src/main/scala/{path}/Notes.scala": f'''package {pkg}
+
+import zio.json.*
+
+/** What each person keeps in {title}: a list, to start with. Change it to whatever the app is for;
+  * it's saved as JSON (platform/db's UserDocs), so there's no table to migrate.
+  */
+final case class Notes(items: List[String] = Nil) derives JsonCodec
+
+object Notes:
+  val MaxItems = 200
+  val MaxText  = 200
+
+  /** Tidies what came in, or says what's wrong with it (shown to the person). */
+  def check(in: Notes): Either[List[String], Notes] =
+    val clean = Notes(in.items.map(_.trim).filter(_.nonEmpty))
+    List(
+      Option.when(clean.items.size > MaxItems)(s"at most $MaxItems items"),
+      Option.when(clean.items.exists(_.length > MaxText))(s"each item is at most $MaxText characters"),
+    ).flatten match
+      case Nil      => Right(clean)
+      case problems => Left(problems)
+''',
+        f"server/src/main/scala/{path}/{cls}App.scala": f'''package {pkg}
+
+import com.billding.platform.db.{{UserDocs, database}}
+import com.billding.platform.hosting.{{Access, AppContext, HostedApp}}
+import com.billding.platform.pwa.WebApp
+import zio.*
+import zio.http.*
+
+import javax.sql.DataSource
+
+/** {title}, at {sub}.<domain>. (Made by tools/new-app: say here what it's for.) */
+object {cls}App extends HostedApp:
+  val name      = "{app}"
+  val subdomain = "{sub}"
+  override val title       = "{s(title)}"
+  override val description = "{s(desc)}"
+  // Anyone signed in. Access.Members(Set("family")) keeps it to a group; Access.Public needs no sign-in.
+  val access    = Access.SignedIn
+
+  val web = WebApp(
+    folder          = "{app}",
+    name            = "{s(title)}",
+    shortName       = "{s(short)}",
+    description     = "{s(desc)}",
+    themeColor      = "{color}",
+    backgroundColor = "{color}",
+  )
+
+  val Schema = "{app}"
+
+  def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
+    context.database(Schema).flatMap(build)
+
+  /** The page and each person's notes. */
+  def build(pool: DataSource): Task[Routes[Any, Response]] =
+    UserDocs.open(pool).map(docs =>
+      Routes(Method.GET / "" -> handler(web.page))
+        ++ UserDocs.routes(docs, Notes(), stage = name)(Notes.check)
+        ++ web.routes
+    )
+''',
+        f"server/src/test/scala/{path}/{cls}Spec.scala": f'''package {pkg}
+
+import com.billding.platform.db.TestDatabase
+import com.billding.platform.hosting.SignedInUser
+import zio.*
+import zio.http.*
+import zio.json.*
+import zio.test.*
+
+object {cls}Spec extends ZIOSpecDefault:
+  private def call(routes: Routes[Any, Response], method: Method, path: String, as: Option[String], body: String = "") =
+    val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body))
+    ZIO.scoped(routes.runZIO(as.fold(base)(SignedInUser.claim(base, _, None))).flatMap(r => r.body.asString.map(r.status -> _)))
+
+  private val withDb = if TestDatabase.available then TestAspect.identity else TestAspect.ignore
+
+  def spec = suite("{title}")(
+    test("the page is the app's") {{
+      for body <- {cls}App.web.page.body.asString
+      yield assertTrue(body.contains("<title>{s(title)}</title>"))
+    }},
+    test("each person's notes save, come back, and are theirs alone") {{
+      ZIO.scoped(TestDatabase.pool({cls}App.Schema).flatMap({cls}App.build).flatMap {{ r =>
+        for
+          saved <- call(r, Method.PUT, "/api/me", Some("ana@example.com"), Notes(List(" milk ", "")).toJson)
+          back  <- call(r, Method.GET, "/api/me", Some("ana@example.com"))
+          other <- call(r, Method.GET, "/api/me", Some("bill@example.com"))
+          anon  <- call(r, Method.GET, "/api/me", None)
+        yield assertTrue(
+          saved._1 == Status.Ok,
+          back._2.fromJson[Notes] == Right(Notes(List("milk"))),
+          other._2.fromJson[Notes] == Right(Notes()),
+          anon._1 == Status.Unauthorized,
+        )
+      }})
+    }} @@ withDb,
+  )
+''',
+        f"client/src/main/scala/{path}/Main.scala": f'''package {pkg}
+
+import com.billding.platform.client.{{Button, Card, Page, Pwa, Section, Text, UserDoc}}
+import com.raquo.laminar.api.L.{{*, given}}
+
+/** {title}'s page: each person's list, saved on the device and the server. */
+object Main:
+  private val notes = UserDoc("{app}.notes", Notes())
+  private val draft = Var("")
+
+  def main(args: Array[String]): Unit =
+    Pwa.Offline.register()
+    notes.load()
+    Page.render(Page("{s(title)}")(
+      notes.notice.view,
+      Section("Add something")(
+        form(
+          cls := "row",
+          onSubmit.preventDefault --> (_ => add()),
+          input(typ := "text", placeholder := "Something to keep", maxLength := Notes.MaxText, controlled(value <-- draft, onInput.mapToValue --> draft)),
+          button(typ := "submit", cls := "button primary", "Add"),
+        ),
+      ),
+      child <-- notes.signal.map {{
+        case None                         => Text.muted("Loading…")
+        case Some(n) if n.items.isEmpty   => Text.muted("Nothing yet.")
+        case Some(n) =>
+          Card(ul(cls := "list", n.items.zipWithIndex.map((item, i) =>
+            li(span(item), Button.quiet("Remove", onClick --> (_ => notes.update(d => d.copy(items = d.items.patch(i, Nil, 1))))))
+          )))
+      }},
+    ))
+
+  private def add(): Unit =
+    val text = draft.now().trim
+    if text.nonEmpty then
+      notes.update(n => n.copy(items = n.items :+ text))
+      draft.set("")
+''',
+        f"server/src/main/resources/{app}/app.css": f'''/* {title}: the shared look (/platform.css) with this app's accent. Its own rules go below. */
+:root {{ --accent: {color}; }}
+@media (prefers-color-scheme: dark) {{
+  :root:where(:not([data-theme='light'])) {{ --accent: {lighter(color)}; }}
+}}
+
+.row {{ display: flex; gap: 0.5rem; }}
+.row input {{ flex: 1; }}
+.list li {{ display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }}
+''',
+    }
+
+    for rel, text in files.items():
+        out = os.path.join(base, rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w") as f:
+            f.write(text)
+
+    subprocess.run(["java", os.path.join(ROOT, "tools", "AppIcons.java"),
+                    os.path.join(base, "server", "src", "main", "resources", app), color, title[0]], check=True)
+
+    add_to_build(app, title)
+    add_to_readme(app, title, sub, desc)
+
+    print(f"""Made apps/{app} ({title}) at {sub}.<domain>.
+Next:
+  sbt {app}Server/test
+  sbt ~host/runReload    then open http://{sub}.localhost:8080
+Replace Notes with what the app is for, then push to main to deploy it.""")
+
+
+def pick_color(app):
+    hue = int(hashlib.sha1(app.encode()).hexdigest()[:4], 16) / 0xFFFF
+    r, g, b = colorsys.hls_to_rgb(hue, 0.42, 0.62)
+    return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def lighter(color):
+    """The accent for dark mode: the same hue, light enough to read on a dark page."""
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, l, sat = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb(h, max(l, 0.74), min(sat, 0.85))
+    return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def add_to_build(app, title):
+    path = os.path.join(ROOT, "build.sbt")
+    text = open(path).read()
+    marker = "// ---------------------------------------------------------------------------------------------\n// The host (host/)"
+    if marker not in text:
+        sys.exit("Couldn't find the host section in build.sbt; add the app's three lines by hand.")
+    rule = "// " + "-" * 93
+    block = f"""{rule}
+// {title} (apps/{app}): made by tools/new-app
+{rule}
+
+lazy val {app}Shared = Apps.shared("{app}")
+
+lazy val {app}Client = Apps.client("{app}", {app}Shared)
+
+lazy val {app}Server = Apps.server("{app}", {app}Client, {app}Shared)
+
+"""
+    open(path, "w").write(text.replace(marker, block + marker, 1))
+
+
+def add_to_readme(app, title, sub, desc):
+    path = os.path.join(ROOT, "README.md")
+    text = open(path).read()
+    marker = "| Sign-in |"
+    if marker in text:
+        row = f"| {title} | `apps/{app}` | `{sub}.<domain>`, anyone signed in. {desc} |\n"
+        open(path, "w").write(text.replace(marker, row + marker, 1))
+
+
+if __name__ == "__main__":
+    main()
