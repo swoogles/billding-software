@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.RequestIdentity
+import co.wtf.openspaces.auth.{AdminConfig, RequestIdentity}
 import com.billding.platform.hosting.SignedInUser
 import zio.*
 import zio.http.*
@@ -29,6 +29,18 @@ object RequestIdentitySpec extends ZIOSpecDefault:
       yield assertTrue(
         waiting.headers.get(SignedInUser.AccessRequestHeader).contains("1"),
         granted.headers.get(SignedInUser.AccessRequestHeader).isEmpty,
+      )
+    },
+    test("a central admin administers OpenSpaces under the name it knows them by; nobody else becomes one") {
+      val admins = AdminConfig(Set("organizer"), "access-requests")
+      val routes = RequestIdentity.middleware(Routes(Method.GET / "" -> handler(Response.ok)), onAdmin = p => admins.noteCentralAdmin(Person.unwrap(p)))
+      for
+        _ <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "boss@example.com", Some("bossy"), granted = true, admin = true))
+        _ <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "chief@example.com", None, granted = true, admin = true))
+        _ <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "guest@example.com", Some("guesty"), granted = true))
+      yield assertTrue(
+        admins.isAdmin("bossy"), admins.isAdmin("chief@example.com"), admins.isAdmin("organizer"),
+        !admins.isAdmin("guesty"), !admins.isAdmin("guest@example.com"),
       )
     },
   )

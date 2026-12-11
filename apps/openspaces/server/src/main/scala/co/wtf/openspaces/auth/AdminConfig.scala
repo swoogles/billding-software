@@ -2,13 +2,22 @@ package co.wtf.openspaces.auth
 
 import zio.*
 
-/** Admin configuration loaded from environment variables */
+/** Who administers OpenSpaces: the people in ADMIN_USERS (conference organizers, by GitHub login
+  * or email), and the site's central admins (AUTH_ADMIN_EMAILS), noted under the name OpenSpaces
+  * knows them by as each one's requests arrive (see RequestIdentity).
+  */
 case class AdminConfig(
   adminUsers: Set[String],
-  accessRequestChannelName: String
+  accessRequestChannelName: String,
+  centralAdmins: java.util.Set[String] = java.util.concurrent.ConcurrentHashMap.newKeySet[String](),
 ):
   def isAdmin(username: String): Boolean =
-    adminUsers.contains(com.billding.platform.hosting.Emails.canonical(username))
+    val name = com.billding.platform.hosting.Emails.canonical(username)
+    adminUsers.contains(name) || centralAdmins.contains(name)
+
+  /** The gate vouched that this person is a central admin. */
+  def noteCentralAdmin(username: String): UIO[Unit] =
+    ZIO.succeed(centralAdmins.add(com.billding.platform.hosting.Emails.canonical(username))).unit
 
 object AdminConfig:
   private val DefaultAccessRequestChannelName = "access-requests"

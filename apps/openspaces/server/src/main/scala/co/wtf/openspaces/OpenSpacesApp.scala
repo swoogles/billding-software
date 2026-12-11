@@ -51,6 +51,7 @@ object OpenSpacesApp extends HostedApp {
       routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty),
       onGranted = approveGranted(env.get[UserRepository], env.get[CentralGrants].approved),
       isPending = pending(env.get[UserRepository], env.get[AdminConfig], env.get[CentralGrants].approved),
+      onAdmin   = person => env.get[AdminConfig].noteCentralAdmin(Person.unwrap(person)),
     )
   }
 
