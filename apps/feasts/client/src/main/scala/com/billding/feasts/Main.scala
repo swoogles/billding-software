@@ -1,6 +1,6 @@
 package com.billding.feasts
 
-import com.billding.platform.client.{AppBar, Page, Pwa}
+import com.billding.platform.client.{AppBar, Cached, Page, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -86,20 +86,13 @@ object Main:
 
   // ---- Recipes, kept on the phone ----
 
-  private val CacheKey = "feasts.recipes"
-  private val recipes  = Var(Option.empty[List[Recipe]])
-  private val error    = Var(Option.empty[String])
+  // Every recipe stays readable with no signal.
+  private val recipes  = Cached[List[Recipe]]("feasts.recipes", "/api/recipes", "Could not load recipes.")
+  private val error    = recipes.problem
   private val online   = Var(dom.window.navigator.onLine)
 
-  private def loadCached(): Unit =
-    Try(Option(dom.window.localStorage.getItem(CacheKey))).toOption.flatten
-      .flatMap(_.fromJson[List[Recipe]].toOption)
-      .foreach(list => recipes.set(Some(list)))
-
   /** Keeps the list, and the copy on the phone, in step with a change just saved. */
-  private def setRecipes(list: List[Recipe]): Unit =
-    recipes.set(Some(list))
-    Try(dom.window.localStorage.setItem(CacheKey, list.toJson))
+  private def setRecipes(list: List[Recipe]): Unit = recipes.set(list)
 
   private def errorFrom(r: dom.Response): scala.concurrent.Future[String] =
     r.text().toFuture.map(t => t.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).fold(s"error ${r.status}")(e => e.capitalize + "."))
@@ -134,26 +127,11 @@ object Main:
       case _ => failed("Could not delete that. Deleting needs a connection.")
     }
 
-  private def refresh(): Unit =
-    dom.fetch("/api/recipes").toFuture
-      .flatMap(r => if r.ok then r.text().toFuture else scala.concurrent.Future.failed(Exception(s"error ${r.status}")))
-      .onComplete(_.fold(
-        _ => if recipes.now().isEmpty then error.set(Some("Could not load recipes.")),
-        text =>
-          text.fromJson[List[Recipe]].foreach { list =>
-            recipes.set(Some(list))
-            error.set(None)
-            // Every recipe stays readable with no signal.
-            Try(dom.window.localStorage.setItem(CacheKey, text))
-          },
-      ))
-
   def main(args: Array[String]): Unit =
     dom.window.addEventListener("popstate", (_: dom.Event) => route.set(parseRoute()))
-    dom.window.addEventListener("online", (_: dom.Event) => { online.set(true); refresh() })
+    dom.window.addEventListener("online", (_: dom.Event) => online.set(true))
     dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
-    loadCached()
-    refresh()
+    recipes.start()
     Pwa.Offline.register()
     Page.render(app)
 

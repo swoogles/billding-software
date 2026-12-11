@@ -11,9 +11,8 @@ import scala.util.Try
 
 /** School in the browser: the coming lunches as week rows, and adding a month's menu. */
 object Main:
-  private val CacheKey = "school.lunch"
-  private val lunch    = Var(Option.empty[Lunch])
-  private val problem  = Var(Option.empty[String])
+  private val lunch    = Cached[Lunch]("school.lunch", "/api/lunch", "Could not load the menu.")
+  private val problem  = lunch.problem
   private val online   = Var(dom.window.navigator.onLine)
   private val reading  = Var(false)
   private val result   = Var(Option.empty[Either[String, MenuRead]])
@@ -27,17 +26,7 @@ object Main:
 
   private val todayVar = Var(today())
 
-  private def loadCached(): Unit =
-    Try(Option(dom.window.localStorage.getItem(CacheKey))).toOption.flatten.flatMap(_.fromJson[Lunch].toOption).foreach(l => lunch.set(Some(l)))
-
-  private def refresh(): Unit =
-    Http.get[Lunch]("/api/lunch").foreach {
-      case Left(_) => if lunch.now().isEmpty then problem.set(Some("Could not load the menu."))
-      case Right(l) =>
-        lunch.set(Some(l))
-        problem.set(None)
-        Try(dom.window.localStorage.setItem(CacheKey, l.toJson))
-    }
+  private def refresh(): Unit = lunch.refresh()
 
   private def findLink(text: String): Option[String] =
     """https?://[^\s<>"']+""".r.findFirstIn(text).map(_.replaceAll("""[).,;!?]+$""", ""))
@@ -58,12 +47,11 @@ object Main:
         }
 
   def main(args: Array[String]): Unit =
-    dom.window.addEventListener("online", (_: dom.Event) => { online.set(true); refresh() })
+    dom.window.addEventListener("online", (_: dom.Event) => online.set(true))
     dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
     // Back to the app the next day: today moves on, so yesterday drops off.
     dom.document.addEventListener("visibilitychange", (_: dom.Event) => if dom.document.visibilityState == "visible" then { todayVar.set(today()); refresh() })
-    loadCached()
-    refresh()
+    lunch.start()
     // Android's Share menu lands on /share (see the manifest); the link may be inside the text.
     if dom.window.location.pathname == "/share" then
       val params = new dom.URLSearchParams(dom.window.location.search)

@@ -13,11 +13,10 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 - Optional: one pool for the whole host instead of one per app (needs `SET search_path` per
   checkout; weigh cross-app contention first).
 
-## 9. Client helpers (`platform/client`)
-- `App.start(name)(view)`: offline registration + render into the root (apps use `#app` vs `#root`).
-- `Cached[A](key, url)`: device copy first, then refresh (School, Feasts, Dance, Sayings hand-roll it).
-- A small router (five clients hand-roll pushState/popstate). Discuss and Feasts still use raw
-  `dom.fetch` instead of `Http`.
+## 9. Client helpers (`platform/client`) — `UserDoc` and `Cached` done 2026-12-11
+- A small router: Feasts, Lines, Sayings, Discuss and OpenSpaces hand-roll pushState/popstate.
+- Discuss and Feasts (save/delete) still use raw `dom.fetch` instead of `Http` (Http needs a
+  JSON reply; a 204 from DELETE would need `Http.delete` to accept an empty body).
 
 ## 6. Store helper `Db.run(stage)` / `Db.tx(stage)`
 Eight app stores + two in auth each write `withConnection`; School and Santa hand-roll
