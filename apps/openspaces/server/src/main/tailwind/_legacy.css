@@ -98,29 +98,6 @@
     --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
 
-.IconButton {
-    flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    padding: var(--pad-0);
-    border-radius: var(--radius-md);
-    display: flex;
-    transition: all 0.15s ease;
-}
-
-.IconButton:active {
-    transform: scale(0.95);
-}
-
-.open-spaces-button,
-.ViewToggle-button,
-.HackathonProjects-createButton,
-.HackathonProjectCard-joinButton,
-.HackathonProjectCard-leaveButton {
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-md);
-}
-
 .Card {
     padding: var(--pad-md);
 }
@@ -145,17 +122,14 @@ html {
 }
 
 :is(
-    .IconButton,
     .loading-screen,
     .LoginScreen,
     .InlineEditableTitle-editBtn,
-    .InlineEditableTitle-deleteBtn,
     .InlineEditableTitle-cancelBtn,
     .Cell,
     .connection-indicator-dot,
     .connection-banner,
     .connection-banner-content,
-    .LinearEmptySlot,
     .SwipeReveal,
     .VoteIndicator,
     .emptySlotWithActiveDiscussion,
@@ -181,10 +155,8 @@ html {
 
 :is(
     .InlineEditableTitle-editRow,
-    .SecondaryActive,
     .Menu-topic,
-    .connection-banner-content,
-    .HackathonProjectCard-actions
+    .connection-banner-content
 ) {
     display: flex;
     gap: var(--gap-default);
@@ -192,7 +164,6 @@ html {
 
 :is(
     .PageContainer,
-    .VoteButtonRow,
     .InlineEditableTitle-actions,
     .ViewToggle,
     .VoteIndicator
@@ -205,7 +176,6 @@ html {
     .HackathonProjects-createForm,
     .HackathonProjects-createFormButtons,
     .HackathonProjectCard,
-    .HackathonProjectCard-members,
     .ConfirmationModal-buttons
 ) {
     gap: var(--gap-room);
@@ -227,38 +197,26 @@ html {
     .LightningTalk-main,
     .LightningTalk-metaRow,
     .InlineEditableTitle-displayRow,
-    .SecondaryActive > span,
     .Menu-actions,
     .AdminControls,
     .AdminModeToggle-label,
-    .connection-banner-content,
-    .LinearEmptySlot,
-    .HackathonProjectCard-header
+    .connection-banner-content
 ) {
     gap: var(--gap-default);
 }
 
 :is(
-    .IconButton,
     .InlineEditableTitle-editBtn,
-    .InlineEditableTitle-deleteBtn,
     .InlineEditableTitle-cancelBtn,
     .ErrorBanner-dismiss,
     .AdminModeToggle-label,
     .AdminModeToggle-label input,
-    .ViewToggle-button,
-    .emptySlotWithActiveDiscussion,
-    .HackathonProjects-createButton,
-    .HackathonProjectCard-joinButton,
-    .HackathonProjectCard-leaveButton) {
+    .emptySlotWithActiveDiscussion) {
     cursor: pointer;
 }
 
 :is(
-    .connection-banner,
-    .HackathonProjects-createButton,
-    .HackathonProjectCard-joinButton,
-    .HackathonProjectCard-leaveButton) {
+    .connection-banner) {
     padding: var(--pad-md) var(--pad-lg);
 }
 
@@ -330,15 +288,12 @@ body {
     .Menu-roomSlot,
     .AdminControls-version,
     .AdminModeToggle-label,
-    .connection-indicator-dot,
-    .HackathonProjectCard-moreMembers,
-    .HackathonProjectCard-largeWarning
+    .connection-indicator-dot
 ) {
     font-size: var(--font-size-xs);
 }
 
 :is(
-    .VoteCount,
     .RoomHeader,
     .DayHeader,
     .VoteIndicator-icon
@@ -525,10 +480,6 @@ button {
     max-width: 100%;
 }
 
-.VoteCount {
-    min-width: 24px;
-}
-
 .EntityCard,
 .TopicCard,
 .HackathonProjectCard,
@@ -542,18 +493,6 @@ button {
     border-radius: var(--entity-card-radius);
     padding: var(--entity-card-padding);
     box-shadow: 0 1px 2px rgba(22, 28, 54, 0.06);
-}
-
-.VoteIcon {
-    width: 24px;
-    height: 24px;
-    transition: filter 0.15s ease;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .VoteIcon {
-        transition: none;
-    }
 }
 
 .activeTopicIcon {
@@ -723,7 +662,6 @@ button {
 }
 
 .InlineEditableTitle-editBtn,
-.InlineEditableTitle-deleteBtn,
 .InlineEditableTitle-cancelBtn {
     flex-shrink: 0;
     width: 28px;
@@ -740,7 +678,6 @@ button {
 }
 
 .InlineEditableTitle-editBtn:active,
-.InlineEditableTitle-deleteBtn:active,
 .InlineEditableTitle-cancelBtn:active {
     transform: scale(0.95);
 }
@@ -759,16 +696,6 @@ button {
 .InlineEditableTitle-actions {
     display: flex;
     flex-shrink: 0;
-}
-
-.InlineEditableTitle-deleteBtn {
-    color: var(--color-error);
-    background: var(--color-error-light);
-    border: 1px solid var(--color-error-light);
-}
-
-.InlineEditableTitle-deleteBtn:hover {
-    border-color: var(--color-error);
 }
 
 .InlineEditableTitle-input {
@@ -791,28 +718,6 @@ button {
 .InlineEditableTitle-cancelBtn:hover {
     background: var(--color-bg-surface);
     color: var(--color-text-secondary);
-}
-
-.SecondaryActive {
-    grid-area: SecondaryActive;
-    padding: var(--pad-xs) var(--pad-md) var(--pad-sm) var(--pad-md);
-    display: flex;
-    flex-wrap: wrap;
-    min-width: 0;
-    overflow: hidden;
-}
-
-.SecondaryActive > span {
-    display: flex;
-}
-
-.FacilitatorName {
-    font-size: var(--font-size-meta);
-    color: var(--color-text-secondary);
-    background-color: rgba(255, 255, 255, 0.6);
-    padding: var(--pad-xs) var(--pad-sm);
-    border-radius: var(--radius-sm);
-    border: 1px solid rgba(0, 0, 0, 0.1);
 }
 
 .RoomSlot {
@@ -1114,8 +1019,6 @@ button {
    Bottom Navigation Bar (Unified)
    ============================================ */
 
-/* Center create button */
-
 /* Admin toggles in header - compact row */
 .AdminToggles {
     display: flex;
@@ -1232,12 +1135,6 @@ button {
     }
 }
 
-/* Day header scrolls inline - aligned left to match sticky position */
-
-/* Unified context header: day on left, time on right */
-
-/* Progress bar at bottom of context header - colorblind friendly blue */
-
 /* Content area wrapper */
 .LinearScheduleView-content {
     padding-top: var(--pad-md);
@@ -1247,127 +1144,6 @@ button {
 
 .LightningTalk-night--schedule {
     margin-top: var(--pad-sm);
-}
-
-.LinearEmptySlot {
-    padding: var(--pad-lg);
-    background-color: var(--color-bg-page);
-    border: 2px dashed var(--color-border-strong);
-    border-radius: var(--radius-md);
-    color: var(--color-text-muted);
-    font-style: italic;
-    display: flex;
-    transition: all 0.2s ease;
-}
-
-.LinearEmptySlot:hover {
-    background-color: var(--color-bg-surface);
-    border-color: var(--color-interactive);
-    color: var(--color-interactive);
-}
-
-.LinearEmptySlot svg {
-    width: 20px;
-    height: 20px;
-    fill: currentColor;
-}
-
-/* Sticky header container (buttons + form) */
-
-/* LinearScheduleView-stickyFooter - no longer used, buttons moved to BottomNav */
-.LinearScheduleView-stickyFooter {
-    display: none;
-}
-
-/* Button row inside sticky header */
-.LinearScheduleView-buttonRow {
-    display: flex;
-    justify-content: center;
-}
-
-/* Legacy class for backwards compat */
-.LinearScheduleView-jumpButton {
-    display: flex;
-    justify-content: center;
-}
-
-.JumpToNowButton {
-    display: flex;
-    align-items: center;
-    gap: var(--pad-sm);
-    padding: var(--pad-sm) var(--pad-lg);
-    background-color: var(--color-interactive);
-    color: var(--color-white);
-    border: none;
-    border-radius: var(--radius-full);
-    font-size: var(--font-size-base);
-    font-weight: var(--font-weight-semibold);
-    cursor: pointer;
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.JumpToNowButton:hover {
-    background-color: var(--color-interactive-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.JumpToNowButton:active {
-    transform: translateY(0);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
-}
-
-.JumpToNowButton svg {
-    width: 18px;
-    height: 18px;
-    fill: currentColor;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .JumpToNowButton {
-        transition: none;
-    }
-}
-
-/* Add Activity button (next to Jump to Now) */
-.AddActivityButton {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    margin-left: var(--pad-sm);
-    background-color: var(--color-success);
-    color: var(--color-white);
-    border: none;
-    border-radius: 50%;
-    font-size: 1.5rem;
-    font-weight: var(--font-weight-bold);
-    line-height: 1;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.AddActivityButton:hover {
-    background-color: var(--color-success-hover, #3a9e5e);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.AddActivityButton:active {
-    transform: translateY(0);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
-}
-
-/* Inline activity creation form (inside sticky header) */
-.LinearScheduleView-inlineForm {
-    padding: var(--pad-md);
-    margin-top: var(--pad-sm);
-    background-color: var(--color-bg-card);
-    border-radius: var(--radius-md);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .HackathonProjects-createForm--compact {
@@ -1470,7 +1246,6 @@ button {
 }
 
 .SwipeableCardContainer .MainActive,
-.SwipeableCardContainer .FacilitatorName,
 .SwipeableCardContainer .RoomSlot {
     -webkit-user-select: text;
     -moz-user-select: text;
@@ -1574,10 +1349,6 @@ button {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.VoteCount--hidden {
-    opacity: 0.45;
 }
 
 /* TopicCard layout: column with main row + expandable voter list */
@@ -1854,19 +1625,6 @@ button {
     margin: var(--pad-sm) 0;
 }
 
-.HackathonProjects-createButton {
-    width: 100%;
-    color: var(--color-white);
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
-    box-shadow: 0 4px 15px rgba(69, 83, 184, 0.3);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.HackathonProjects-createButton:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(69, 83, 184, 0.4);
-}
-
 .HackathonProjects-createForm {
     background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
     padding: var(--pad-lg);
@@ -1875,27 +1633,6 @@ button {
 
 .HackathonProjects-createFormButtons {
     display: flex;
-}
-
-.HackathonProjectCard--interested {
-    --entity-card-bg: var(--color-success-light);
-    --entity-card-border-color: var(--color-success);
-}
-
-.HackathonProjectCard--large {
-    --entity-card-border-color: var(--color-warning);
-}
-
-.HackathonProjectCard-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-}
-
-.HackathonProjectCard-title {
-    margin: 0;
-    flex: 1;
-    word-wrap: break-word;
 }
 
 /* Shared interested party avatars - used across topics, hackathon, activities */
@@ -1921,82 +1658,6 @@ button {
     color: var(--color-text-subtle);
     margin-left: var(--pad-xs);
     font-size: var(--font-sm);
-}
-
-.HackathonProjectCard-members {
-    display: flex;
-}
-
-.HackathonProjectCard-avatars {
-    display: flex;
-}
-
-.HackathonProjectCard-avatar {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius-full);
-    border: 2px solid var(--color-white);
-    margin-left: calc(-1 * var(--pad-sm));
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.HackathonProjectCard-avatar:first-child {
-    margin-left: 0;
-}
-
-.HackathonProjectCard-moreMembers {
-    color: var(--color-text-subtle);
-    margin-left: var(--pad-xs);
-}
-
-.HackathonProjectCard-memberCount {
-    color: var(--color-text-subtle);
-}
-
-.HackathonProjectCard-largeWarning {
-    color: var(--color-warning-dark);
-    background: var(--color-warning-light);
-    padding: var(--pad-sm) var(--pad-md);
-    border-radius: var(--radius-md);
-}
-
-.HackathonProjectCard-slackLink {
-    color: var(--color-primary);
-    text-decoration: none;
-}
-
-.HackathonProjectCard-slackLink:hover {
-    text-decoration: underline;
-}
-
-.HackathonProjectCard-actions {
-    margin-top: var(--pad-xs);
-}
-
-.HackathonProjectCard-joinButton,
-.HackathonProjectCard-leaveButton {
-    flex: 1;
-    transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.HackathonProjectCard-joinButton {
-    background: linear-gradient(135deg, var(--color-success) 0%, var(--color-success-muted) 100%);
-    color: var(--color-white);
-}
-
-.HackathonProjectCard-joinButton:hover {
-    transform: translateY(-1px);
-    opacity: 0.95;
-}
-
-.HackathonProjectCard-leaveButton {
-    background: var(--color-bg-surface);
-    color: var(--color-text-subtle);
-    border-color: var(--color-border);
-}
-
-.HackathonProjectCard-leaveButton:hover {
-    background: var(--color-border);
 }
 
 .ConfirmationModal-overlay {
@@ -2741,8 +2402,6 @@ button {
 /* ============================================
    Location Sharing
    ============================================ */
-
-/* Location toggle button (in nav bar) */
 
 @keyframes locationPulse {
     0%, 100% {
