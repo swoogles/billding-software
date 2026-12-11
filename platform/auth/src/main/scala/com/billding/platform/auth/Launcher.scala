@@ -20,7 +20,7 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
 
   /** The apps this person may open, in the order the host lists them. */
   def openableBy(email: String): UIO[List[HostedApp]] =
-    ZIO.filter(apps.filterNot(_.name == name)) { app =>
+    ZIO.filter(apps.filter(app => app.listed && app.name != name)) { app =>
       app.access match
         case Access.Public => ZIO.succeed(true)
         case _ =>

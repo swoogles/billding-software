@@ -105,6 +105,7 @@ object SayingsOldAddress extends HostedApp:
   val name      = "sayings-old-address"
   val subdomain = "sayings.family"
   val access    = Access.Public
+  override val listed = false
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     val target = context.publicUrl.replace("://sayings.family.", "://sayings.")

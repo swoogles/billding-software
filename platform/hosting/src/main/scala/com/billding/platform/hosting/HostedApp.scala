@@ -23,6 +23,9 @@ trait HostedApp:
   /** One line saying what the app is for, shown under its title in the launcher. */
   def description: String = ""
 
+  /** Whether the launcher lists it. False for an address that only forwards to another app. */
+  def listed: Boolean = true
+
   /** For an `Access.SignedIn` app that gives grant holders more (see `SignedInUser.isGranted`):
     * what a grant gives, shown on the admin's switch for it, e.g. "Lets them start discussions".
     * Empty means a grant changes nothing here, so the admin page offers none.

@@ -39,6 +39,15 @@ object CentralAuthSpec extends ZIOSpecDefault:
     def routes(context: AppContext) =
       ZIO.succeed(Routes(Method.GET / "" -> handler((r: Request) => Response.text(s"open sees ${SignedInUser.email(r).getOrElse("nobody")}"))))
 
+  /** An old address that only forwards elsewhere: served, but not an app to list. */
+  private val forwarder: HostedApp = new HostedApp:
+    val name      = "old-address"
+    val subdomain = "old"
+    val access    = Access.Public
+    override val listed = false
+    def routes(context: AppContext) =
+      ZIO.succeed(Routes(Method.GET / "" -> handler((r: Request) => Response.redirect(URL.root))))
+
   private val family = echoApp("familyhello", "hello.family", Set("family"))
   private val club   = echoApp("club", "club", Set.empty, open = Set("/view.js"))
   private val signedIn = echoApp("conference", "conference", Set.empty, Some(Access.SignedIn))
@@ -64,7 +73,7 @@ object CentralAuthSpec extends ZIOSpecDefault:
       store  <- GrantStore.inMemory(grants)
       ids    <- IdentityStore.inMemory()
       client <- Client.default.build.map(_.get[Client])
-      apps    = List(family, club, publicApp, signedIn)
+      apps    = List(family, club, publicApp, signedIn, forwarder)
       core   <- CentralAuth.make(host, config, store, ids, client, apps :+ Launcher.registration)
       clients <- CentralAuth.clients(core, client)
       routes <- Host.build(host, AuthApp(core, clients) :: Launcher(core, host, apps) :: apps, AuthGate(core))
@@ -425,6 +434,8 @@ object CentralAuthSpec extends ZIOSpecDefault:
         !stranger.contains("hello.family"),
         stranger.contains("http://conference.localhost:8080/"),
         bill.contains("http://club.localhost:8080/"),
+        bill.contains("http://open.localhost:8080/"),
+        !bill.contains("http://old.localhost:8080/"),
         bill.contains("/admin"),
         !wife.contains("/admin"),
       )
