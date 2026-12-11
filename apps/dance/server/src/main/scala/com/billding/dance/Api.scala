@@ -50,8 +50,6 @@ final class Api(store: PeopleStore):
 
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""            -> handler(web.page),
-    Method.GET / "client.js"   -> handler(web.resource("client.js", MediaType.application.javascript)),
-    Method.GET / "app.css"     -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "me"  -> handler((r: Request) => handle("dance-me")(mine(r))),
     Method.PUT / "api" / "me"  -> handler((r: Request) => handle("dance-save")(save(r))),
   ) ++ web.routes

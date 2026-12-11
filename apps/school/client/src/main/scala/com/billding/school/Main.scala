@@ -72,9 +72,7 @@ object Main:
         case Some(link) => addMenu(link)
         case None       => result.set(Some(Left("That share didn't include a link. Share the menu PDF's link, or paste it below.")))
     Pwa.Offline.register()
-    val root = dom.document.getElementById("root")
-    root.innerHTML = ""
-    render(root, app)
+    Page.render(app)
 
   private def app: HtmlElement =
     div(

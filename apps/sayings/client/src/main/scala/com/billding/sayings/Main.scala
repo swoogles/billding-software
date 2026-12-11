@@ -1,6 +1,6 @@
 package com.billding.sayings
 
-import com.billding.platform.client.{AppBar, Pwa}
+import com.billding.platform.client.{AppBar, Page, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -87,7 +87,7 @@ object Main:
     dom.window.addEventListener("popstate", (_: dom.Event) => onView(viewOf()))
     loadMe()
     Pwa.Offline.register()
-    render(dom.document.getElementById("app"), app)
+    Page.render(app)
 
   private def onView(v: View): Unit =
     view.set(v)

@@ -7,10 +7,6 @@ places (see the Move the Butte commits). Each item below removes copy-paste acro
 deploys), and **delete an item's section the moment it's live**. Delete this file when it's empty.
 Several sessions will work through it; this file is the handoff, so keep it current.
 
-## 2. `index.html` generated from `WebApp`
-Seven near-identical 21-line pages repeat the title/theme color/short name `WebApp` already has.
-Generate the page; have `web.routes` serve `/`, `/client.js`, `/app.css` by default.
-
 ## 4. Apps get their database and Claude from `AppContext`
 Seven apps repeat: `DbSettings.fromEnv` + config-error logging + `Database.pool(settings.inSchema)`
 + `Database.migrate`; School and Feasts repeat the same for `Claude.fromEnv`. Make it

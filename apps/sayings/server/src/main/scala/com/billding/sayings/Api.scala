@@ -374,8 +374,6 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                                   -> page,
     Method.GET / "invite" / string("token")           -> handler((_: String, _: Request) => web.page),
-    Method.GET / "client.js"                          -> handler(web.resource("client.js", MediaType.application.javascript)),
-    Method.GET / "app.css"                            -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "me"                         -> handler((r: Request) => handle("sayings-me")(me(r))),
     Method.POST / "api" / "families"                  -> handler((r: Request) => handle("sayings-family")(createFamily(r))),
     Method.PUT / "api" / "families" / string("f")     -> handler((f: String, r: Request) => handle("sayings-family")(renameFamily(f, r))),

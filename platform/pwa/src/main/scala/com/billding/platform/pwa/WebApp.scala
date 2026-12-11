@@ -40,8 +40,43 @@ final case class WebApp(
   def resource(path: String, contentType: MediaType, extra: Header*): Response =
     WebApp.resource(folder, path, contentType, extra*)
 
-  /** The page itself: every path the client routes gets this. */
-  def page: Response = resource("index.html", MediaType.text.html)
+  /** The page itself: every path the client routes gets this. The app's own `index.html` if it
+    * has one (for extra `<head>` content), otherwise [[WebApp.defaultPage]], built from these facts.
+    */
+  def page: Response =
+    if hasResource("index.html") then resource("index.html", MediaType.text.html)
+    else Response(body = Body.fromString(defaultPage), headers = Headers(Header.ContentType(MediaType.text.html)))
+
+  /** The standard page: name, colors, icons, manifest, /platform.css then /app.css, a Loading…
+    * placeholder in `#root` (which `Page.render` in platform/client replaces), and /client.js.
+    */
+  lazy val defaultPage: String =
+    def esc(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    s"""<!doctype html>
+       |<html lang="en">
+       |<head>
+       |  <meta charset="utf-8">
+       |  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+       |  <title>${esc(name)}</title>
+       |  <meta name="theme-color" content="${esc(themeColor)}">
+       |  <meta name="apple-mobile-web-app-capable" content="yes">
+       |  <meta name="apple-mobile-web-app-title" content="${esc(shortName)}">
+       |  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+       |  <link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
+       |  <!-- With credentials: the app may sit behind sign-in, and a manifest is fetched without them otherwise. -->
+       |  <link rel="manifest" href="$ManifestPath" crossorigin="use-credentials">
+       |  <link rel="stylesheet" href="$PlatformCssPath">
+       |  <link rel="stylesheet" href="/app.css">
+       |</head>
+       |<body>
+       |  <div id="root"><p class="muted" style="padding: 1rem">Loading…</p></div>
+       |  <script type="module" src="/client.js"></script>
+       |</body>
+       |</html>
+       |""".stripMargin
+
+  private def hasResource(path: String): Boolean =
+    Option(getClass.getClassLoader.getResource(s"$folder/$path")).isDefined
 
   def manifest: String =
     val icons = Json.Arr(
@@ -101,8 +136,12 @@ final case class WebApp(
       .replace("__SHELL__", shellFiles.map(_.toJson).mkString("[", ", ", "]"))
       .replace("__CACHE_FIRST__", (updates == Updates.WhenAsked).toString)
 
-  /** The manifest, service worker and icons. Mount them alongside the app's own routes. */
+  /** The manifest, service worker, icons, and the app's `client.js` and `app.css`. Mount them
+    * alongside the app's own routes, which add `/` and any other page paths (`page`).
+    */
   def routes: Routes[Any, Response] = Routes(
+    Method.GET / "client.js" -> handler(resource("client.js", MediaType.application.javascript)),
+    Method.GET / "app.css"   -> handler(resource("app.css", MediaType.text.css)),
     Method.GET / "manifest.webmanifest" -> handler(
       Response(body = Body.fromString(manifest), headers = Headers(Header.ContentType(MediaType("application", "manifest+json"))))
     ),

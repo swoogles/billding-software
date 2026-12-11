@@ -42,7 +42,6 @@ object DistributedDiscussionApp extends HostedApp:
     description     = description,
     themeColor      = "#0b7a99",
     backgroundColor = "#f7f5f0",
-    shell           = List("/client-fastopt.js", "/app.css"),
   )
 
   /** Its tables live in this schema of the shared database. */

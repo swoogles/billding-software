@@ -28,6 +28,17 @@ object WebAppSpec extends ZIOSpecDefault:
         field("share_target").isDefined,
       )
     },
+    test("with no index.html of its own, the page is built from the app's facts") {
+      for body <- app.page.body.asString
+      yield assertTrue(
+        body.contains("<title>Demo App</title>"),
+        body.contains("""<meta name="theme-color" content="#111111">"""),
+        body.contains("""content="Demo">"""),
+        body.contains("""<div id="root">"""),
+        body.contains("""src="/client.js""""),
+        body.indexOf("/platform.css") < body.indexOf("/app.css"),
+      )
+    },
     test("no share target unless the app takes shares") {
       assertTrue(!app.copy(acceptsShares = false).manifest.contains("share_target"))
     },

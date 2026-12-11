@@ -1,6 +1,6 @@
 package com.billding.feasts
 
-import com.billding.platform.client.{AppBar, Pwa}
+import com.billding.platform.client.{AppBar, Page, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -155,9 +155,7 @@ object Main:
     loadCached()
     refresh()
     Pwa.Offline.register()
-    val root = dom.document.getElementById("root")
-    root.innerHTML = ""
-    render(root, app)
+    Page.render(app)
 
   // ---- Shell ----
 

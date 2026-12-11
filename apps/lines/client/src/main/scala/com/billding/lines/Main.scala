@@ -52,9 +52,7 @@ object Main:
     Pwa.Offline.register(signInOn401 = false)
     dom.window.addEventListener("popstate", (_: dom.Event) => go(Place.fromUrl(), push = false))
     load(place.now())
-    val root = dom.document.getElementById("root")
-    root.innerHTML = ""
-    render(root, div(
+    Page.render(div(
       AppBar("Lines"),
       mainTag(child <-- place.signal.map(p => p.play.isDefined || p.mine.isDefined).distinct.map(if _ then Practicing.view else Library.view)),
       Pwa.Offline.footer,

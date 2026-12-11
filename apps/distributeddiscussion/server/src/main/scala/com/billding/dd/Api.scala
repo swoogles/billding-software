@@ -68,12 +68,6 @@ object Api:
 
   // ---- Pages ----
 
-  private def resource(path: String, contentType: MediaType): Response =
-    Option(getClass.getClassLoader.getResourceAsStream(s"distributeddiscussion/$path")) match
-      case Some(in) =>
-        val bytes = try in.readAllBytes() finally in.close()
-        Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType)))
-      case None => Response.text("Not found").status(Status.NotFound)
 
   private def page(title: String, message: String, status: Status) =
     Response.html(
@@ -325,11 +319,9 @@ object Api:
     yield response
 
   val routes: Routes[Env, Response] = Routes(
-    Method.GET / ""                                    -> handler(resource("index.html", MediaType.text.html)),
+    Method.GET / ""                                    -> handler(DistributedDiscussionApp.web.page),
     // Client-side routing: the page reads the discussion from its URL.
-    Method.GET / "discussion" / string("id")           -> handler(resource("index.html", MediaType.text.html)),
-    Method.GET / "client-fastopt.js"                   -> handler(resource("client-fastopt.js", MediaType.application.javascript)),
-    Method.GET / "app.css"                             -> handler(resource("app.css", MediaType.text.css)),
+    Method.GET / "discussion" / string("id")           -> handler((_: String, _: Request) => DistributedDiscussionApp.web.page),
     Method.GET / "join" / string("token")              -> handler((token: String, r: Request) => handle("dd-join")(join(token, r))),
 
     Method.GET / "api" / "me"                          -> handler((r: Request) => handle("dd-me")(getMe(r))),

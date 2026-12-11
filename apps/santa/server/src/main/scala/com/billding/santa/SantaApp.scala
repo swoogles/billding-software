@@ -351,8 +351,6 @@ final class Api(store: SantaStore, mailer: Option[Mailer], sender: Option[Sender
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                                         -> page,
     Method.GET / "organize" / string("id")                  -> handler((_: String, _: Request) => web.page),
-    Method.GET / "client.js"                                -> handler(web.resource("client.js", MediaType.application.javascript)),
-    Method.GET / "app.css"                                  -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "home"                             -> handler((r: Request) => home(r)),
     Method.PUT / "api" / "draws" / string("id") / "wishes"  -> handler((d: String, r: Request) => saveWishes(d, r)),
     Method.PUT / "api" / "draws" / string("id") / "wishes-for" -> handler((d: String, r: Request) => saveWishesFor(d, r)),

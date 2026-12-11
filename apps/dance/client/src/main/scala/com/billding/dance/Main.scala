@@ -18,8 +18,7 @@ object Main:
 
   def main(args: Array[String]): Unit =
     Pwa.Offline.register()
-    val root = Option(dom.document.getElementById("app")).getOrElse(dom.document.body)
-    render(root, Page.view)
+    com.billding.platform.client.Page.render(Page.view)
 
   // ------------------------------------------------------------------------------------------
   // Time, in Mountain time whatever the phone's zone

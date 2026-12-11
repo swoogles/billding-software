@@ -66,9 +66,8 @@ Settings are listed in `.env.example`.
 4. Give it a `title` and `description`: the launcher at the base domain lists it for everyone allowed in.
 5. To make it installable (a Home Screen icon, opening with no signal):
    - Give it a `WebApp` (see `FeastsApp.web`), serve `web.page` for its pages and add `++ web.routes`; its server depends on `platformPwa`.
-   - Put `index.html`, `icon.svg` and the rest in `src/main/resources/<folder>/`, and make the PNG icons with `node tools/pwa-icons.mjs <that folder> '<icon background color>'`.
-   - Copy the manifest and icon `<link>`s from Feasts' `index.html` into its `<head>`.
-   - Its client depends on `platformClient`, calls `Pwa.Offline.register()` at startup (with `updates = WhenAsked` on its WebApp; on a 401 from its API, `Pwa.signIn()`), and puts `AllApps.link()` in its header.
+   - Put `icon.svg` and `app.css` in `src/main/resources/<folder>/`, and make the PNG icons with `node tools/pwa-icons.mjs <that folder> '<icon background color>'`. The page itself comes from the `WebApp` (`web.page`, with its name, colors, manifest and `/client.js`), and `web.routes` serves `client.js` and `app.css`; add an `index.html` there only if the page needs more in its `<head>` (Feasts does).
+   - Its client depends on `platformClient`, calls `Pwa.Offline.register()` at startup (with `updates = WhenAsked` on its WebApp; on a 401 from its API, `Pwa.signIn()`), mounts its page with `Page.render(...)` (it replaces the Loading… placeholder in `#root`), and puts `AllApps.link()` in its header.
 
 In production the wildcard certificate already covers `<subdomain>.billdingsoftware.com`; only a
 two-level subdomain such as `x.family` needs `fly certs add` (see [DEPLOY.md](DEPLOY.md)).

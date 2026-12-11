@@ -121,9 +121,7 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
     Method.GET / "recipes" / string("id") / string("view") ->
       handler((_: String, _: String, _: Request) => web.page),
     Method.GET / "share"                           -> page,
-    Method.GET / "client.js"                       -> handler(web.resource("client.js", MediaType.application.javascript)),
     Method.POST / "api" / "import"                 -> handler((r: Request) => handle("feasts-import")(importRecipe(r))),
-    Method.GET / "app.css"                         -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "me"                      -> handler((r: Request) =>
       Response.json(Map("email" -> SignedInUser.email(r).getOrElse("")).toJson)
     ),

@@ -3,7 +3,7 @@ package com.billding.dd
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Pill, Pwa, Section, Text}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Page, Pill, Pwa, Section, Text}
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -120,9 +120,7 @@ object Main:
     Pwa.Offline.register()
     loadMe()
     checkUrlForDiscussion()
-    val appContainer = document.getElementById("app")
-    appContainer.innerHTML = "" // the page's own "Loading..." placeholder; render only appends
-    render(appContainer, app)
+    Page.render(app)
 
   def checkUrlForDiscussion(): Unit =
     // Invite links (/join/<token>) are handled by the server, which adds the person and

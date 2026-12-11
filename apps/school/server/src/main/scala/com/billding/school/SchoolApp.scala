@@ -108,8 +108,6 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                         -> page,
     Method.GET / "share"                    -> page,
-    Method.GET / "client.js"                -> handler(web.resource("client.js", MediaType.application.javascript)),
-    Method.GET / "app.css"                  -> handler(web.resource("app.css", MediaType.text.css)),
     Method.GET / "api" / "lunch"            -> handler((_: Request) => handle("school-lunch")(lunch)),
     Method.POST / "api" / "menus"           -> handler((r: Request) => handle("school-menu")(addMenu(r))),
     Method.GET / "menus" / string("month") / "pdf" -> handler((m: String, _: Request) => handle("school-pdf")(pdf(m))),

@@ -103,7 +103,7 @@ lazy val distributeddiscussionServer = Apps.server("distributeddiscussion")
   .settings(
     // Under resources/distributeddiscussion/, not public/: every app's resources share one
     // classpath in the host, and OpenSpaces already has public/index.html.
-    Apps.serves(distributeddiscussionClient -> "distributeddiscussion/client-fastopt.js"),
+    Apps.serves(distributeddiscussionClient -> "distributeddiscussion/client.js"),
     libraryDependencies += Deps.magnum,
   )
 
