@@ -13,7 +13,6 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 | Embouteillage | `apps/traffic` | `traffic.<domain>`, public. A traffic simulator: rings, streets and junctions of cars driving by the Intelligent Driver Model and changing lanes by MOBIL, with controls to disrupt them. All in the browser, usable offline. Moved in from swoogles/TrafficSimulation (Netlify, www.whywestopped.com), which keeps its history |
 | Secret Santa | `apps/santa` | `santa.<domain>`, anyone in an exchange (sign in with the email the organizer listed); starting one is admin-only for now. Draws names, emails each giver their person (spaced out, from the host's SMTP account), and keeps each year's draw for wish lists, "I bought it", and reminders; the organizer sees who's behind, never who has whom. Moved in from swoogles/SecretSanta, whose scripts it replaces |
 | Learn your lines | `apps/lines` | `lines.<domain>`. Memorize a part: pick a play and your character, then see your lines whole, blank with the cues around them, as the first word of each sentence, or as first letters (tap a word to see it); narrow it to a span of scenes; or have the browser read the other parts aloud and say yours. Eleven Shakespeare plays open to anyone, offline too; signed in, you can add your own scripts, private to you. The revival of memorizemylines.com (swoogles/PublicDomainScripts; the domain itself has lapsed) |
-| Family hello | `apps/familyhello` | `hello.family.<domain>`, family only. A placeholder, and the smallest example of an app |
 | Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 
 ## Layout
@@ -49,7 +48,7 @@ The host puts every non-public app behind central sign-in, so an app can't forge
 
 ### MCP
 
-A members-only app can serve an MCP server at `/mcp` by setting `servesMcp = true` (see `apps/familyhello/.../FamilyHelloMcp.scala`). The app's MCP code has no auth of its own:
+A members-only app can serve an MCP server at `/mcp` by setting `servesMcp = true` (OpenSpaces does; `platform/auth`'s `McpAuthSpec` shows the flow with a stand-in app). The app's MCP code has no auth of its own:
 
 - MCP clients (Claude and the like) discover `auth.<domain>` from the app's `/.well-known/oauth-protected-resource`, register or use a client metadata document, and send the person through sign-in and a consent page.
 - Tokens are bound to that one app's `/mcp`: the gate rejects them anywhere else. It also checks the person's grants on every call and every refresh, so revoking access cuts off their assistants too.
@@ -73,13 +72,13 @@ Settings are listed in `.env.example`.
 In production the wildcard certificate already covers `<subdomain>.billdingsoftware.com`; only a
 two-level subdomain such as `x.family` needs `fly certs add` (see [DEPLOY.md](DEPLOY.md)).
 
-`apps/familyhello` is the template.
+`apps/feasts` is the fullest example.
 
 ## Common commands
 
 ```bash
 sbt test                          # every app's tests (the JS bundles they serve are built, and cached, on the way)
-sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://hello.family.localhost:8080, http://discuss.localhost:8080, http://auth.localhost:8080
+sbt ~host/runReload               # every app: http://openspaces.localhost:8080, http://sayings.localhost:8080, http://discuss.localhost:8080, http://auth.localhost:8080
 sbt release                       # the production image (optimized bundles); tools/deploy.sh ships it
 ```
 

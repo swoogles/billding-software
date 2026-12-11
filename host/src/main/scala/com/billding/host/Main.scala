@@ -6,7 +6,6 @@ import com.billding.traffichost.TrafficApp
 import com.billding.santa.SantaApp
 import com.billding.lines.LinesApp
 import com.billding.dd.DistributedDiscussionApp
-import com.billding.familyhello.FamilyHelloApp
 import com.billding.sayings.{SayingsApp, SayingsOldAddress}
 import com.billding.feasts.FeastsApp
 import com.billding.school.SchoolApp
@@ -22,7 +21,6 @@ object Main extends ZIOAppDefault:
 
   val apps: List[HostedApp] = List(
     OpenSpacesApp,
-    FamilyHelloApp,
     DistributedDiscussionApp,
     SayingsApp,
     SayingsOldAddress,

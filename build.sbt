@@ -91,12 +91,6 @@ lazy val openspacesServer = Apps.server("openspaces")
     ),
   )
 
-// ---------------------------------------------------------------------------------------------
-// Family hello (apps/familyhello): a placeholder, and the smallest example of a new app
-// ---------------------------------------------------------------------------------------------
-
-lazy val familyhelloServer = Apps.server("familyhello").dependsOn(platformPwa)
-  .settings(libraryDependencies += Deps.zioHttpMcp)
 
 // ---------------------------------------------------------------------------------------------
 // DistributedDiscussion (apps/distributeddiscussion): asynchronous podcasting
@@ -258,7 +252,7 @@ lazy val linesE2e = (project in file("apps/lines/e2e"))
 
 lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
-  .dependsOn(platformAuth, openspacesServer, familyhelloServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer, linesServer)
+  .dependsOn(platformAuth, openspacesServer, distributeddiscussionServer, sayingsServer, feastsServer, schoolServer, cbbusServer, trafficServer, santaServer, linesServer)
   .settings(
     Compile / mainClass := Some("com.billding.host.Main"),
     // Forked, so `run / envVars` below applies to `sbt host/run` too, not only to runReload.

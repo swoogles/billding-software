@@ -9,7 +9,7 @@ app by subdomain of `billdingsoftware.com`, with a **Neon** Postgres database ne
 | Fly app | `billding-software`, one machine, 1 GB, shared CPU (`fly.toml`) |
 | Recordings (DistributedDiscussion) and photos (sayings) | Fly volume `dd_audio` (1 GB), mounted at `/data` |
 | Database | Neon project `my-first-project`, branch `production`, database `billding` (direct, not pooled) |
-| TLS | Fly certificates for `*.billdingsoftware.com`, the apex, and `hello.family.` (a wildcard covers one level only) |
+| TLS | Fly certificates for `*.billdingsoftware.com`, the apex, and each two-level name such as `feasts.family.` (a wildcard covers one level only) |
 | DNS | Netlify DNS (team EvolveCoworking, where the domain is also registered): apex and `*` A/AAAA records to the Fly app, and `_acme-challenge` CNAME to Fly for the wildcard certificate. Nothing is served from Netlify any more |
 | Sign-in | Google OAuth client and GitHub OAuth app "Billding Software", both calling back to `https://auth.billdingsoftware.com/callback/{google,github}` |
 
@@ -93,7 +93,7 @@ What was done once, in order, should it need redoing:
    addresses (`fly ips list`), and the `_acme-challenge` CNAME that `fly certs add "*.billdingsoftware.com"`
    prints. Leave the MX records and the `OSSRH-66331` TXT record (Maven Central verification) as they are.
 7. `fly certs add billdingsoftware.com`, `fly certs add "*.billdingsoftware.com"`, and one for each
-   two-level name such as `hello.family.billdingsoftware.com`. `fly certs list` shows their status.
+   two-level name such as `feasts.family.billdingsoftware.com`. `fly certs list` shows their status.
 8. Deploy on push: in the Fly dashboard, open the `billding-software` app, link it to the GitHub
    repo `swoogles/billding-software` (installing Fly's GitHub app for that repo when asked), with
    branch `main` and deploy on push turned on. The next push to `main` deploys.
@@ -106,7 +106,7 @@ launcher (every app the signed-in person may open); `www.` redirects there.
 
 - `https://auth.billdingsoftware.com`: sign in with Google, with GitHub, and by email link.
 - As an admin, grant family members `group:family` at `/admin`; they should then reach
-  `https://hello.family.billdingsoftware.com`.
+  `https://feasts.family.billdingsoftware.com`.
 - `https://discuss.billdingsoftware.com`: start a discussion, share the invite, join it from a phone as
   someone else, record, and play back the episode draft.
 - `https://santa.billdingsoftware.com`: opens signed in; anyone granted (or in the family group) sees "Start a gift exchange". Don't draw names to test it: that emails real people.
