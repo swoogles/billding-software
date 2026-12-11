@@ -105,6 +105,7 @@ object OpenSpacesApp extends HostedApp {
     } yield
       // Admin endpoints need a verified admin's GitHub token (AdminGuard), not a claimed username.
       statefulRoutes ++ socketRoutes ++ AdminGuard(randomActionRoutes ++ authRoutes) ++ slackOAuthRoutes ++ swaggerRoutes ++
+        com.billding.platform.pwa.StaticPage.routes ++
         co.wtf.openspaces.mcp.OpenSpacesMcp.routes(publicUrl, Some(mcpEvents.value))
   }
 

@@ -3,9 +3,9 @@ package co.wtf.openspaces.components
 import com.raquo.laminar.api.L.{*, given}
 import neotype.unwrap
 import org.scalajs.dom
-import co.wtf.openspaces.{AppState, ConnectionState, Person, GitHubAvatar}
+import co.wtf.openspaces.{AppState, ConnectionState, Person}
 import co.wtf.openspaces.ConnectionStatusIndicator
-import co.wtf.openspaces.services.{AuthService, GeolocationService, NotificationService}
+import co.wtf.openspaces.services.GeolocationService
 import co.wtf.openspaces.location.LocationAction
 import com.jamesward.tailwind4s.tw
 
@@ -16,18 +16,24 @@ object NameBadge:
     soundMuted: Var[Boolean],
     sendLocationAction: LocationAction => Unit,
   ) =
-    headerTag(
-      cls := "Banner",
-      cls := tw"flex items-center justify-between gap-2 border-b border-night-100 bg-white px-3 py-2",
-      img(
-        cls := "LogoImg",
-        cls := tw"size-11 rounded-full shadow-sm ring-2 ring-sunrise-100",
-        src := "./wtf-web-nodate.jpg",
-        alt := "Winter Tech Forum",
+    // The shared app bar (platform/client): the logo is the way home, OpenSpaces' own controls
+    // sit before All apps and Sign out.
+    com.billding.platform.client.AppBar.withWordmark(
+      a(
+        href := "/",
+        cls := "wordmark",
+        cls := tw"shrink-0",
+        aria.label := "Winter Tech Forum Open Spaces",
+        img(
+          cls := "LogoImg",
+          cls := tw"size-9 shrink-0 rounded-full shadow-sm ring-2 ring-sunrise-100",
+          src := "./wtf-web-nodate.jpg",
+          alt := "",
+        ),
       ),
-      div(
+      span(
         cls := "UserProfileSection",
-        cls := tw"flex items-center gap-1",
+        cls := tw"flex min-w-0 items-center gap-0.5",
         // Slack link button - prominent call to action for unlinked users
         SlackLinkButton(name.signal.map(_.unwrap), AppState.slackLinked.signal),
         // Location sharing toggle button
@@ -83,29 +89,12 @@ object NameBadge:
         ),
         // Connection status indicator dot
         ConnectionStatusIndicator.dot(connectionState),
-        // Profile icon - click to logout
-        button(
-          cls := "ProfileIconButton",
-          cls := tw"ml-1 rounded-full transition active:scale-95",
-          title := "Log out",
-          aria.label := "Log out",
-          child <-- name.signal.map { person =>
-            GitHubAvatar(person, tw"size-9 rounded-full bg-night-100 object-cover ring-2 ring-white shadow-sm")
-          },
-          onClick --> Observer { _ =>
-            if (dom.window.confirm("Log out?")) {
-              AuthService.deleteCookie("github_username")
-              // Ends this app's session, then the central one.
-              dom.window.location.href = "/auth/logout"
-            }
-          },
-        ),
       ),
-    )
+    ).amend(cls := "Banner")
 
   /** The header's round emoji buttons. */
   private val HeaderIcon =
-    tw"grid size-9 place-items-center rounded-full text-lg leading-none transition hover:bg-night-50 active:scale-95"
+    tw"grid size-8 place-items-center rounded-full text-base leading-none transition hover:bg-night-50 active:scale-95"
 
   /** Banner logo only (for simpler contexts) */
   def logo() =

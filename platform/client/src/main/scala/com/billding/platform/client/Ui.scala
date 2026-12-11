@@ -16,21 +16,33 @@ import scala.scalajs.js.Thenable.Implicits.*
 object AppBar:
   /** `home` is where the wordmark goes; `extra` sits just before "All apps". */
   def apply(name: String, extra: Modifier[HtmlElement]*): HtmlElement =
-    withWordmark(a(href := "/", cls := "wordmark", icon, s" $name"), extra*)
+    withWordmark(wordmark(name), extra*)
 
   /** For an app with its own router: `wordmark` is the app's own link home. */
   def withWordmark(wordmark: HtmlElement, extra: Modifier[HtmlElement]*): HtmlElement =
-    bar(wordmark, Val(true), extra)
+    bar(wordmark, Val(true), signedIn = true, extra)
 
   /** For a page that mustn't reload mid-edit: "Update app" waits until `canUpdate` is true. */
   def guarded(name: String, canUpdate: Signal[Boolean], extra: Modifier[HtmlElement]*): HtmlElement =
-    bar(a(href := "/", cls := "wordmark", icon, s" $name"), canUpdate, extra)
+    bar(wordmark(name), canUpdate, signedIn = true, extra)
 
-  private def bar(wordmark: HtmlElement, canUpdate: Signal[Boolean], extra: Seq[Modifier[HtmlElement]]): HtmlElement =
+  /** For an app anyone can use without signing in (cb-bus, Embouteillage): no Sign out. */
+  def public(name: String, canUpdate: Signal[Boolean] = Val(true))(extra: Modifier[HtmlElement]*): HtmlElement =
+    bar(wordmark(name), canUpdate, signedIn = false, extra)
+
+  private def wordmark(name: String): HtmlElement = a(href := "/", cls := "wordmark", icon, s" $name")
+
+  private def bar(wordmark: HtmlElement, canUpdate: Signal[Boolean], signedIn: Boolean, extra: Seq[Modifier[HtmlElement]]): HtmlElement =
     headerTag(
       cls := "bar",
       wordmark,
-      span(cls := "bar-links", Pwa.Offline.updateButton(canUpdate), extra, AllApps.link(cls := "link"), a(href := "/auth/logout", cls := "link", "Sign out")),
+      span(
+        cls := "bar-links",
+        Pwa.Offline.updateButton(canUpdate),
+        extra,
+        AllApps.link(cls := "link"),
+        if signedIn then a(href := "/auth/logout", cls := "link", "Sign out") else emptyNode,
+      ),
     )
 
   def icon: HtmlElement = img(src := "/icon.svg", alt := "", widthAttr := 26, heightAttr := 26)

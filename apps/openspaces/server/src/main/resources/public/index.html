@@ -1,8 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The shared /platform.css in its own layer, after Tailwind's reset and before OpenSpaces'
+         own styles and Tailwind's utilities, so those win where both style the same thing. -->
+    <style>@layer theme, base, platform, components, utilities; @import url("/platform.css") layer(platform);</style>
     <link rel="stylesheet" href="__STYLES_URL__">
     <!-- Leaflet CSS for location map -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"

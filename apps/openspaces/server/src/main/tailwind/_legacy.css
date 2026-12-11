@@ -4,7 +4,11 @@
 }
 
 :root {
-    
+    /* The shared tokens (/platform.css), in OpenSpaces' colors, for the app bar and shared pieces.
+       OpenSpaces is light only: index.html sets data-theme="light". */
+    --accent: #4553b8; --on-accent: #ffffff; --bg: #f3f5fb; --surface: #ffffff; --fg: #161c36;
+    --muted: #4a5568; --line: #e4e8f4;
+
     --color-primary: #4553b8;
     --color-primary-dark: #2a3358;
     
@@ -3135,3 +3139,11 @@ button {
 .LocationPopup a:hover {
     text-decoration: underline;
 }
+
+/* The shared app bar (platform/client's AppBar) on white, as OpenSpaces' header always was. */
+.Banner.bar {
+    background: var(--color-white);
+    gap: 0.5rem;
+}
+.Banner .bar-links { gap: 0.5rem; }
+.Banner .connection-indicator-dot { margin-left: 2px; }

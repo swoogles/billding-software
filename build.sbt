@@ -55,7 +55,7 @@ lazy val openspacesShared = Apps.shared("openspaces", "shared_code")
 
 lazy val openspacesClient = Apps.client("openspaces")
   .enablePlugins(Tailwind4sPlugin)
-  .dependsOn(openspacesShared.js)
+  .dependsOn(openspacesShared.js, platformClient)
   .settings(
     // tw"…" here is checked against the server's theme; the CSS is in the server's stylesheet.
     tailwind4sSource := (LocalRootProject / baseDirectory).value / "apps" / "openspaces" / "server" / "src" / "main" / "tailwind",
@@ -74,7 +74,7 @@ lazy val openspacesServiceworker = Apps.serviceWorker("openspaces")
 
 lazy val openspacesServer = Apps.server("openspaces")
   .enablePlugins(Tailwind4sPlugin)
-  .dependsOn(openspacesShared.jvm)
+  .dependsOn(openspacesShared.jvm, platformPwa)
   .settings(
     // public/styles.css is compiled from src/main/tailwind, with the client's classes too.
     tailwind4sScan += (openspacesClient / Compile / classDirectory).value,

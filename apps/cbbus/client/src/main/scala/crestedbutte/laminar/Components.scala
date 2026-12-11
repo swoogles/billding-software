@@ -243,8 +243,9 @@ object Components {
     div(
 
       frontEndClock.clockElement,
-      com.billding.platform.client.Pwa.Offline.status(canUpdate = db.storageProblem.signal.map(_.isEmpty)),
-      child <-- db.storageProblem.signal.map(_.map(message => p(cls := "notification is-warning", role := "alert", message)).getOrElse(emptyNode)),
+      com.billding.platform.client.AppBar.public("CB Buses", canUpdate = db.storageProblem.signal.map(_.isEmpty))(),
+      com.billding.platform.client.Pwa.Offline.readiness,
+      child <-- db.storageProblem.signal.map(_.map(message => p(cls := "note", role := "alert", message)).getOrElse(emptyNode)),
       div(
         div(
           cls := ElementNames.BoxClass,
@@ -843,7 +844,7 @@ object Components {
                   val warningsNode =
                     if warningMessages.nonEmpty then
                       div(
-                        cls := "notification is-warning return-trip-choice_warning",
+                        cls := "note return-trip-choice_warning",
                         p(warningMessages.mkString(" ")),
                       )
                     else emptyNode

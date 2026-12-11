@@ -140,6 +140,10 @@ object Pwa:
       * `canUpdate` holds the button back, e.g. while unsaved work would be lost by the reload.
       */
     def status(canUpdate: Signal[Boolean] = Val(true)): HtmlElement =
+      readiness.amend(updateButton(canUpdate))
+
+    /** The same line without "Update app", for a page whose app bar already offers it. */
+    def readiness: HtmlElement =
       val online = Var(dom.window.navigator.onLine)
       div(
         cls  := "offline-status",
@@ -153,7 +157,6 @@ object Pwa:
           case (false, None, false)       => "Not saved for offline use yet. Connect once to download the app."
           case (false, None, true)        => "Saving for offline use…"
         }),
-        updateButton(canUpdate),
       )
 
     /** Just "Update app", only while a new release is waiting: for an app that needn't say it
