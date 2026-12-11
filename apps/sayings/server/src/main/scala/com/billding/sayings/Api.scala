@@ -1,6 +1,7 @@
 package com.billding.sayings
 
-import com.billding.platform.hosting.SignedInUser
+import com.billding.platform.hosting.{Refused, SignedInUser}
+import com.billding.platform.hosting.Requests.*
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -15,37 +16,13 @@ import scala.util.Try
 final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   import Api.*
 
-  /** Ends a request early with this response. */
-  private final case class Refused(response: Response) extends Exception(null, null, false, false)
-
-  private def refuse(status: Status, error: String) =
-    ZIO.fail(Refused(Response.json(Map("error" -> error).toJson).status(status)))
-
-  private def handle(stage: String)(effect: ZIO[Any, Throwable, Response]): UIO[Response] =
-    effect.catchAll {
-      case Refused(response) => ZIO.succeed(response)
-      case e =>
-        (ZIO.logErrorCause(s"Sayings request failed: ${e.getMessage}", Cause.fail(e)) @@ ZIOAspect.annotated("stage", stage))
-          .as(Response.json(Map("error" -> "something went wrong").toJson).status(Status.InternalServerError))
-    }
-
-  private def email(request: Request) =
-    ZIO.fromOption(SignedInUser.email(request).map(com.billding.platform.hosting.Emails.canonical)).orElse(refuse(Status.Unauthorized, "not signed in"))
-
   import SayingsApp.web
-
-  private def uuid(raw: String, what: String) =
-    ZIO.fromOption(Try(UUID.fromString(raw)).toOption).orElse(refuse(Status.NotFound, s"no such $what"))
-
-  private def body[A: JsonDecoder](request: Request) =
-    request.body.asString.orElse(refuse(Status.BadRequest, "unreadable request"))
-      .flatMap(s => ZIO.fromEither(s.fromJson[A]).orElse(refuse(Status.BadRequest, "that request isn't right")))
 
   /** The signed-in person and a family they belong to: the guard on every family route. */
   private def member(raw: String, request: Request) =
     for
-      me <- email(request)
-      id <- uuid(raw, "family")
+      me <- me(request)
+      id <- pathId(raw, "family")
       ok <- families.isMember(id, me)
       _  <- refuse(Status.NotFound, "no such family").unless(ok)
     yield (id, me)
@@ -77,9 +54,9 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   /** People granted Sayings (the family group) who belong to no family join the founding one: how
     * everyone who used Sayings before there were families keeps their place.
     */
-  private def me(request: Request) =
+  private def whoAmI(request: Request) =
     for
-      me     <- email(request)
+      me     <- me(request)
       first  <- families.familiesOf(me)
       mine   <- (first, SignedInUser.isGranted(request)) match
                   case (Nil, true) =>
@@ -94,7 +71,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
 
   private def createFamily(request: Request) =
     for
-      me   <- email(request)
+      me   <- me(request)
       in   <- body[NewFamily](request)
       _    <- refuse(Status.Forbidden, "Starting a family needs an invite link.").unless(SignedInUser.isGranted(request))
       n    <- name(in.name, "The family's name", 60)
@@ -125,7 +102,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   private def updateKid(raw: String, rawKid: String, request: Request) =
     for
       (id, _) <- member(raw, request)
-      kid     <- uuid(rawKid, "kid")
+      kid     <- pathId(rawKid, "kid")
       in      <- body[NewKid](request)
       n       <- name(in.name, "A kid's name", 40)
       b       <- birthDate(in.birthDate)
@@ -136,7 +113,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   private def removeKid(raw: String, rawKid: String, request: Request) =
     for
       (id, _) <- member(raw, request)
-      kid     <- uuid(rawKid, "kid")
+      kid     <- pathId(rawKid, "kid")
       _       <- families.removeKid(id, kid)
     yield Response.status(Status.NoContent)
 
@@ -183,7 +160,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   /** What an invite link offers, for the page that opens it. */
   private def inviteInfo(token: String, request: Request) =
     for
-      me      <- email(request)
+      me      <- me(request)
       found   <- families.invite(token)
       already <- found.filter(_.kind == "join").fold(ZIO.succeed(false))(i => families.isMember(i.familyId, me))
       status   = found match
@@ -195,7 +172,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
 
   private def acceptInvite(token: String, request: Request) =
     for
-      me     <- email(request)
+      me     <- me(request)
       in     <- body[Accept](request)
       found  <- families.invite(token).someOrElseZIO(refuse(Status.NotFound, "That invite link isn't valid."))
       result <- found.kind match
@@ -212,7 +189,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
                     yield id
                   case _ =>
                     for
-                      into <- uuid(in.familyId.getOrElse(""), "family")
+                      into <- pathId(in.familyId.getOrElse(""), "family")
                       ok   <- families.isMember(into, me)
                       _    <- refuse(Status.Forbidden, "You can only add sharing to a family you're in.").unless(ok)
                       _    <- refuse(Status.BadRequest, "That's your own family.").when(into == found.familyId)
@@ -238,7 +215,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   private def stopShare(raw: String, direction: String, rawOther: String, request: Request) =
     for
       (id, me) <- member(raw, request)
-      other    <- uuid(rawOther, "family")
+      other    <- pathId(rawOther, "family")
       _        <- if direction == "seeing" then families.stopShare(other, id) else families.stopShare(id, other)
       _        <- ZIO.logInfo(s"Sharing stopped ($direction)") @@ ZIOAspect.annotated("stage" -> "sayings-share", "by" -> me)
     yield Response.status(Status.NoContent)
@@ -275,7 +252,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   private def theirList(raw: String, rawOther: String, request: Request) =
     for
       (id, me) <- member(raw, request)
-      other    <- uuid(rawOther, "family")
+      other    <- pathId(rawOther, "family")
       ok       <- families.canSee(id, other)
       _        <- refuse(Status.NotFound, "That family doesn't share with yours.").unless(ok)
       entries  <- store.all(other)
@@ -329,7 +306,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
 
   /** An entry of this family, or not found. */
   private def ownEntry(familyId: UUID, raw: String) =
-    uuid(raw, "entry").flatMap(store.find).flatMap(found => ZIO.fromOption(found.filter(_.familyId == familyId)).orElse(refuse(Status.NotFound, "no such entry")))
+    pathId(raw, "entry").flatMap(store.find).flatMap(found => ZIO.fromOption(found.filter(_.familyId == familyId)).orElse(refuse(Status.NotFound, "no such entry")))
 
   private def addPhotos(raw: String, rawEntry: String, request: Request) =
     for
@@ -355,8 +332,8 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   /** Photos are for their own family only. */
   private def photo(raw: String, request: Request) =
     for
-      me    <- email(request)
-      id    <- uuid(raw, "photo")
+      me    <- me(request)
+      id    <- pathId(raw, "photo")
       found <- store.photo(id).someOrElseZIO(refuse(Status.NotFound, "no such photo"))
       ok    <- families.isMember(found._3, me)
       _     <- refuse(Status.NotFound, "no such photo").unless(ok)
@@ -374,7 +351,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                                   -> page,
     Method.GET / "invite" / string("token")           -> handler((_: String, _: Request) => web.page),
-    Method.GET / "api" / "me"                         -> handler((r: Request) => handle("sayings-me")(me(r))),
+    Method.GET / "api" / "me"                         -> handler((r: Request) => handle("sayings-me")(whoAmI(r))),
     Method.POST / "api" / "families"                  -> handler((r: Request) => handle("sayings-family")(createFamily(r))),
     Method.PUT / "api" / "families" / string("f")     -> handler((f: String, r: Request) => handle("sayings-family")(renameFamily(f, r))),
     Method.POST / "api" / "families" / string("f") / "kids" -> handler((f: String, r: Request) => handle("sayings-kids")(addKid(f, r))),
