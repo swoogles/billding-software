@@ -2,65 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Distributed Discussion</title>
-  <link rel="manifest" href="/manifest.json">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b7a99">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Discuss">
+  <title>Discuss</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
+  <!-- With credentials: the app sits behind sign-in, and a manifest is fetched without them otherwise. -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="stylesheet" href="/platform.css">
-  <style>
-    /* Discuss's own pieces on top of /platform.css: the talking stick, the timer, recordings. */
-    :root { --accent: #0b7a99; --good: #2e7d32; --warn: #b26a00; --rec: #c62828; }
-    @media (prefers-color-scheme: dark) { :root { --accent: #4fd3f0; --on-accent: #062a33; --good: #81c784; --warn: #ffb74d; --rec: #ef9a9a; } }
-    h1 { text-align: center; }
-    h3 { margin: 1.2rem 0 .6rem; }
-    .card h3:first-child, .card h2:first-child { margin-top: 0; }
-    .card input { margin-bottom: .6rem; }
-    .button-group { display: flex; justify-content: center; gap: .6rem; flex-wrap: wrap; margin: .6rem 0; }
-    .status-card { text-align: center; }
-    .status-card p { margin: .5rem 0; }
-    .stick-status { text-align: center; padding: .75rem; margin-bottom: 1rem; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
-    .status-free { color: var(--good); }
-    .status-mine { color: var(--accent); }
-    .status-taken { color: var(--warn); }
-    .status-recording { color: var(--rec); }
-    .status-cooldown { color: var(--muted); }
-    .recording-indicator { font-size: 24px; animation: pulse 1s ease-in-out infinite; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
-    .timer { font: 700 48px ui-monospace, 'SF Mono', Menlo, monospace; color: var(--accent); margin: 1rem 0; text-align: center; }
-    .claim-countdown { font-size: 24px; font-weight: bold; color: var(--warn); }
-    .cooldown-timer { font-size: 32px; font-weight: bold; color: var(--muted); }
-    .button.pulse { animation: btnPulse .5s ease-in-out infinite alternate; }
-    @keyframes btnPulse { from { transform: scale(1); } to { transform: scale(1.05); } }
-    .spinner { width: 40px; height: 40px; border: 4px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
-      animation: spin 1s linear infinite; margin: 20px auto; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    div.error { border: 1px solid var(--danger); padding: .6rem .8rem; border-radius: 12px; margin: .75rem 0; cursor: pointer; }
-    .success { border: 1px solid var(--good); color: var(--good); padding: .6rem .8rem; border-radius: 12px; margin: .75rem 0; cursor: pointer; }
-    .playback-section, .segments-section { margin-top: 1rem; }
-    .segment-card { display: flex; align-items: center; gap: .75rem; padding: .6rem .75rem; background: var(--surface);
-      border: 1px solid var(--line); border-radius: 12px; margin-bottom: .5rem; }
-    .segment-card .duration { color: var(--muted); font-size: .8rem; }
-    audio { flex: 1; height: 36px; }
-    .discussion-header { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1rem; }
-    .discussion-header h2 { flex: 1; margin: 0; font-size: 1.3rem; text-transform: none; letter-spacing: 0; color: var(--fg); }
-    .discussion-id { color: var(--muted); font-size: .8rem; margin: 0; }
-    .discussion-id-row { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
-    .btn-back { display: inline-block; margin-bottom: .5rem; }
-    .episode-draft-section { background: var(--surface); border: 1px solid var(--accent); border-radius: 14px; padding: 1rem; margin-top: 1rem; }
-    .episode-draft-section h3 { color: var(--accent); margin: 0 0 .5rem; }
-    .episode-draft-desc { color: var(--muted); font-size: .85rem; margin: 0 0 .75rem; }
-    .episode-draft-section audio { width: 100%; height: 48px; }
-    .discussion-list { display: flex; flex-direction: column; gap: .6rem; }
-    .discussion-card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; cursor: pointer; }
-    .discussion-card:hover { border-color: var(--accent); }
-    .discussion-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .4rem; }
-    .discussion-topic { font-weight: 600; }
-    .discussion-status { font-size: .7rem; padding: .15rem .5rem; border-radius: 999px; text-transform: uppercase; font-weight: 700; border: 1px solid currentColor; }
-    .status-open { color: var(--good); }
-    .status-closed { color: var(--muted); }
-    .status-published { color: var(--accent); }
-    .discussion-card-stats { display: flex; gap: 1rem; color: var(--muted); font-size: .85rem; }
-    .empty-state { color: var(--muted); text-align: center; padding: 1rem; font-style: italic; }
-  </style>
+  <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <div id="app">
@@ -70,10 +22,5 @@
     </main>
   </div>
   <script type="module" src="/client-fastopt.js"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
-  </script>
 </body>
 </html>

@@ -3,7 +3,7 @@ package com.billding.dd
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.AppBar
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Pill, Pwa, Section, Text}
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -116,6 +116,8 @@ object Main:
   var claimTimerHandle: Option[Int]        = None
 
   def main(args: Array[String]): Unit =
+    // Saved for opening with no signal; a new release waits behind "Update app".
+    Pwa.Offline.register()
     loadMe()
     checkUrlForDiscussion()
     val appContainer = document.getElementById("app")
@@ -133,8 +135,8 @@ object Main:
 
   def app: HtmlElement =
     div(
-      AppBar.withWordmark(
-        a(href := "/", cls := "wordmark", "🎙️ Discuss"),
+      AppBar(
+        "Discuss",
         // Your name as others hear it introduced: tap to change it.
         child <-- authUser.signal.map {
           case Some(user) =>
@@ -144,7 +146,6 @@ object Main:
         },
       ),
       mainTag(
-        h1("Distributed Discussion"),
         // Messages
         child <-- successMessage.signal.map {
           case Some(msg) => div(cls := "success", msg, onClick --> { _ => successMessage.set(None) })
@@ -203,99 +204,67 @@ object Main:
     
     div(
       cls := "home-view",
-      onMountCallback { _ =>
-        // Load recent discussions when home view mounts (if logged in)
-        if authUser.now().isDefined then loadRecentDiscussions()
-      },
+      h1("Record a podcast together"),
+      // Your discussions load once we know who you are: on a fresh page that answer comes after
+      // this view is up, so waiting for it here rather than checking once on mount.
+      authUser.signal.map(_.isDefined).distinct --> { signedIn => if signedIn then loadRecentDiscussions() },
       
       // Only people granted the app may start discussions; anyone signed in may join by invite.
       child <-- authUser.signal.map {
         case Some(user) if user.canCreate =>
-          div(
-            cls := "card",
-            h3("Start a New Discussion"),
-            input(
-              placeholder := "Enter a topic...",
-              controlled(
-                value <-- topicInput.signal,
-                onInput.mapToValue --> topicInput,
-              ),
-            ),
-            button(
-              cls := "button primary",
-              "Create Discussion",
-              onClick --> { _ =>
-                val topic = topicInput.now()
-                if topic.nonEmpty then createDiscussion(topic)
-              },
-            ),
+          Section("Start a discussion")(
+            Field("Topic", input(
+              placeholder := "What should we talk about?",
+              controlled(value <-- topicInput.signal, onInput.mapToValue --> topicInput),
+            )),
+            Actions(Button.primary("Start it", onClick --> { _ =>
+              val topic = topicInput.now()
+              if topic.nonEmpty then createDiscussion(topic)
+            })),
           )
         case Some(_) =>
-          div(
-            cls := "card",
-            h3("Start a New Discussion"),
-            p("Starting discussions is by invitation for now. To join one, open the invite link someone shared with you."),
+          Section("Start a discussion")(
+            Text.muted("Starting discussions is by invitation for now. To join one, open the invite link someone shared with you."),
           )
         case None => emptyNode
       },
-      
-      div(
-        cls := "card",
-        h3("Join Existing Discussion"),
-        input(
-          placeholder := "Enter discussion ID...",
-          controlled(
-            value <-- discussionIdInput.signal,
-            onInput.mapToValue --> discussionIdInput,
-          ),
-        ),
-        button(
-          cls := "button",
-          "Join",
-          onClick --> { _ =>
-            val id = discussionIdInput.now()
-            if id.nonEmpty then loadDiscussion(id)
-          },
-        ),
+
+      Section("Join a discussion")(
+        Field("Discussion ID", input(
+          placeholder := "From the person who started it",
+          controlled(value <-- discussionIdInput.signal, onInput.mapToValue --> discussionIdInput),
+        )),
+        Actions(Button("Join", onClick --> { _ =>
+          val id = discussionIdInput.now()
+          if id.nonEmpty then loadDiscussion(id)
+        })),
       ),
-      
-      // Recent Discussions section (only shown when logged in)
+
+      // Your discussions (only when signed in)
       child <-- authUser.signal.combineWith(recentDiscussions.signal).map {
         case (Some(_), discussions) if discussions.nonEmpty =>
-          div(
-            cls := "card recent-discussions",
-            h3("📚 Recent Discussions"),
-            div(
-              cls := "discussion-list",
-              discussions.map(discussionCard),
-            ),
-          )
+          Section("Your discussions")(div(cls := "discussion-list", discussions.map(discussionCard)))
         case (Some(_), Nil) =>
-          div(
-            cls := "card recent-discussions",
-            h3("📚 Recent Discussions"),
-            p(cls := "empty-state", "No discussions yet. Create one to get started!"),
-          )
+          Section("Your discussions")(Text.muted("None yet. Start one, or open an invite link."))
         case (None, _) => emptyNode
       },
     )
-  
+
   def discussionCard(d: DiscussionSummary): HtmlElement =
     val durationMinutes = (d.totalDurationSeconds / 60).toInt
     val durationSeconds = (d.totalDurationSeconds % 60).toInt
-    div(
+    val segments        = if d.segmentCount == 1 then "1 segment" else s"${d.segmentCount} segments"
+    Card(
       cls := "discussion-card",
+      role := "button",
+      tabIndex := 0,
       onClick --> { _ => loadDiscussion(d.id) },
       div(
         cls := "discussion-card-header",
         span(cls := "discussion-topic", d.topic),
-        span(cls := s"discussion-status status-${d.status}", d.status),
+        if d.status == "open" then Pill.good(d.status) else Pill(d.status),
       ),
-      div(
-        cls := "discussion-card-stats",
-        span(s"🎙️ ${d.segmentCount} segments"),
-        span(s"⏱️ ${durationMinutes}m ${durationSeconds}s"),
-      ),
+      p(cls := "muted discussion-card-stats", s"$segments · ${durationMinutes}m ${durationSeconds}s"),
     )
 
   // ============ Discussion View ============
@@ -327,7 +296,7 @@ object Main:
           button(
             cls := "button small",
             title := "Copy discussion ID",
-            "📋",
+            "Copy ID",
             onClick --> { _ =>
               dom.window.navigator.clipboard.writeText(discussionId)
               successMessage.set(Some("Discussion ID copied!"))
@@ -340,7 +309,7 @@ object Main:
           case Some(_) =>
             button(
               cls := "button",
-              "📤 Share Invite",
+              "Share invite",
               onClick --> { _ => generateAndShareInvite(discussionId) },
             )
           case None => emptyNode
@@ -393,11 +362,9 @@ object Main:
       },
       
       // Individual Segments list
-      div(
-        cls := "segments-section",
-        h3("Individual Segments"),
+      Section("Segments")(
         children <-- segments.signal.map { segs =>
-          if segs.isEmpty then List(p("No segments yet. Be the first to contribute!"))
+          if segs.isEmpty then List(Text.muted("Nothing recorded yet. Take the stick and go first."))
           else segs.zipWithIndex.map { case (seg, i) => segmentCard(i + 1, seg) }
         },
       ),
@@ -426,10 +393,9 @@ object Main:
         }
         .recover { case _ => loading.set(false) }
     
-    div(
+    Section("Episode so far")(
       cls := "episode-draft-section",
-      h3("🎧 Episode So Far"),
-      p(cls := "episode-draft-desc", "Listen to all segments combined (processed with noise reduction)"),
+      Text.muted("Every segment so far, joined and cleaned up."),
       onMountCallback { _ => loadEpisodeDraft() },
       child <-- audioUrl.signal.combineWith(loading.signal).map {
         case (Some(url), _) =>
@@ -439,8 +405,8 @@ object Main:
               ctx.thisNode.ref.asInstanceOf[dom.html.Audio].controls = true
             },
           )
-        case (None, true) => span("Loading episode...")
-        case (None, false) => span("Episode draft not available")
+        case (None, true) => Text.muted("Loading the episode…")
+        case (None, false) => Text.muted("The episode isn't ready yet.")
       },
     )
 
@@ -474,11 +440,11 @@ object Main:
                   url = shareUrl,
                 )
                 dom.window.navigator.asInstanceOf[js.Dynamic].share(shareData)
-                successMessage.set(Some("📤 Share dialog opened!"))
+                successMessage.set(Some("Share the invite link with whoever should join."))
               else
                 // Fallback: copy to clipboard
                 dom.window.navigator.clipboard.writeText(shareUrl)
-                successMessage.set(Some(s"📋 Invite link copied! $shareUrl"))
+                successMessage.set(Some(s"Invite link copied: $shareUrl"))
             case Failure(e) =>
               dom.console.log(s"Failure: ${e.getMessage}")
               errorMessage.set(Some(s"Failed to generate invite: ${e.getMessage}"))

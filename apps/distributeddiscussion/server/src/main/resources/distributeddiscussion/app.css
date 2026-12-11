@@ -1,0 +1,42 @@
+/* Discuss's own pieces on top of /platform.css: the talking stick, the timer, recordings. */
+:root { --accent: #0b7a99; --good: #2e7d32; --warn: #b26a00; --rec: #c62828; }
+@media (prefers-color-scheme: dark) { :root { --accent: #4fd3f0; --on-accent: #062a33; --good: #81c784; --warn: #ffb74d; --rec: #ef9a9a; } }
+h3 { margin: 1.2rem 0 .6rem; }
+.button-group { display: flex; justify-content: center; gap: .6rem; flex-wrap: wrap; margin: .6rem 0; }
+.status-card { text-align: center; }
+.status-card p { margin: .5rem 0; }
+.stick-status { text-align: center; padding: .75rem; margin-bottom: 1rem; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.status-free { color: var(--good); }
+.status-mine { color: var(--accent); }
+.status-taken { color: var(--warn); }
+.status-recording { color: var(--rec); }
+.status-cooldown { color: var(--muted); }
+.recording-indicator { font-size: 24px; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+.timer { font: 700 48px ui-monospace, 'SF Mono', Menlo, monospace; color: var(--accent); margin: 1rem 0; text-align: center; }
+.claim-countdown { font-size: 24px; font-weight: bold; color: var(--warn); }
+.cooldown-timer { font-size: 32px; font-weight: bold; color: var(--muted); }
+.button.pulse { animation: btnPulse .5s ease-in-out infinite alternate; }
+@keyframes btnPulse { from { transform: scale(1); } to { transform: scale(1.05); } }
+.spinner { width: 40px; height: 40px; border: 4px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+  animation: spin 1s linear infinite; margin: 20px auto; }
+@keyframes spin { to { transform: rotate(360deg); } }
+div.error { border: 1px solid var(--danger); padding: .6rem .8rem; border-radius: 12px; margin: .75rem 0; cursor: pointer; }
+.success { border: 1px solid var(--good); color: var(--good); padding: .6rem .8rem; border-radius: 12px; margin: .75rem 0; cursor: pointer; }
+.playback-section { margin-top: 1rem; }
+.segment-card { display: flex; align-items: center; gap: .75rem; padding: .6rem .75rem; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 12px; margin-bottom: .5rem; }
+.segment-card .duration { color: var(--muted); font-size: .8rem; }
+audio { flex: 1; height: 36px; }
+.discussion-header { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.discussion-header h2 { flex: 1; margin: 0; font-size: 1.3rem; text-transform: none; letter-spacing: 0; color: var(--fg); }
+.discussion-id { color: var(--muted); font-size: .8rem; margin: 0; }
+.discussion-id-row { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.btn-back { display: inline-block; margin-bottom: .5rem; }
+.episode-draft-section audio { width: 100%; height: 48px; }
+
+.discussion-card { cursor: pointer; }
+.discussion-card:hover { border-color: var(--accent); }
+.discussion-card-header { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+.discussion-topic { font-weight: 600; }
+.discussion-card-stats { margin: .25rem 0 0; font-size: .85rem; }

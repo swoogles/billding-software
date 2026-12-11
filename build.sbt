@@ -103,17 +103,13 @@ lazy val familyhelloServer = Apps.server("familyhello").dependsOn(platformPwa)
 // ---------------------------------------------------------------------------------------------
 
 lazy val distributeddiscussionClient        = Apps.client("distributeddiscussion").dependsOn(platformClient)
-lazy val distributeddiscussionServiceworker = Apps.serviceWorker("distributeddiscussion")
 
 lazy val distributeddiscussionServer = Apps.server("distributeddiscussion")
   .dependsOn(platformDb, platformPwa)
   .settings(
     // Under resources/distributeddiscussion/, not public/: every app's resources share one
     // classpath in the host, and OpenSpaces already has public/index.html.
-    Apps.serves(
-      distributeddiscussionClient        -> "distributeddiscussion/client-fastopt.js",
-      distributeddiscussionServiceworker -> "distributeddiscussion/sw.js",
-    ),
+    Apps.serves(distributeddiscussionClient -> "distributeddiscussion/client-fastopt.js"),
     libraryDependencies += Deps.magnum,
   )
 

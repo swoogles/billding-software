@@ -6,6 +6,7 @@ import com.billding.dd.stick.*
 import com.billding.dd.storage.*
 import com.billding.platform.db.{Database, DbSettings}
 import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 
@@ -17,7 +18,7 @@ import zio.http.*
 object DistributedDiscussionApp extends HostedApp:
   val name      = "distributeddiscussion"
   val subdomain = "discuss"
-  override val title       = "DistributedDiscussion"
+  override val title       = "Discuss"
   override val description = "Record a podcast together, one turn at a time"
   override val grantGives  = "Lets them start discussions (anyone signed in can join one by invite)"
   val access    = Access.SignedIn
@@ -32,6 +33,17 @@ object DistributedDiscussionApp extends HostedApp:
     path match
       case s"/join/$token" => inviteOpen(token)
       case _               => ZIO.succeed(false)
+
+  /** Installable, with each release offered as "Update app" like every other app. */
+  val web = WebApp(
+    folder          = "distributeddiscussion",
+    name            = "Discuss",
+    shortName       = "Discuss",
+    description     = description,
+    themeColor      = "#0b7a99",
+    backgroundColor = "#f7f5f0",
+    shell           = List("/client-fastopt.js", "/app.css"),
+  )
 
   /** Its tables live in this schema of the shared database. */
   val Schema = "distributed_discussion"
@@ -54,7 +66,7 @@ object DistributedDiscussionApp extends HostedApp:
                         discussion <- ZIO.foreach(link)(l => env.get[DiscussionRepo].findById(l.discussionId))
                       yield discussion.flatten.exists(d => !Set("closed", "published").contains(d.status))).orElseSucceed(false)
                   }
-    yield Api.routes.provideEnvironment(env)
+    yield Api.routes.provideEnvironment(env) ++ web.routes
 
   private def isLocal(context: AppContext) =
     val host = java.net.URI(context.publicUrl).getHost
