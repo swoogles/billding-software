@@ -47,7 +47,7 @@ object TopicSubmission:
         )
       }),
       button(
-        cls := "TopicSubmission-button",
+        cls := "TopicSubmission-button button primary",
         onClick
           .mapTo(textVar.now())
           .map(s =>

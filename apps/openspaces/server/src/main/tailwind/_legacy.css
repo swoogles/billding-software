@@ -113,19 +113,13 @@
 }
 
 .open-spaces-button,
-.LoginScreen-button,
-.TopicSubmission-button,
-.Menu-swapButton,
-.Menu-cancelButton,
-.AdminControls-button,
 .ViewToggle-button,
 .connection-banner-retry,
 .HackathonProjects-createButton,
 .HackathonProjects-submitButton,
 .HackathonProjects-cancelButton,
 .HackathonProjectCard-joinButton,
-.HackathonProjectCard-leaveButton,
-.ConfirmationModal-button {
+.HackathonProjectCard-leaveButton {
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-md);
 }
@@ -157,13 +151,10 @@ html {
     .IconButton,
     .loading-screen,
     .LoginScreen,
-    .LoginScreen-button,
-    .TopicSubmission-button,
     .InlineEditableTitle-editBtn,
     .InlineEditableTitle-deleteBtn,
     .InlineEditableTitle-cancelBtn,
     .Cell,
-    .Menu-swapButton,
     .connection-indicator-dot,
     .connection-banner,
     .connection-banner-content,
@@ -192,11 +183,9 @@ html {
 }
 
 :is(
-    .TopicSubmission-button,
     .InlineEditableTitle-editRow,
     .SecondaryActive,
     .Menu-topic,
-    .Menu-swapButton,
     .connection-banner-content,
     .HackathonProjectCard-actions
 ) {
@@ -226,7 +215,6 @@ html {
 }
 
 :is(
-    .LoginScreen-button,
     .TopicSubmission,
     .LightningTalks,
     .connection-banner) {
@@ -255,15 +243,10 @@ html {
 
 :is(
     .IconButton,
-    .LoginScreen-button,
-    .TopicSubmission-button,
     .InlineEditableTitle-editBtn,
     .InlineEditableTitle-deleteBtn,
     .InlineEditableTitle-cancelBtn,
-    .Menu-swapButton,
-    .Menu-cancelButton,
     .ErrorBanner-dismiss,
-    .AdminControls-button,
     .AdminModeToggle-label,
     .AdminModeToggle-label input,
     .ViewToggle-button,
@@ -273,25 +256,18 @@ html {
     .HackathonProjects-submitButton,
     .HackathonProjects-cancelButton,
     .HackathonProjectCard-joinButton,
-    .HackathonProjectCard-leaveButton,
-    .ConfirmationModal-button
-) {
+    .HackathonProjectCard-leaveButton) {
     cursor: pointer;
 }
 
 :is(
-    .TopicSubmission-button,
-    .Menu-swapButton,
-    .Menu-cancelButton,
     .connection-banner,
     .HackathonProjects-createButton,
     .HackathonProjects-input,
     .HackathonProjects-submitButton,
     .HackathonProjects-cancelButton,
     .HackathonProjectCard-joinButton,
-    .HackathonProjectCard-leaveButton,
-    .ConfirmationModal-button
-) {
+    .HackathonProjectCard-leaveButton) {
     padding: var(--pad-md) var(--pad-lg);
 }
 
@@ -430,27 +406,6 @@ button {
     color: var(--color-primary);
 }
 
-.LoginScreen-button {
-    display: inline-flex;
-    width: 100%;
-    padding: var(--pad-lg) var(--pad-lg);
-    font-size: var(--font-size-2xl);
-    color: var(--color-white);
-    background: linear-gradient(135deg, #24292e 0%, #1a1e22 100%);
-    text-decoration: none;
-    transition: all 0.2s ease;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.LoginScreen-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-}
-
-.LoginScreen-button:active {
-    transform: translateY(0);
-}
-
 .LoginScreen-buttonIcon {
     width: 24px;
     height: 24px;
@@ -512,25 +467,6 @@ button {
     line-height: var(--line-height-tight);
 }
 
-.TopicSubmission-button {
-    width: 100%;
-    color: var(--color-primary);
-    background: linear-gradient(135deg, var(--color-white) 0%, var(--color-bg-page) 100%);
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-}
-
-.TopicSubmission-button:hover {
-    background: linear-gradient(135deg, var(--color-white) 0%, var(--color-bg-surface) 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.TopicSubmission-button:active {
-    transform: translateY(0);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-}
-
 .TopicsContainer {
     display: grid;
     width: 100%;
@@ -541,10 +477,6 @@ button {
 
 .LightningTalk-adminControls {
     display: flex;
-}
-
-.LightningTalk-adminControls .AdminControls-button {
-    width: 100%;
 }
 
 .LightningTalk-list,
@@ -984,10 +916,7 @@ button {
         flex-wrap: wrap;
     }
 
-    .Menu-swapButton,
-    .Menu-cancelButton {
-        padding: var(--pad-sm) var(--pad-md);
-    }
+    
 }
 
 .Menu-header {
@@ -1043,27 +972,6 @@ button {
 }
 
 .Menu-actions {
-}
-
-.Menu-swapButton {
-    width: 100%;
-    background-color: var(--color-interactive);
-    color: var(--color-white);
-    font-weight: var(--font-weight-bold);
-}
-
-.Menu-swapButton:hover {
-    background-color: var(--color-interactive-hover);
-}
-
-.Menu-cancelButton {
-    width: 100%;
-    background-color: var(--color-bg-page);
-    border-color: var(--color-border);
-}
-
-.Menu-cancelButton:hover {
-    background-color: var(--color-bg-surface);
 }
 
 .Menu-textArea {
@@ -1127,55 +1035,6 @@ button {
     margin: var(--pad-sm) var(--pad-lg);
 }
 
-.AdminControls-button {
-    padding: var(--pad-sm) var(--pad-lg);
-    border-color: var(--color-border-strong);
-    background-color: var(--color-bg-page);
-    color: var(--color-text-secondary);
-    transition: all 0.2s ease;
-}
-
-.AdminControls-button:hover {
-    background-color: var(--color-bg-surface);
-    border-color: var(--color-border-strong);
-}
-
-.AdminControls-button--active {
-    background-color: var(--color-success-light);
-    border-color: var(--color-success);
-    color: var(--color-success-muted);
-}
-
-.AdminControls-button--schedule-active {
-    background-color: var(--color-bg-surface);
-    border-color: var(--color-interactive);
-    color: var(--color-interactive);
-}
-
-.AdminControls-button--danger {
-    border-color: var(--color-error);
-    color: var(--color-error-dark);
-}
-
-.AdminControls-button--danger:hover {
-    background-color: var(--color-error-light);
-}
-
-.AdminControls-button--warning {
-    border-color: var(--color-warning);
-    color: var(--color-warning-dark);
-}
-
-.AdminControls-button--warning:hover {
-    background-color: var(--color-warning-light);
-}
-
-.AdminControls-button--primary {
-    border-color: var(--color-primary);
-    color: var(--color-primary);
-    background-color: var(--color-bg-surface);
-}
-
 .AdminControls-version {
     padding: var(--pad-sm) var(--pad-md);
     font-family: monospace;
@@ -1183,25 +1042,6 @@ button {
     background-color: var(--color-bg-surface);
     border-radius: var(--radius-md);
     align-self: center;
-}
-
-.AdminControls-button--loading {
-    opacity: 0.6;
-    cursor: wait;
-}
-
-.AdminControls-button:disabled {
-    cursor: not-allowed;
-}
-
-.AdminControls-button--secondary {
-    background: var(--color-bg-surface);
-    color: var(--color-text-primary);
-    border: 1px solid var(--color-border);
-}
-
-.AdminControls-button--secondary:hover {
-    background: var(--color-bg-hover);
 }
 
 .AdminControls-confirmOverlay {
@@ -1845,22 +1685,6 @@ button {
     margin-top: var(--pad-xs);
 }
 
-.EntityCard-editButton {
-    background: none;
-    border: none;
-    padding: var(--pad-xs);
-    cursor: pointer;
-    font-size: var(--font-size-base);
-    opacity: 0.6;
-    transition: opacity 0.2s ease;
-    border-radius: var(--radius-sm);
-}
-
-.EntityCard-editButton:hover {
-    opacity: 1;
-    background-color: rgba(0, 0, 0, 0.05);
-}
-
 .EntityCard-editForm {
     display: flex;
     flex-direction: column;
@@ -1883,40 +1707,6 @@ button {
 .EntityCard-input:focus {
     outline: none;
     border-color: var(--color-accent);
-}
-
-.EntityCard-editButtons {
-    display: flex;
-    gap: var(--pad-xs);
-    justify-content: flex-end;
-}
-
-.EntityCard-saveButton,
-.EntityCard-cancelButton {
-    padding: var(--pad-xs) var(--pad-sm);
-    border: none;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-note);
-    cursor: pointer;
-    transition: background-color 0.2s ease;
-}
-
-.EntityCard-saveButton {
-    background-color: var(--color-accent);
-    color: white;
-}
-
-.EntityCard-saveButton:hover {
-    background-color: var(--color-accent-hover);
-}
-
-.EntityCard-cancelButton {
-    background-color: var(--color-bg-elevated);
-    color: var(--color-text-muted);
-}
-
-.EntityCard-cancelButton:hover {
-    background-color: var(--color-bg-page);
 }
 
 @keyframes vote-poof {
@@ -2296,33 +2086,6 @@ button {
 
 .ConfirmationModal-buttons {
     display: flex;
-}
-
-.ConfirmationModal-button {
-    flex: 1;
-    font-size: var(--font-size-lg);
-    transition: opacity 0.2s ease;
-}
-
-.ConfirmationModal-button--cancel {
-    background: var(--color-bg-surface);
-    color: var(--color-text-subtle);
-    border-color: var(--color-border);
-}
-
-.ConfirmationModal-button--confirm {
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
-    color: var(--color-white);
-}
-
-.ConfirmationModal-button:hover {
-    opacity: 0.9;
-}
-
-.AdminControls-button--hackathon-active {
-    background: linear-gradient(135deg, var(--color-warning) 0%, var(--color-warning-dark) 100%) !important;
-    color: var(--color-white) !important;
-    border-color: var(--color-warning-dark) !important;
 }
 
 .ReplayView {

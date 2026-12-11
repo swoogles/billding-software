@@ -114,7 +114,7 @@ object AdminControls:
           div(
             cls := "AdminControls-confirmButtons",
             button(
-              cls := "AdminControls-button AdminControls-button--secondary",
+              cls := "AdminControls-button AdminControls-button--secondary button small",
               "Cancel",
               onClick --> { _ => 
                 show.set(false)
@@ -122,7 +122,7 @@ object AdminControls:
               },
             ),
             button(
-              cls := "AdminControls-button AdminControls-button--danger",
+              cls := "AdminControls-button AdminControls-button--danger button small danger",
               disabled <-- Signal.combine(inputVar.signal, loading).map { case (input, isLoading) =>
                 input.toLowerCase.trim != requiredPhrase.toLowerCase || isLoading
               },
@@ -140,8 +140,8 @@ object AdminControls:
       
       // Auto-schedule button
       button(
-        cls := "AdminControls-button",
-        cls := "AdminControls-button--primary",
+        cls := "AdminControls-button button small",
+        cls := "AdminControls-button--primary primary",
         cls <-- scheduleLoading.signal.map { loading =>
           if loading then "AdminControls-button--loading" else ""
         },
@@ -155,7 +155,7 @@ object AdminControls:
       
       // Clear Schedule button (opens confirmation dialog)
       button(
-        cls := "AdminControls-button",
+        cls := "AdminControls-button button small",
         cls := "AdminControls-button--warning",
         onClick --> { _ => showClearConfirm.set(true) },
         "🧹 Clear Schedule",
@@ -163,8 +163,8 @@ object AdminControls:
       
       // Reload DB button
       button(
-        cls := "AdminControls-button",
-        cls := "AdminControls-button--primary",
+        cls := "AdminControls-button button small",
+        cls := "AdminControls-button--primary primary",
         cls <-- reloadLoading.signal.map { loading =>
           if loading then "AdminControls-button--loading" else ""
         },
@@ -178,16 +178,16 @@ object AdminControls:
       
       // User Management button
       button(
-        cls := "AdminControls-button",
-        cls := "AdminControls-button--primary",
+        cls := "AdminControls-button button small",
+        cls := "AdminControls-button--primary primary",
         "👥 Users",
         onClick --> { _ => AppState.showUserManagement.set(true) },
       ),
 
       // Calendar Day View button
       button(
-        cls := "AdminControls-button",
-        cls := "AdminControls-button--primary",
+        cls := "AdminControls-button button small",
+        cls := "AdminControls-button--primary primary",
         "📅 Calendar",
         onClick --> { _ => AppState.currentAppView.set(AppView.CalendarDayView) },
       ),

@@ -87,7 +87,7 @@ object Menu:
         div(
           cls := "Menu-actions",
           MenuUi.actionButton(
-            "Menu-swapButton",
+            "Menu-swapButton button primary",
             () =>
               (selectedDiscussion.roomSlot,
                targetDiscussion.roomSlot,
@@ -108,7 +108,7 @@ object Menu:
             span("Swap Room Slots"),
           ),
           MenuUi.actionButton(
-            "Menu-cancelButton",
+            "Menu-cancelButton button",
             () => dismissMenu.onNext(()),
             "Cancel",
           ),
@@ -164,7 +164,7 @@ object UnscheduledDiscussionsMenu:
                   div(
                     cls := "Menu-actions",
                     MenuUi.actionButton(
-                      "Menu-swapButton",
+                      "Menu-swapButton button primary",
                       () =>
                         topicUpdates(
                           DiscussionAction.SetRoomSlot(
@@ -206,7 +206,7 @@ object UnscheduledDiscussionsMenu:
               cls := "Menu-actions",
               unscheduledDiscussions.map { discussion =>
                 MenuUi.actionButton(
-                  "Menu-swapButton",
+                  "Menu-swapButton button primary",
                   () =>
                     topicUpdates(
                       DiscussionAction.SetRoomSlot(
@@ -250,7 +250,7 @@ object UnscheduledDiscussionsMenu:
               onMountCallback(ctx => ctx.thisNode.ref.focus()),
             ),
             MenuUi.actionButton(
-              "Menu-swapButton",
+              "Menu-swapButton button primary",
               () => submitNewDiscussion(),
               "Add & Assign",
             ),
@@ -264,7 +264,7 @@ object UnscheduledDiscussionsMenu:
         div(
           cls := "Menu-actions",
           MenuUi.actionButton(
-            "Menu-cancelButton",
+            "Menu-cancelButton button",
             () => dismissMenu.onNext(()),
             "Cancel",
           ),
@@ -284,7 +284,7 @@ object ActiveDiscussionActionMenu:
         div(
           cls := "Menu-actions",
           MenuUi.actionButton(
-            "Menu-swapButton",
+            "Menu-swapButton button primary",
             () =>
               topicUpdates(
                 DiscussionAction.SetRoomSlot(
@@ -299,7 +299,7 @@ object ActiveDiscussionActionMenu:
             span("Unschedule topic"),
           ),
           MenuUi.actionButton(
-            "Menu-cancelButton",
+            "Menu-cancelButton button",
             () => dismissMenu.onNext(()),
             "Close",
           ),
@@ -315,7 +315,7 @@ object ActiveDiscussionActionMenu:
             ),
           ),
           MenuUi.actionButton(
-            "Menu-cancelButton",
+            "Menu-cancelButton button",
             () => dismissMenu.onNext(()),
             "Close",
           ),

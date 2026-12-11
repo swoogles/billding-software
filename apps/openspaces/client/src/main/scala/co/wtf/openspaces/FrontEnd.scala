@@ -747,7 +747,7 @@ object FrontEnd extends ZIOAppDefault{
               ". Vote on topics you're interested in, propose your own discussions, and help build an unconference that reflects what the community wants to learn and share.",
             ),
             a(
-              cls := "LoginScreen-button",
+              cls := "LoginScreen-button button primary",
               // Reloading goes through central sign-in, which offers GitHub first.
               href := "/",
               span(cls := "LoginScreen-buttonIcon"),

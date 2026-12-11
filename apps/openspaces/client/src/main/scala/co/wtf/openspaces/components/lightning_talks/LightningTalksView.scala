@@ -67,7 +67,7 @@ object LightningTalksView:
           div(
             cls := "LightningTalk-adminControls",
             button(
-              cls := "AdminControls-button AdminControls-button--primary",
+              cls := "AdminControls-button AdminControls-button--primary button small primary",
               "Draw For Next Night",
               onClick --> Observer { _ =>
                 sendLightningAction(LightningTalkAction.DrawForNextNight(AppState.name.now()))

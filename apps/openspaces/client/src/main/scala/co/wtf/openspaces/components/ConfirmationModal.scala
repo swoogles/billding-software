@@ -22,12 +22,12 @@ object ConfirmationModal:
         div(
           cls := "ConfirmationModal-buttons",
           button(
-            cls := "ConfirmationModal-button ConfirmationModal-button--cancel",
+            cls := "ConfirmationModal-button ConfirmationModal-button--cancel button",
             cancelText,
             onClick --> Observer(_ => onCancel()),
           ),
           button(
-            cls := "ConfirmationModal-button ConfirmationModal-button--confirm",
+            cls := "ConfirmationModal-button ConfirmationModal-button--confirm button primary",
             confirmText,
             onClick --> Observer(_ => onConfirm()),
           ),

@@ -205,7 +205,7 @@ object ActivityCard:
                 div(
                   cls := "EntityCard-editButtons",
                   button(
-                    cls := "EntityCard-saveButton",
+                    cls := "EntityCard-saveButton button small primary",
                     "Save",
                     onClick --> Observer { _ =>
                       val parsedDescription = ActivityDescription.make(editDescription.now().trim)
@@ -232,7 +232,7 @@ object ActivityCard:
                     },
                   ),
                   button(
-                    cls := "EntityCard-cancelButton",
+                    cls := "EntityCard-cancelButton button small",
                     "Cancel",
                     onClick --> Observer(_ => editing.set(false)),
                   ),
@@ -240,7 +240,7 @@ object ActivityCard:
               )
             else
               button(
-                cls := "EntityCard-editButton",
+                cls := "EntityCard-editButton text-button",
                 "✎",
                 title := "Edit activity",
                 onClick.stopPropagation --> Observer(_ => editing.set(true)),
