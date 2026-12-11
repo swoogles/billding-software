@@ -114,3 +114,57 @@ object Loaded:
       case Some(Left(e))  => Text.error(e)
       case Some(Right(a)) => render(a)
     })
+
+/** A question drawn over the page, in the page's own style rather than the browser's. Built on
+  * the native `<dialog>`: focus stays inside it, and Escape, the back gesture or a tap outside it
+  * count as "no".
+  *
+  * {{{
+  * // In place of `if dom.window.confirm("Delete it?") then delete()`:
+  * Dialog.confirm("Delete it?", yes = "Delete", danger = true)(delete())
+  *
+  * // Shown while a signal says so (it opens when mounted):
+  * child.maybe <-- pending.signal.map(_.map(p => Dialog(s"Leave ${p.name}?", onYes = () => leave(p), onNo = () => pending.set(None))))
+  * }}}
+  */
+object Dialog:
+  def apply(
+    title: String,
+    message: String = "",
+    yes: String = "OK",
+    no: String = "Cancel",
+    danger: Boolean = false,
+    onYes: () => Unit,
+    onNo: () => Unit,
+  ): HtmlElement =
+    def answer(el: dom.html.Element, next: () => Unit): Unit =
+      el.asInstanceOf[scalajs.js.Dynamic].close()
+      next()
+    htmlTag("dialog")(
+      cls := "dialog",
+      aria.label := title,
+      onMountCallback(ctx => ctx.thisNode.ref.asInstanceOf[scalajs.js.Dynamic].showModal()),
+      // Escape and the back gesture.
+      eventProp[dom.Event]("cancel") --> { e => e.preventDefault(); answer(e.target.asInstanceOf[dom.html.Element], onNo) },
+      // A tap on the backdrop lands on the dialog itself, never on what's inside it.
+      onClick --> { e => if e.target == e.currentTarget then answer(e.currentTarget.asInstanceOf[dom.html.Element], onNo) },
+      h2(cls := "dialog-title", title),
+      if message.nonEmpty then p(message) else emptyNode,
+      div(
+        cls := "actions",
+        button(typ := "button", cls := "button", no, onClick --> { e => answer(dialogOf(e), onNo) }),
+        button(typ := "button", cls := (if danger then "button danger" else "button primary"), yes, onClick --> { e => answer(dialogOf(e), onYes) }),
+      ),
+    )
+
+  /** The browser's `confirm()`, in the page's style: `onYes` runs only if the person says yes. */
+  def confirm(question: String, yes: String = "OK", no: String = "Cancel", danger: Boolean = false)(onYes: => Unit): Unit =
+    val holder = dom.document.createElement("div")
+    dom.document.body.appendChild(holder)
+    lazy val root: com.raquo.laminar.nodes.RootNode =
+      render(holder, apply(question, "", yes, no, danger, onYes = () => { done(); onYes }, onNo = () => done()))
+    def done(): Unit = { root.unmount(); holder.remove() }
+    val _ = root
+
+  private def dialogOf(e: dom.Event): dom.html.Element =
+    e.target.asInstanceOf[dom.Element].closest("dialog").asInstanceOf[dom.html.Element]

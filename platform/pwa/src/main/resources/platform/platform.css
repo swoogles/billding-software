@@ -71,7 +71,7 @@ label.field { display: block; font-weight: 700; margin: 0.9rem 0 0.35rem; }
 
 /* Smaller pieces the Laminar components in platform/client (Components.scala) use. */
 .hint { font-size: 0.85rem; color: var(--muted); margin: 0.35rem 0 0; }
-.button.small { min-height: 2.2rem; padding: 0 0.8rem; font-size: 0.9rem; }
+.button.small { min-height: 2.2rem; padding: 0 0.8rem; font-size: 0.9rem; white-space: nowrap; }
 .text-button { font: inherit; font-size: 0.9rem; background: none; border: 0; padding: 0.3rem 0; color: var(--accent);
   cursor: pointer; text-decoration: underline; white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; font: inherit; font-size: 0.9rem; padding: 0.3rem 0.85rem; border-radius: 999px;
@@ -85,3 +85,11 @@ label.check input { width: auto; min-height: 0; }
 .list { list-style: none; padding: 0; margin: 0; }
 .bar .link { white-space: nowrap; }
 @media (max-width: 420px) { .bar { gap: 0.5rem; padding-left: 0.75rem; padding-right: 0.75rem; } .bar-links { gap: 0.65rem; } }
+
+/* Dialog (platform/client): a question drawn over the page. */
+dialog.dialog { width: min(26rem, calc(100vw - 2rem)); margin: auto; border: 1px solid var(--line); border-radius: 18px; padding: 1.1rem 1.2rem;
+  background: var(--surface); color: var(--fg); box-shadow: 0 12px 40px rgb(0 0 0 / 0.28); }
+dialog.dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog.dialog .dialog-title { font-size: 1.15rem; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--fg); margin: 0 0 0.5rem; }
+dialog.dialog p { margin: 0 0 0.5rem; color: var(--muted); }
+dialog.dialog .actions { justify-content: flex-end; margin: 1rem 0 0; }

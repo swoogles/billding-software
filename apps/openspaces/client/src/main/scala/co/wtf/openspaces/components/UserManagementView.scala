@@ -29,7 +29,7 @@ object UserManagementView:
       normalized(left) == normalized(right)
 
     def approveUser(username: String): Unit =
-      if dom.window.confirm(s"Approve user '$username'? They will gain full access to the app.") then
+      com.billding.platform.client.Dialog.confirm(s"Approve user '$username'? They will gain full access to the app.", yes = "Approve"):
         isLoading.set(true)
         errorMessage.set(None)
         successMessage.set(None)
@@ -58,7 +58,7 @@ object UserManagementView:
         }
 
     def revokeUser(username: String): Unit =
-      if dom.window.confirm(s"Revoke access for user '$username'? They will lose the ability to interact with the app.") then
+      com.billding.platform.client.Dialog.confirm(s"Revoke access for user '$username'? They will lose the ability to interact with the app.", yes = "Revoke", danger = true):
         isLoading.set(true)
         errorMessage.set(None)
         successMessage.set(None)

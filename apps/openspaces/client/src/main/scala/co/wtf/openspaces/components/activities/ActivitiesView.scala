@@ -1,5 +1,7 @@
 package co.wtf.openspaces.components.activities
 
+import com.billding.platform.client.Dialog
+
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -10,7 +12,7 @@ import scala.scalajs.js
 
 import co.wtf.openspaces.*
 import co.wtf.openspaces.activities.*
-import co.wtf.openspaces.components.{ConfirmationModal, EntityCard, InterestedPartyAvatars, SwipeableCard, VotingQueueView}
+import co.wtf.openspaces.components.{EntityCard, InterestedPartyAvatars, SwipeableCard, VotingQueueView}
 import co.wtf.openspaces.components.VotableInstances.given
 import co.wtf.openspaces.components.lightning_talks.LightningTalksView
 import co.wtf.openspaces.lighting_talks.*
@@ -308,13 +310,14 @@ object ActivityCard:
             if wouldDelete then "Delete Activity"
             else "Transfer & Leave"
 
-          ConfirmationModal(
-            titleText = title,
-            messageText = warningText,
-            cancelText = "Cancel",
-            confirmText = confirmText,
-            onCancel = () => cancelOwnerLeave(),
-            onConfirm = () => confirmOwnerLeave(),
+          Dialog(
+            title = title,
+            message = warningText,
+            no = "Cancel",
+            yes = confirmText,
+            danger = wouldDelete,
+            onNo = () => cancelOwnerLeave(),
+            onYes = () => confirmOwnerLeave(),
           )
         case false =>
           emptyNode

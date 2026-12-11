@@ -72,7 +72,8 @@ object RecipeForm:
         importInstead.filter(_ => warnings.isEmpty).fold(emptyNode)(back =>
           button(typ := "button", cls := "text-button", "Import from a link or photos instead", onClick --> { _ =>
             val started = title.now().nonEmpty || ingredients.now().nonEmpty || stepsText.now().trim.nonEmpty || notes.now().nonEmpty
-            if !started || dom.window.confirm("Leave what you've typed?") then back()
+            if !started then back()
+            else com.billding.platform.client.Dialog.confirm("Leave what you've typed?", yes = "Leave it", no = "Keep editing", danger = true)(back())
           })
         ),
         field("Title", None, input(controlled(value <-- title, onInput.mapToValue --> title), autoCapitalize := "words")),

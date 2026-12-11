@@ -97,10 +97,10 @@ object HomePage:
               onClick --> { _ =>
                 val next = !bought.now()
                 // A deliberate tap only: the board shows everyone who has bought.
-                val sure =
-                  if next then dom.window.confirm(s"Mark your gift for ${r.name} as bought? Everyone's progress board will show that you've bought yours.")
-                  else dom.window.confirm("Mark your gift as not bought yet?")
-                if sure then
+                val question =
+                  if next then s"Mark your gift for ${r.name} as bought? Everyone's progress board will show that you've bought yours."
+                  else "Mark your gift as not bought yet?"
+                Dialog.confirm(question, yes = if next then "Mark as bought" else "Mark not bought"):
                   bought.set(next)
                   Http.put[Ok](s"/api/draws/${d.id}/bought", SaveBought(next).toJson).foreach {
                     case Left(err) => bought.set(!next); notice.fail(err)
@@ -134,7 +134,8 @@ object HomePage:
           if saved.now().trim.isEmpty then "Save your wish list? Your Santa will see it right away, and we'll email them that it's in."
           else if draft.now().trim.isEmpty then "Clear your wish list? Your Santa will no longer see any ideas from you."
           else "Save your changes? Your Santa will see the new list right away, and we'll email them that it changed."
-        if dom.window.confirm(question) then
+        val clearing = draft.now().trim.isEmpty
+        Dialog.confirm(question, yes = if clearing then "Clear it" else "Save", danger = clearing):
           saving.set(true)
           Http.put[WishesSaved](s"/api/draws/${d.id}/wishes", SaveWishes(draft.now()).toJson).foreach { r =>
             saving.set(false)
@@ -455,7 +456,7 @@ final class Organize(id: String):
       ul(cls := "people", d.people.map(p => personCard(d, p))),
       if !d.season.forall(_.active) then emptyNode
       else Actions(Button("Remind people who are behind", onClick --> { _ =>
-        if dom.window.confirm("Email everyone who hasn't written a wish list, or whose recipient's list is in and hasn't bought yet?") then
+        Dialog.confirm("Email everyone who hasn't written a wish list, or whose recipient's list is in and hasn't bought yet?", yes = "Send reminders"):
           Http.post[Reminded](s"/api/draws/${d.id}/remind", Remind(true).toJson).foreach {
             case Left(e)  => notice.fail(e)
             case Right(r) => notice.ok(s"Reminded ${r.sent}." + (if r.skipped > 0 then s" ${r.skipped} were already reminded today." else ""))

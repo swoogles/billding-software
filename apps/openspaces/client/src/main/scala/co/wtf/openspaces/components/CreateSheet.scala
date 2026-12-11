@@ -1,5 +1,7 @@
 package co.wtf.openspaces.components
 
+import com.billding.platform.client.Dialog
+
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import java.time.LocalDateTime
@@ -239,13 +241,13 @@ object CreateSheet:
             else
               s"Creating a new project will remove you from '${existingProject.title.unwrap}'."
           
-          ConfirmationModal(
-            titleText = "Leave Current Project?",
-            messageText = warningText,
-            cancelText = "Cancel",
-            confirmText = "Leave & Create",
-            onCancel = () => cancelHackathonCreate(),
-            onConfirm = () => confirmHackathonCreate(),
+          Dialog(
+            title = "Leave Current Project?",
+            message = warningText,
+            no = "Cancel",
+            yes = "Leave & Create",
+            onNo = () => cancelHackathonCreate(),
+            onYes = () => confirmHackathonCreate(),
           )
         case None => emptyNode
       },

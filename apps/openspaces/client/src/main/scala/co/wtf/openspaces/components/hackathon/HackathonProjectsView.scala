@@ -1,5 +1,7 @@
 package co.wtf.openspaces.components.hackathon
 
+import com.billding.platform.client.Dialog
+
 import com.raquo.laminar.api.L.{*, given}
 import com.jamesward.tailwind4s.tw
 import co.wtf.openspaces.components.Ui
@@ -7,7 +9,7 @@ import neotype.*
 import org.scalajs.dom
 
 import co.wtf.openspaces.*
-import co.wtf.openspaces.components.{ConfirmationModal, EntityCard, InterestedPartyAvatars, SwipeableCard}
+import co.wtf.openspaces.components.{EntityCard, InterestedPartyAvatars, SwipeableCard}
 import co.wtf.openspaces.hackathon.*
 
 /** Hackathon Projects view for Wednesday hackday.
@@ -151,13 +153,13 @@ object HackathonProjectsView:
               s"You'll hand ownership of '${leaving.titleText}' to $nextOwner."
             else
               s"You'll leave '${leaving.titleText}'."
-          ConfirmationModal(
-            titleText = s"Join '${joining.titleText}'?",
-            messageText = warningText,
-            cancelText = "Cancel",
-            confirmText = "Switch Project",
-            onCancel = () => cancelJoin(),
-            onConfirm = () => confirmJoin(),
+          Dialog(
+            title = s"Join '${joining.titleText}'?",
+            message = warningText,
+            no = "Cancel",
+            yes = "Switch Project",
+            onNo = () => cancelJoin(),
+            onYes = () => confirmJoin(),
           )
         case None =>
           div()
@@ -178,13 +180,13 @@ object HackathonProjectsView:
               s"You'll hand ownership of '${leaving.titleText}' to $nextOwner."
             else
               s"You'll leave '${leaving.titleText}'."
-          ConfirmationModal(
-            titleText = s"Create '${newTitle.unwrap}'?",
-            messageText = warningText,
-            cancelText = "Cancel",
-            confirmText = "Leave & Create",
-            onCancel = () => cancelCreate(),
-            onConfirm = () => confirmCreate(),
+          Dialog(
+            title = s"Create '${newTitle.unwrap}'?",
+            message = warningText,
+            no = "Cancel",
+            yes = "Leave & Create",
+            onNo = () => cancelCreate(),
+            onYes = () => confirmCreate(),
           )
         case None =>
           div()
@@ -205,13 +207,14 @@ object HackathonProjectsView:
             else
               "You'll leave this project."
           val confirmText = if wouldDelete then "Delete Project" else "Leave Project"
-          ConfirmationModal(
-            titleText = title,
-            messageText = warningText,
-            cancelText = "Cancel",
-            confirmText = confirmText,
-            onCancel = () => cancelLeave(),
-            onConfirm = () => confirmLeave(),
+          Dialog(
+            title = title,
+            message = warningText,
+            no = "Cancel",
+            yes = confirmText,
+            danger = wouldDelete,
+            onNo = () => cancelLeave(),
+            onYes = () => confirmLeave(),
           )
         case None =>
           div()

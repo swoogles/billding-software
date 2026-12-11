@@ -92,7 +92,7 @@ object Library:
 
   private def mineCard(s: MyScriptInfo): HtmlElement =
     def delete(): Unit =
-      if dom.window.confirm(s"Delete ${s.title}? This can't be undone.") then
+      Dialog.confirm(s"Delete ${s.title}? This can't be undone.", yes = "Delete", danger = true):
         Http.delete[Map[String, String]](s"/api/mine/${s.id}").foreach(_ => loadMine())
     div(
       cls := "card mine",

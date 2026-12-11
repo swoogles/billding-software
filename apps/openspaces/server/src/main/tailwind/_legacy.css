@@ -132,8 +132,7 @@ html {
     .connection-banner-content,
     .SwipeReveal,
     .VoteIndicator,
-    .emptySlotWithActiveDiscussion,
-    .ConfirmationModal-overlay
+    .emptySlotWithActiveDiscussion
 ) {
     align-items: var(--align-center);
     justify-content: var(--justify-center);
@@ -175,8 +174,7 @@ html {
     .TopicsContainer,
     .HackathonProjects-createForm,
     .HackathonProjects-createFormButtons,
-    .HackathonProjectCard,
-    .ConfirmationModal-buttons
+    .HackathonProjectCard
 ) {
     gap: var(--gap-room);
 }
@@ -1658,40 +1656,6 @@ button {
     color: var(--color-text-subtle);
     margin-left: var(--pad-xs);
     font-size: var(--font-sm);
-}
-
-.ConfirmationModal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    z-index: 1002;
-    padding: var(--pad-lg);
-}
-
-.ConfirmationModal {
-    background: var(--color-white);
-    border-radius: var(--radius-md);
-    padding: var(--pad-lg);
-    width: 100%;
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
-}
-
-.ConfirmationModal-title {
-    margin: 0 0 var(--pad-md) 0;
-    font-size: var(--font-size-2xl);
-}
-
-.ConfirmationModal-message {
-    margin: 0 0 var(--pad-lg) 0;
-    color: var(--color-text-subtle);
-}
-
-.ConfirmationModal-buttons {
-    display: flex;
 }
 
 .ReplayView {

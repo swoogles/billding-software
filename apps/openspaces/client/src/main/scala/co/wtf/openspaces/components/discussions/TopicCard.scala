@@ -1,5 +1,7 @@
 package co.wtf.openspaces.components.discussions
 
+import com.billding.platform.client.Dialog
+
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
 
@@ -10,7 +12,7 @@ import co.wtf.openspaces.discussions.DiscussionAction
 import co.wtf.openspaces.discussions.Feedback
 import co.wtf.openspaces.AppState
 import co.wtf.openspaces.*
-import co.wtf.openspaces.components.{ConfirmationModal, ExpandableVoterList, InlineEditableTitle, SwipeableCard}
+import co.wtf.openspaces.components.{ExpandableVoterList, InlineEditableTitle, SwipeableCard}
 import io.laminext.websocket.*
 import neotype.unwrap
 
@@ -292,13 +294,14 @@ object TopicCard:
                 if wouldDelete then "Delete Topic"
                 else "Transfer & Leave"
 
-              ConfirmationModal(
-                titleText = title,
-                messageText = warningText,
-                cancelText = "Cancel",
-                confirmText = confirmText,
-                onCancel = () => cancelFacilitatorLeave(),
-                onConfirm = () => confirmFacilitatorLeave(),
+              Dialog(
+                title = title,
+                message = warningText,
+                no = "Cancel",
+                yes = confirmText,
+                danger = wouldDelete,
+                onNo = () => cancelFacilitatorLeave(),
+                onYes = () => confirmFacilitatorLeave(),
               )
             case false =>
               emptyNode

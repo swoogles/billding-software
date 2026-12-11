@@ -37,6 +37,14 @@ object SantaE2eSpec extends ZIOSpecDefault:
     val headers = Map("X-Billding-Email" -> email) ++ (if admin then Map("X-Billding-Admin" -> "true") else Map.empty)
     browser.newContext(new Browser.NewContextOptions().setViewportSize(390, 844).setExtraHTTPHeaders(headers.asJava))
 
+  /** Answers the page's open question (platform/client's Dialog) and returns what it asked. */
+  private def answer(page: Page, yes: Boolean): String =
+    val dialog = page.locator("dialog.dialog")
+    dialog.waitFor()
+    val question = dialog.locator(".dialog-title").textContent()
+    dialog.locator(if yes then ".button.primary, .button.danger" else ".button:not(.primary):not(.danger)").click()
+    question
+
   private def shot(page: Page, name: String): Unit =
     Files.createDirectories(shots)
     page.screenshot(new Page.ScreenshotOptions().setPath(shots.resolve(name)).setFullPage(true))
@@ -94,15 +102,15 @@ object SantaE2eSpec extends ZIOSpecDefault:
               ana.getByText("Write my wish list").click()
               ana.locator(".my-wishes textarea").fill("Wool socks\nA good mystery novel, like https://example.com/book.")
               var anaAsked = List.empty[String]
-              ana.onceDialog(dlg => { anaAsked = dlg.message() :: anaAsked; dlg.accept() })
               ana.getByText("Save", new Page.GetByTextOptions().setExact(true)).click()
+              anaAsked = answer(ana, yes = true) :: anaAsked
               ana.getByText("Saved. Your Santa has been emailed.").waitFor()
               val anaViewLink = ana.locator(".my-wishes .wishes a[href='https://example.com/book']").count() == 1
               // Edit, change nothing, save: it just closes, with no question.
               ana.getByText("Edit", new Page.GetByTextOptions().setExact(true)).click()
-              ana.onDialog(dlg => { anaAsked = "unexpected" :: anaAsked; dlg.dismiss() })
               ana.getByText("Save", new Page.GetByTextOptions().setExact(true)).click()
               ana.getByText("Edit", new Page.GetByTextOptions().setExact(true)).waitFor()
+              if ana.locator("dialog.dialog").count() > 0 then anaAsked = "unexpected" :: anaAsked
               val anaFlowOk = anaViewLink && anaAsked == List("Save your wish list? Your Santa will see it right away, and we'll email them that it's in.")
               shot(ana, "participant.png")
 
@@ -120,12 +128,12 @@ object SantaE2eSpec extends ZIOSpecDefault:
                     p.locator(".wishes").textContent().contains("A good mystery novel, like https://example.com/book.")
                   // The first "I bought it" is cancelled at the confirmation; the second is accepted.
                   var asked = List.empty[String]
-                  p.onceDialog(d => { asked = d.message() :: asked; d.dismiss() })
                   p.getByText("I bought it").click()
+                  asked = answer(p, yes = false) :: asked
                   p.waitForTimeout(300)
                   cancelledKept = p.getByText("I bought it").isVisible && asked.exists(_.contains("Mark your gift for Ana as bought?"))
-                  p.onceDialog(_.accept())
                   p.getByText("I bought it").click()
+                  answer(p, yes = true)
                   p.getByText("✓ Bought (undo)").waitFor()
                   p.getByText("1 of 4 wish lists in · 1 of 4 gifts bought", new Page.GetByTextOptions().setExact(false)).waitFor()
                   shot(p, "giver.png")
