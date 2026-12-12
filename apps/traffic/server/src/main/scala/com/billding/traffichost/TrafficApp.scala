@@ -33,29 +33,4 @@ object TrafficApp extends HostedApp:
   )
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    ZIO.succeed(web.routes ++ Routes(Method.GET / trailing -> handler((path: Path, _: Request) => serve(path))))
-
-  /** The file at `path`, the page for `/` (and any other path that isn't a file), and 404 for a
-    * missing file.
-    */
-  def serve(path: Path): Response =
-    val segments = path.segments.filter(_.nonEmpty)
-    if segments.exists(s => s == ".." || s == "." || s.contains('\\')) then Response.status(Status.NotFound)
-    else
-      val rel = segments.mkString("/")
-      if rel.isEmpty || !segments.last.contains('.') then
-        web.resource("index.html", MediaType.text.html, Header.CacheControl.NoCache)
-      else
-        contentType(rel) match
-          case Some(kind) => web.resource(rel, kind)
-          case None       => Response.status(Status.NotFound)
-
-  private def contentType(rel: String): Option[MediaType] =
-    rel.substring(rel.lastIndexOf('.') + 1).toLowerCase match
-      case "html" => Some(MediaType.text.html)
-      case "js"   => Some(MediaType.application.javascript)
-      case "map"  => Some(MediaType.application.json)
-      case "css"  => Some(MediaType.text.css)
-      case "svg"  => Some(MediaType.image.`svg+xml`)
-      case "png"  => Some(MediaType.image.png)
-      case _      => None
+    ZIO.succeed(web.routes ++ web.files)

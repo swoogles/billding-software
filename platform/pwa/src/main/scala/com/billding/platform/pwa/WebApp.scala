@@ -44,8 +44,25 @@ final case class WebApp(
     * has one (for extra `<head>` content), otherwise [[WebApp.defaultPage]], built from these facts.
     */
   def page: Response =
-    if hasResource("index.html") then resource("index.html", MediaType.text.html)
-    else Response(body = Body.fromString(defaultPage), headers = Headers(Header.ContentType(MediaType.text.html)))
+    // Always checked with the server; the service worker decides when a new version takes over.
+    if hasResource("index.html") then resource("index.html", MediaType.text.html, Header.CacheControl.NoCache)
+    else Response(body = Body.fromString(defaultPage), headers = Headers(Header.ContentType(MediaType.text.html), Header.CacheControl.NoCache))
+
+  /** For an app that runs all in the browser: every GET not answered elsewhere is the app's file
+    * at that path (from its resource folder), the page for a path with no extension (the client
+    * routes it), or 404 for a missing file.
+    */
+  def files: Routes[Any, Response] =
+    Routes(Method.GET / trailing -> handler((path: Path, _: Request) => file(path)))
+
+  /** See [[files]]. */
+  def file(path: Path): Response =
+    val segments = path.segments.filter(_.nonEmpty).toList
+    if segments.exists(s => s == ".." || s == "." || s.contains('\\')) then Response.status(Status.NotFound)
+    else if segments.isEmpty || !segments.last.contains('.') || segments == List("index.html") then page
+    else
+      val rel = segments.mkString("/")
+      resource(rel, WebApp.contentType(rel))
 
   /** The standard page: name, colors, icons, manifest, /platform.css then /app.css, a Loading…
     * placeholder in `#root` (which `Page.render` in platform/client replaces), and /client.js.
@@ -185,6 +202,21 @@ object WebApp:
       Chunk.fromIterable(purpose.map(p => "purpose" -> Json.Str(p))))
 
   /** A file from `resources/<folder>/`, or 404 if there's none. */
+  /** The type of a file served from an app's folder, by its extension. */
+  def contentType(path: String): MediaType =
+    path.substring(path.lastIndexOf('.') + 1).toLowerCase match
+      case "html"         => MediaType.text.html
+      case "js" | "mjs"   => MediaType.application.javascript
+      case "map" | "json" => MediaType.application.json
+      case "css"          => MediaType.text.css
+      case "webmanifest"  => MediaType("application", "manifest+json")
+      case "ico"          => MediaType.image.`x-icon`
+      case "png"          => MediaType.image.png
+      case "jpg" | "jpeg" => MediaType.image.jpeg
+      case "svg"          => MediaType.image.`svg+xml`
+      case "txt"          => MediaType.text.plain
+      case _              => MediaType.application.`octet-stream`
+
   def resource(folder: String, path: String, contentType: MediaType, extra: Header*): Response =
     resourceBytes(folder, path) match
       case Some(bytes) => Response(body = Body.fromArray(bytes), headers = Headers(Header.ContentType(contentType) +: extra))

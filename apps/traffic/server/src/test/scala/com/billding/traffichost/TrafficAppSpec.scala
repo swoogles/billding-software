@@ -8,7 +8,7 @@ import zio.test.*
 
 object TrafficAppSpec extends ZIOSpecDefault:
 
-  private def get(path: String) = TrafficApp.serve(Path.decode(path))
+  private def get(path: String) = TrafficApp.web.file(Path.decode(path))
 
   def spec = suite("TrafficApp")(
     test("the page loads the bundle, and every page path is the page") {

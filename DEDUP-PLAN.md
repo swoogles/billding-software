@@ -23,10 +23,6 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 launch Chromium) 4 times; cb-bus and Embouteillage have identical `StaticServer.scala` and
 near-identical `*AppSpec`.
 
-## 8. `WebApp.static(shell)` for browser-only apps
-cb-bus and Embouteillage each carry `serve(path)` with traversal checks, a content-type table and
-the page fallback.
-
 ## Later / only when needed
 - Icons from `icon.svg` at build time (would add node to the build; the scaffold can run
   `tools/pwa-icons.mjs` instead).

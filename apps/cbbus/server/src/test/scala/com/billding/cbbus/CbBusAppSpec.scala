@@ -7,7 +7,7 @@ import com.billding.platform.pwa.WebApp
 
 object CbBusAppSpec extends ZIOSpecDefault:
 
-  private def get(path: String) = CbBusApp.serve(Path.decode(path))
+  private def get(path: String) = CbBusApp.web.file(Path.decode(path))
 
   def spec = suite("CbBusApp")(
     test("every page path is the app; files are themselves") {
