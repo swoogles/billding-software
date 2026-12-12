@@ -73,8 +73,8 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
   /** The saved recipe, or why not: no title, or a body that isn't a recipe. */
   private def draftOf(request: Request): Task[Either[Response, RecipeDraft]] =
     request.body.asString.map(_.fromJson[RecipeDraft].map(_.tidy) match
-      case Left(_)                       => Left(error(Status.BadRequest, "that isn't a recipe"))
-      case Right(d) if d.title.isEmpty   => Left(error(Status.BadRequest, "a recipe needs a title"))
+      case Left(_)                       => Left(error(Status.BadRequest, "That isn't a recipe."))
+      case Right(d) if d.title.isEmpty   => Left(error(Status.BadRequest, "A recipe needs a title."))
       case Right(d)                      => Right(d)
     )
 
@@ -84,7 +84,7 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
     draftOf(request).flatMap {
       case Left(refused) => ZIO.succeed(refused)
       case Right(draft)  =>
-        store.create(draft, who(request)).flatMap(store.find).map(_.fold(error(Status.InternalServerError, "not saved"))(r =>
+        store.create(draft, who(request)).flatMap(store.find).map(_.fold(error(Status.InternalServerError, "It was not saved. Try again."))(r =>
           Response.json(r.toJson).status(Status.Created)
         )) <* (ZIO.logInfo("Recipe added") @@ ZIOAspect.annotated("stage", "feasts-create"))
     }
@@ -94,8 +94,8 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
       case Left(refused) => ZIO.succeed(refused)
       case Right(draft)  =>
         store.update(id, draft, who(request)).flatMap {
-          case false => ZIO.succeed(error(Status.NotFound, "no such recipe"))
-          case true  => store.find(id).map(_.fold(error(Status.NotFound, "no such recipe"))(r => Response.json(r.toJson)))
+          case false => ZIO.succeed(error(Status.NotFound, "No such recipe."))
+          case true  => store.find(id).map(_.fold(error(Status.NotFound, "No such recipe."))(r => Response.json(r.toJson)))
         }
     }
 
@@ -118,6 +118,6 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
       handle("feasts-delete")(store.delete(id).as(Response.status(Status.NoContent)))
     ),
     Method.GET / "api" / "recipes" / string("id")  -> handler((id: String, _: Request) =>
-      handle("feasts-get")(store.find(id).map(_.fold(error(Status.NotFound, "no such recipe"))(r => Response.json(r.toJson))))
+      handle("feasts-get")(store.find(id).map(_.fold(error(Status.NotFound, "No such recipe."))(r => Response.json(r.toJson))))
     ),
   ) ++ web.routes

@@ -1,6 +1,6 @@
 package com.billding.feasts
 
-import com.billding.platform.client.{AppBar, Cached, Page, Pwa}
+import com.billding.platform.client.{AppBar, Cached, Http, Page, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -94,37 +94,23 @@ object Main:
   /** Keeps the list, and the copy on the phone, in step with a change just saved. */
   private def setRecipes(list: List[Recipe]): Unit = recipes.set(list)
 
-  private def errorFrom(r: dom.Response): scala.concurrent.Future[String] =
-    r.text().toFuture.map(t => t.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).fold(s"error ${r.status}")(e => e.capitalize + "."))
-
   private def saveRecipe(id: Option[String], draft: RecipeDraft, done: Option[String] => Unit): Unit =
-    val init = new dom.RequestInit {}
-    init.method = if id.isDefined then dom.HttpMethod.PUT else dom.HttpMethod.POST
-    init.headers = js.Dictionary("Content-Type" -> "application/json")
-    init.body = draft.toJson
-    dom.fetch(id.fold("/api/recipes")(i => s"/api/recipes/${js.URIUtils.encodeURIComponent(i)}"), init).toFuture
-      .flatMap(r => if r.ok then r.text().toFuture.map(Right(_)) else errorFrom(r).map(Left(_)))
-      .onComplete {
-        case scala.util.Success(Right(text)) =>
-          text.fromJson[Recipe] match
-            case Right(saved) =>
-              val rest = recipes.now().getOrElse(Nil).filterNot(_.id == saved.id)
-              setRecipes((saved :: rest).sortBy(_.title.toLowerCase))
-              go(Route.RecipePage(saved.id), replace = id.isDefined)
-            case Left(_) => done(Some("Saved, but the reply was odd. Reload to see it."))
-        case scala.util.Success(Left(problem)) => done(Some(s"Could not save: $problem"))
-        case scala.util.Failure(_)             => done(Some("Could not save. Check your connection and try again."))
-      }
+    val saving = id.fold(Http.post[Recipe]("/api/recipes", draft.toJson))(i => Http.put[Recipe](s"/api/recipes/${js.URIUtils.encodeURIComponent(i)}", draft.toJson))
+    saving.foreach {
+      case Right(saved) =>
+        val rest = recipes.now().getOrElse(Nil).filterNot(_.id == saved.id)
+        setRecipes((saved :: rest).sortBy(_.title.toLowerCase))
+        go(Route.RecipePage(saved.id), replace = id.isDefined)
+      case Left(problem) => done(Some(s"Could not save. $problem"))
+    }
 
   private def deleteRecipe(id: String, failed: String => Unit): Unit =
-    val init = new dom.RequestInit {}
-    init.method = dom.HttpMethod.DELETE
-    dom.fetch(s"/api/recipes/${js.URIUtils.encodeURIComponent(id)}", init).toFuture.onComplete {
-      case scala.util.Success(r) if r.ok =>
+    Http.remove(s"/api/recipes/${js.URIUtils.encodeURIComponent(id)}").foreach {
+      case Right(()) =>
         Cooking.stop(id)
         setRecipes(recipes.now().getOrElse(Nil).filterNot(_.id == id))
         go(Route.Home(None, ""), replace = true)
-      case _ => failed("Could not delete that. Deleting needs a connection.")
+      case Left(problem) => failed(s"Could not delete that. $problem")
     }
 
   def main(args: Array[String]): Unit =

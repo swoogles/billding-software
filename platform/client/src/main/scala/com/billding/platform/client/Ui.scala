@@ -59,7 +59,13 @@ object Http:
 
   def delete[A: JsonDecoder](path: String): Future[Either[String, A]] = call(path, "DELETE", None)
 
+  /** A DELETE whose reply has no body (such as 204 No Content). */
+  def remove(path: String): Future[Either[String, Unit]] = send(path, "DELETE", None)(_ => Right(()))
+
   private def call[A: JsonDecoder](path: String, method: String, body: Option[String]): Future[Either[String, A]] =
+    send(path, method, body)(_.fromJson[A].left.map(_ => "The server's reply was odd. Reload and try again."))
+
+  private def send[A](path: String, method: String, body: Option[String])(reply: String => Either[String, A]): Future[Either[String, A]] =
     val init = new dom.RequestInit {}
     init.method = method.asInstanceOf[dom.HttpMethod]
     body.foreach { b =>
@@ -69,7 +75,7 @@ object Http:
     dom.fetch(path, init).toFuture
       .flatMap(r => r.text().toFuture.map(text => (r.ok, r.status, text)))
       .map { (ok, status, text) =>
-        if ok then text.fromJson[A].left.map(_ => "The server's reply was odd. Reload and try again.")
+        if ok then reply(text)
         else Left(text.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong ($status)."))
       }
       .recover(_ => Left("Could not reach the server. Check your connection and try again."))

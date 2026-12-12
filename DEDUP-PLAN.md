@@ -15,8 +15,8 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 
 ## 9. Client helpers (`platform/client`) — `UserDoc` and `Cached` done 2026-12-11
 - A small router: Feasts, Lines, Sayings, Discuss and OpenSpaces hand-roll pushState/popstate.
-- Discuss and Feasts (save/delete) still use raw `dom.fetch` instead of `Http` (Http needs a
-  JSON reply; a 204 from DELETE would need `Http.delete` to accept an empty body).
+- Discuss still uses raw `dom.fetch` (15 calls) instead of `Http` (`Http.remove` handles a 204).
+  Feasts' import keeps its own fetch on purpose (a 90 s abort for Claude).
 
 ## Later / only when needed
 - Shared invite links: Sayings (one-time) and Discuss (reusable) differ; extract when a third app
