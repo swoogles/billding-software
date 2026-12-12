@@ -18,10 +18,6 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 - Discuss and Feasts (save/delete) still use raw `dom.fetch` instead of `Http` (Http needs a
   JSON reply; a 204 from DELETE would need `Http.delete` to accept an empty body).
 
-## 6. Store helper `Db.run(stage)` / `Db.tx(stage)`
-Eight app stores + two in auth each write `withConnection`; School and Santa hand-roll
-commit/rollback. Consistent stage logging on every query failure.
-
 ## 7. `platform/testkit`
 `call(routes, method, path, as)` is copied in 3 specs; the Playwright harness (serve on port 0,
 launch Chromium) 4 times; cb-bus and Embouteillage have identical `StaticServer.scala` and

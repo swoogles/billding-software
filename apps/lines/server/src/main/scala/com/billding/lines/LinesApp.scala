@@ -1,6 +1,6 @@
 package com.billding.lines
 
-import com.billding.platform.db.database
+import com.billding.platform.db.{Sql, database}
 import com.billding.platform.hosting.{Access, AppContext, HostedApp, Requests, SignedInUser}
 import com.billding.platform.hosting.Requests.error
 import com.billding.platform.pwa.WebApp
@@ -50,14 +50,10 @@ object LinesApp extends HostedApp:
 
 /** Scripts people added, each visible to its owner alone. */
 final class ScriptStore(ds: DataSource):
-  private def withConnection[A](stage: String)(f: Connection => A): Task[A] =
-    ZIO.attemptBlocking {
-      val c = ds.getConnection
-      try f(c) finally c.close()
-    }.tapErrorCause(cause => ZIO.logErrorCause("Lines query failed", cause) @@ ZIOAspect.annotated("stage" -> s"lines-$stage", "app" -> "lines"))
+  private val db = Sql(ds, "lines")
 
   def list(owner: String): Task[List[MyScriptInfo]] =
-    withConnection("list") { c =>
+    db("list") { c =>
       val q = c.prepareStatement("SELECT id, title, updated_at FROM scripts WHERE owner = ? ORDER BY updated_at DESC")
       q.setString(1, owner)
       val rs  = q.executeQuery()
@@ -67,7 +63,7 @@ final class ScriptStore(ds: DataSource):
     }
 
   def get(owner: String, id: UUID): Task[Option[MyScript]] =
-    withConnection("get") { c =>
+    db("get") { c =>
       val q = c.prepareStatement("SELECT title, body, updated_at FROM scripts WHERE id = ? AND owner = ?")
       q.setObject(1, id); q.setString(2, owner)
       val rs = q.executeQuery()
@@ -75,7 +71,7 @@ final class ScriptStore(ds: DataSource):
     }
 
   def create(owner: String, title: String, body: String): Task[UUID] =
-    withConnection("create") { c =>
+    db("create") { c =>
       val id = UUID.randomUUID()
       val in = c.prepareStatement("INSERT INTO scripts (id, owner, title, body) VALUES (?, ?, ?, ?)")
       in.setObject(1, id); in.setString(2, owner); in.setString(3, title); in.setString(4, body)
@@ -85,14 +81,14 @@ final class ScriptStore(ds: DataSource):
 
   /** False if it isn't theirs (or doesn't exist). */
   def update(owner: String, id: UUID, title: String, body: String): Task[Boolean] =
-    withConnection("update") { c =>
+    db("update") { c =>
       val up = c.prepareStatement("UPDATE scripts SET title = ?, body = ?, updated_at = now() WHERE id = ? AND owner = ?")
       up.setString(1, title); up.setString(2, body); up.setObject(3, id); up.setString(4, owner)
       up.executeUpdate() == 1
     }
 
   def delete(owner: String, id: UUID): Task[Boolean] =
-    withConnection("delete") { c =>
+    db("delete") { c =>
       val d = c.prepareStatement("DELETE FROM scripts WHERE id = ? AND owner = ?")
       d.setObject(1, id); d.setString(2, owner)
       d.executeUpdate() == 1

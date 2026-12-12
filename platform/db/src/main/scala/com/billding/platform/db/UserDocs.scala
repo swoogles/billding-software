@@ -22,14 +22,10 @@ import javax.sql.DataSource
   * platform/client's `UserDoc`.
   */
 final class UserDocs private (ds: DataSource, table: String):
-  private def withConnection[A](stage: String)(f: Connection => A): Task[A] =
-    ZIO.attemptBlocking {
-      val c = ds.getConnection
-      try f(c) finally c.close()
-    }.tapErrorCause(cause => ZIO.logErrorCause(s"Reading or saving $table failed", cause) @@ ZIOAspect.annotated("stage", s"user-docs-$stage"))
+  private val db = Sql(ds, "user-docs")
 
   def get(email: String): Task[Option[String]] =
-    withConnection("get") { c =>
+    db("get") { c =>
       val q = c.prepareStatement(s"SELECT body::text FROM $table WHERE email = ?")
       q.setString(1, email)
       val rs = q.executeQuery()
@@ -37,7 +33,7 @@ final class UserDocs private (ds: DataSource, table: String):
     }
 
   def put(email: String, body: String): Task[Unit] =
-    withConnection("put") { c =>
+    db("put") { c =>
       val q = c.prepareStatement(
         s"INSERT INTO $table (email, body) VALUES (?, ?::jsonb) ON CONFLICT (email) DO UPDATE SET body = EXCLUDED.body, updated_at = now()")
       q.setString(1, email); q.setString(2, body)
@@ -49,7 +45,7 @@ object UserDocs:
   def open(ds: DataSource, table: String = "user_docs"): Task[UserDocs] =
     require(table.matches("[a-z_][a-z0-9_]*"), s"not a plain table name: $table")
     val docs = UserDocs(ds, table)
-    docs.withConnection("create") { c =>
+    docs.db("create") { c =>
       c.createStatement().execute(
         s"""CREATE TABLE IF NOT EXISTS $table (
            |  email      TEXT        PRIMARY KEY,

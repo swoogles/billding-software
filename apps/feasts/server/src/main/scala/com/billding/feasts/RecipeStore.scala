@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.db.Sql
 import zio.*
 import zio.json.*
 
@@ -8,11 +9,7 @@ import javax.sql.DataSource
 
 /** Recipes in the `feasts` schema. */
 final class RecipeStore(ds: DataSource):
-  private def withConnection[A](stage: String)(f: Connection => A): Task[A] =
-    ZIO.attemptBlocking {
-      val c = ds.getConnection
-      try f(c) finally c.close()
-    }.tapErrorCause(cause => ZIO.logErrorCause("Recipe query failed", cause) @@ ZIOAspect.annotated("stage", s"feasts-$stage"))
+  private val db = Sql(ds, "feasts")
 
   private val Columns =
     "id, title, servings, ingredients::text, steps::text, notes, source_url, tags, created_by, updated_by, created_at, updated_at"
@@ -36,7 +33,7 @@ final class RecipeStore(ds: DataSource):
 
   /** Newest first. */
   def all: Task[List[Recipe]] =
-    withConnection("list") { c =>
+    db("list") { c =>
       val rs = c.createStatement().executeQuery(s"SELECT $Columns FROM recipes ORDER BY created_at DESC, id")
       val b  = List.newBuilder[Recipe]
       while rs.next() do b += read(rs)
@@ -46,7 +43,7 @@ final class RecipeStore(ds: DataSource):
   /** A new recipe, with an id like the original app's Firestore ones (20 letters and digits). */
   def create(draft: RecipeDraft, by: String): Task[String] =
     val id = scala.util.Random.alphanumeric.take(20).mkString
-    withConnection("create") { c =>
+    db("create") { c =>
       val s = c.prepareStatement(
         """INSERT INTO recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by)
           |VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)""".stripMargin
@@ -59,7 +56,7 @@ final class RecipeStore(ds: DataSource):
 
   /** False when there's no such recipe. */
   def update(id: String, draft: RecipeDraft, by: String): Task[Boolean] =
-    withConnection("update") { c =>
+    db("update") { c =>
       val s = c.prepareStatement(
         """UPDATE recipes SET title = ?, servings = ?, ingredients = ?::jsonb, steps = ?::jsonb, notes = ?, source_url = ?, tags = ?,
           |  updated_by = ?, updated_at = now() WHERE id = ?""".stripMargin
@@ -70,7 +67,7 @@ final class RecipeStore(ds: DataSource):
     }
 
   def delete(id: String): Task[Unit] =
-    withConnection("delete") { c =>
+    db("delete") { c =>
       val s = c.prepareStatement("DELETE FROM recipes WHERE id = ?")
       s.setString(1, id)
       s.executeUpdate()
@@ -88,7 +85,7 @@ final class RecipeStore(ds: DataSource):
     s.setArray(from + 6, c.createArrayOf("text", d.tags.toArray[AnyRef]))
 
   def find(id: String): Task[Option[Recipe]] =
-    withConnection("find") { c =>
+    db("find") { c =>
       val s = c.prepareStatement(s"SELECT $Columns FROM recipes WHERE id = ?")
       s.setString(1, id)
       val rs = s.executeQuery()

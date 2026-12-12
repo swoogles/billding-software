@@ -33,14 +33,10 @@ trait IdentityStore:
 
 object IdentityStore:
   final class Postgres(dataSource: DataSource) extends IdentityStore:
-    private def withConnection[A](stage: String)(f: java.sql.Connection => A): Task[A] =
-      ZIO.attemptBlocking {
-        val connection = dataSource.getConnection
-        try f(connection) finally connection.close()
-      }.tapErrorCause(cause => ZIO.logErrorCause("Identity store query failed", cause) @@ ZIOAspect.annotated("stage", s"identities-$stage"))
+    private val db = com.billding.platform.db.Sql(dataSource, "identities")
 
     def record(identity: VerifiedIdentity): Task[Unit] =
-      withConnection("record") { c =>
+      db("record") { c =>
         val statement = c.prepareStatement(
           """INSERT INTO auth.identities (provider, subject, email, login) VALUES (?, ?, ?, ?)
             |ON CONFLICT (provider, subject) DO UPDATE SET email = EXCLUDED.email, login = EXCLUDED.login, last_seen = now()""".stripMargin
@@ -54,7 +50,7 @@ object IdentityStore:
       }
 
     def githubLogin(email: String): Task[Option[String]] =
-      withConnection("github-login") { c =>
+      db("github-login") { c =>
         val statement = c.prepareStatement(
           "SELECT login FROM auth.identities WHERE email = ? AND provider = 'github' AND login IS NOT NULL ORDER BY last_seen DESC LIMIT 1"
         )
@@ -64,7 +60,7 @@ object IdentityStore:
       }
 
     def people: Task[List[Person]] =
-      withConnection("people") { c =>
+      db("people") { c =>
         val rows = c.createStatement().executeQuery(
           """SELECT email, array_agg(DISTINCT provider),
             |       (array_agg(login ORDER BY last_seen DESC) FILTER (WHERE provider = 'github' AND login IS NOT NULL))[1],
@@ -79,7 +75,7 @@ object IdentityStore:
       }
 
     def requestAccess(email: String, app: String): Task[Unit] =
-      withConnection("request-access") { c =>
+      db("request-access") { c =>
         val statement = c.prepareStatement(
           """INSERT INTO auth.access_requests (email, app) VALUES (?, ?)
             |ON CONFLICT (email, app) DO UPDATE SET requested_at = now()""".stripMargin
@@ -91,7 +87,7 @@ object IdentityStore:
       }
 
     def requests: Task[List[AccessRequest]] =
-      withConnection("requests") { c =>
+      db("requests") { c =>
         val rows = c.createStatement().executeQuery(
           "SELECT email, app, requested_at FROM auth.access_requests ORDER BY requested_at DESC"
         )
@@ -101,14 +97,14 @@ object IdentityStore:
       }
 
     override def known(email: String): Task[Boolean] =
-      withConnection("known") { c =>
+      db("known") { c =>
         val q = c.prepareStatement("SELECT 1 FROM auth.identities WHERE email = ? LIMIT 1")
         q.setString(1, Grant.normalizeEmail(email))
         q.executeQuery().next()
       }
 
     def dismissRequest(email: String, app: String): Task[Unit] =
-      withConnection("dismiss-request") { c =>
+      db("dismiss-request") { c =>
         val statement = c.prepareStatement("DELETE FROM auth.access_requests WHERE email = ? AND app = ?")
         statement.setString(1, Grant.normalizeEmail(email))
         statement.setString(2, app)

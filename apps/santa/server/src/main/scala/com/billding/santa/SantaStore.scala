@@ -1,5 +1,6 @@
 package com.billding.santa
 
+import com.billding.platform.db.Sql
 import zio.*
 
 import java.sql.{Connection, ResultSet}
@@ -16,24 +17,7 @@ import javax.sql.DataSource
 final class SantaStore(ds: DataSource):
   import SantaStore.*
 
-  private def withConnection[A](stage: String)(f: Connection => A): Task[A] =
-    ZIO.attemptBlocking {
-      val c = ds.getConnection
-      try f(c) finally c.close()
-    }.tapErrorCause(cause => ZIO.logErrorCause("Secret Santa query failed", cause) @@ ZIOAspect.annotated("stage" -> s"santa-$stage", "app" -> "santa"))
-
-  private def transaction[A](stage: String)(f: Connection => A): Task[A] =
-    withConnection(stage) { c =>
-      c.setAutoCommit(false)
-      try
-        val a = f(c)
-        c.commit()
-        a
-      catch
-        case e: Throwable =>
-          c.rollback()
-          throw e
-    }
+  private val db = Sql(ds, "santa")
 
   private def rows[A](rs: ResultSet)(read: ResultSet => A): List[A] =
     val out = List.newBuilder[A]
@@ -42,7 +26,7 @@ final class SantaStore(ds: DataSource):
 
   /** Whether `email` is anyone to this app: a member, an organizer, or in a draw. */
   def knows(email: String): Task[Boolean] =
-    withConnection("knows") { c =>
+    db("knows") { c =>
       val q = c.prepareStatement(
         """SELECT EXISTS (SELECT 1 FROM members WHERE email = ?) OR EXISTS (SELECT 1 FROM exchanges WHERE organizer = ?)
           |    OR EXISTS (SELECT 1 FROM assignments WHERE giver_email = ? OR receiver_email = ?)""".stripMargin
@@ -55,7 +39,7 @@ final class SantaStore(ds: DataSource):
   // ---- The signed-in person's own view ---------------------------------------------------------
 
   def home(email: String, today: LocalDate): Task[List[ExchangeView]] =
-    withConnection("home") { c =>
+    db("home") { c =>
       val ex = c.prepareStatement(
         """SELECT id, name, budget, organizer = ? FROM exchanges e
           |WHERE organizer = ? OR EXISTS (SELECT 1 FROM members m WHERE m.exchange_id = e.id AND m.email = ?)
@@ -104,7 +88,7 @@ final class SantaStore(ds: DataSource):
     * NotYours if they don't receive in this draw.
     */
   def saveWishes(email: String, drawId: UUID, wishes: String): Task[WishesChange] =
-    transaction("wishes") { c =>
+    db.tx("wishes") { c =>
       val who = c.prepareStatement(
         """SELECT a.giver_email, a.giver_name, a.receiver_name, a.wishes_told_at, a.wishes_told_at > now() - interval '1 hour',
           |       (SELECT w.wishes FROM wishes w WHERE w.draw_id = a.draw_id AND w.email = a.receiver_email)
@@ -133,7 +117,7 @@ final class SantaStore(ds: DataSource):
 
   /** Marks their own gift (as giver) bought or not. Fails with NotYours if they don't give in it. */
   def saveBought(email: String, drawId: UUID, bought: Boolean): Task[Unit] =
-    withConnection("bought") { c =>
+    db("bought") { c =>
       val up = c.prepareStatement(
         s"UPDATE assignments SET bought_at = ${if bought then "coalesce(bought_at, now())" else "NULL"} WHERE draw_id = ? AND giver_email = ?"
       )
@@ -144,7 +128,7 @@ final class SantaStore(ds: DataSource):
   // ---- Organizing ------------------------------------------------------------------------------
 
   def createExchange(organizer: String, name: String, budget: String): Task[UUID] =
-    withConnection("create") { c =>
+    db("create") { c =>
       val id = UUID.randomUUID()
       val in = c.prepareStatement("INSERT INTO exchanges (id, name, organizer, budget) VALUES (?, ?, ?, ?)")
       in.setObject(1, id); in.setString(2, name); in.setString(3, organizer); in.setString(4, budget)
@@ -154,7 +138,7 @@ final class SantaStore(ds: DataSource):
 
   /** The exchange's name, budget and members, if `email` organizes it. */
   def organized(email: String, exchangeId: UUID): Task[Option[(String, String, List[Member])]] =
-    withConnection("organized") { c =>
+    db("organized") { c =>
       val q = c.prepareStatement("SELECT name, budget FROM exchanges WHERE id = ? AND organizer = ?")
       q.setObject(1, exchangeId); q.setString(2, email)
       val rs = q.executeQuery()
@@ -171,7 +155,7 @@ final class SantaStore(ds: DataSource):
     statusesIn(c, exchangeId, today).headOption.map(d => d.copy(id = "", letter = "", people = d.people.map(_.copy(email = "", wishes = None))))
 
   def statuses(exchangeId: UUID, today: LocalDate): Task[List[DrawStatus]] =
-    withConnection("statuses")(statusesIn(_, exchangeId, today))
+    db("statuses")(statusesIn(_, exchangeId, today))
 
   private def statusesIn(c: Connection, exchangeId: UUID, today: LocalDate): List[DrawStatus] =
     locally {
@@ -193,13 +177,13 @@ final class SantaStore(ds: DataSource):
     }
 
   def updateExchange(exchangeId: UUID, name: String, budget: String): Task[Unit] =
-    withConnection("update") { c =>
+    db("update") { c =>
       val up = c.prepareStatement("UPDATE exchanges SET name = ?, budget = ? WHERE id = ?")
       up.setString(1, name); up.setString(2, budget); up.setObject(3, exchangeId); up.executeUpdate()
     }
 
   def replaceMembers(exchangeId: UUID, members: List[Member]): Task[Unit] =
-    transaction("members") { c =>
+    db.tx("members") { c =>
       val del = c.prepareStatement("DELETE FROM members WHERE exchange_id = ?")
       del.setObject(1, exchangeId); del.executeUpdate()
       val in = c.prepareStatement("INSERT INTO members (exchange_id, email, name, household) VALUES (?, ?, ?, ?)")
@@ -211,7 +195,7 @@ final class SantaStore(ds: DataSource):
 
   /** Saves a year's draw. Fails with AlreadyDrawn if the exchange already has one that year. */
   def saveDraw(exchangeId: UUID, year: Int, letter: String, budget: String, by: String, pairs: List[Draw.Pair]): Task[UUID] =
-    transaction("draw") { c =>
+    db.tx("draw") { c =>
       val exists = c.prepareStatement("SELECT 1 FROM draws WHERE exchange_id = ? AND year = ?")
       exists.setObject(1, exchangeId); exists.setInt(2, year)
       if exists.executeQuery().next() then throw AlreadyDrawn
@@ -230,7 +214,7 @@ final class SantaStore(ds: DataSource):
 
   /** The year a draw is for, if it exists: what decides whether its season has ended. */
   def drawYear(drawId: UUID): Task[Option[Int]] =
-    withConnection("draw-year") { c =>
+    db("draw-year") { c =>
       val q = c.prepareStatement("SELECT year FROM draws WHERE id = ?")
       q.setObject(1, drawId)
       val rs = q.executeQuery()
@@ -241,7 +225,7 @@ final class SantaStore(ds: DataSource):
     * mustn't silently drop out of the members list.
     */
   def drawnPeople(exchangeId: UUID): Task[Map[String, (String, Int)]] =
-    withConnection("drawn-people") { c =>
+    db("drawn-people") { c =>
       val q = c.prepareStatement(
         """SELECT a.giver_email, a.giver_name, max(d.year) FROM assignments a JOIN draws d ON d.id = a.draw_id
           |WHERE d.exchange_id = ? GROUP BY a.giver_email, a.giver_name""".stripMargin
@@ -255,7 +239,7 @@ final class SantaStore(ds: DataSource):
     * in the exchange; fails with EmailTaken if `to` already is.
     */
   def changeEmail(exchangeId: UUID, from: String, to: String): Task[Boolean] =
-    transaction("change-email") { c =>
+    db.tx("change-email") { c =>
       val taken = c.prepareStatement("SELECT 1 FROM members WHERE exchange_id = ? AND email = ?")
       taken.setObject(1, exchangeId); taken.setString(2, to)
       if taken.executeQuery().next() then throw EmailTaken
@@ -276,7 +260,7 @@ final class SantaStore(ds: DataSource):
 
   /** The organizer of the exchange a draw belongs to. */
   def drawOrganizer(drawId: UUID): Task[Option[String]] =
-    withConnection("draw-organizer") { c =>
+    db("draw-organizer") { c =>
       val q = c.prepareStatement("SELECT e.organizer FROM draws d JOIN exchanges e ON e.id = d.exchange_id WHERE d.id = ?")
       q.setObject(1, drawId)
       val rs = q.executeQuery()
@@ -286,14 +270,14 @@ final class SantaStore(ds: DataSource):
   // ---- Who mustn't draw whom ---------------------------------------------------------------
 
   def neverPairs(exchangeId: UUID): Task[List[NeverPair]] =
-    withConnection("never-pairs") { c =>
+    db("never-pairs") { c =>
       val q = c.prepareStatement("SELECT giver_email, receiver_email FROM never_pairs WHERE exchange_id = ? ORDER BY giver_email, receiver_email")
       q.setObject(1, exchangeId)
       rows(q.executeQuery())(r => NeverPair(r.getString(1), r.getString(2)))
     }
 
   def replaceNeverPairs(exchangeId: UUID, pairs: List[NeverPair]): Task[Unit] =
-    transaction("never-pairs-save") { c =>
+    db.tx("never-pairs-save") { c =>
       val del = c.prepareStatement("DELETE FROM never_pairs WHERE exchange_id = ?")
       del.setObject(1, exchangeId); del.executeUpdate()
       val in = c.prepareStatement("INSERT INTO never_pairs (exchange_id, giver_email, receiver_email) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
@@ -305,7 +289,7 @@ final class SantaStore(ds: DataSource):
     * For the draw only; never sent to anyone.
     */
   def previousPairs(exchangeId: UUID, year: Int): Task[Option[(Int, Set[(String, String)])]] =
-    withConnection("previous-pairs") { c =>
+    db("previous-pairs") { c =>
       val d = c.prepareStatement("SELECT id, year FROM draws WHERE exchange_id = ? AND year < ? ORDER BY year DESC LIMIT 1")
       d.setObject(1, exchangeId); d.setInt(2, year)
       val rs = d.executeQuery()
@@ -320,7 +304,7 @@ final class SantaStore(ds: DataSource):
 
   /** The next assignment letter still to send, oldest draw first, skipping ones that keep failing. */
   def nextUnsent: Task[Option[Unsent]] =
-    withConnection("next-unsent") { c =>
+    db("next-unsent") { c =>
       val q = c.prepareStatement(
         """SELECT a.draw_id, a.giver_email, a.giver_name, a.receiver_name, d.letter, d.budget, e.name
           |FROM assignments a JOIN draws d ON d.id = a.draw_id JOIN exchanges e ON e.id = d.exchange_id
@@ -333,13 +317,13 @@ final class SantaStore(ds: DataSource):
     }
 
   def markSent(drawId: UUID, giver: String): Task[Unit] =
-    withConnection("mark-sent") { c =>
+    db("mark-sent") { c =>
       val up = c.prepareStatement("UPDATE assignments SET emailed_at = now() WHERE draw_id = ? AND giver_email = ?")
       up.setObject(1, drawId); up.setString(2, giver); up.executeUpdate()
     }
 
   def markFailed(drawId: UUID, giver: String): Task[Unit] =
-    withConnection("mark-failed") { c =>
+    db("mark-failed") { c =>
       val up = c.prepareStatement("UPDATE assignments SET send_failures = send_failures + 1 WHERE draw_id = ? AND giver_email = ?")
       up.setObject(1, drawId); up.setString(2, giver); up.executeUpdate()
     }
@@ -349,7 +333,7 @@ final class SantaStore(ds: DataSource):
     * Records each reminder as it's returned, so a second tap sends nothing new.
     */
   def dueReminders(drawId: UUID): Task[(List[Reminder], Int)] =
-    transaction("reminders") { c =>
+    db.tx("reminders") { c =>
       def candidates(kind: String, sql: String) =
         val q = c.prepareStatement(sql)
         q.setObject(1, drawId)

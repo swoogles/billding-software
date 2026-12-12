@@ -30,17 +30,10 @@ trait GrantStore:
 object GrantStore:
   /** Grants in the `auth` schema of the shared database. */
   final class Postgres(dataSource: DataSource) extends GrantStore:
-    private def withConnection[A](stage: String)(f: java.sql.Connection => A): Task[A] =
-      ZIO.attemptBlocking {
-        val connection = dataSource.getConnection
-        try f(connection) finally connection.close()
-      }.tapErrorCause(cause =>
-        ZIO.logErrorCause("Grant store query failed", cause)
-          @@ ZIOAspect.annotated("stage", s"grants-$stage")
-      )
+    private val db = com.billding.platform.db.Sql(dataSource, "grants")
 
     def targetsFor(email: String): Task[Set[String]] =
-      withConnection("read") { c =>
+      db("read") { c =>
         val statement = c.prepareStatement("SELECT target FROM auth.grants WHERE email = ?")
         statement.setString(1, Grant.normalizeEmail(email))
         val rows    = statement.executeQuery()
@@ -50,7 +43,7 @@ object GrantStore:
       }
 
     def all: Task[List[Grant]] =
-      withConnection("list") { c =>
+      db("list") { c =>
         val rows = c.createStatement().executeQuery(
           "SELECT email, target, granted_by, granted_at FROM auth.grants ORDER BY email, target"
         )
@@ -61,7 +54,7 @@ object GrantStore:
       }
 
     def add(email: String, target: String, grantedBy: String): Task[Unit] =
-      withConnection("add") { c =>
+      db("add") { c =>
         val statement = c.prepareStatement(
           "INSERT INTO auth.grants (email, target, granted_by) VALUES (?, ?, ?) ON CONFLICT (email, target) DO NOTHING"
         )
@@ -73,7 +66,7 @@ object GrantStore:
       }
 
     def remove(email: String, target: String): Task[Unit] =
-      withConnection("remove") { c =>
+      db("remove") { c =>
         val statement = c.prepareStatement("DELETE FROM auth.grants WHERE email = ? AND target = ?")
         statement.setString(1, Grant.normalizeEmail(email))
         statement.setString(2, target.trim)

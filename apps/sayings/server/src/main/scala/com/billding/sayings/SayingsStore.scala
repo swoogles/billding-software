@@ -1,5 +1,6 @@
 package com.billding.sayings
 
+import com.billding.platform.db.Sql
 import zio.*
 
 import java.nio.file.{Files, Path}
@@ -28,11 +29,7 @@ final case class NewPhoto(contentType: String, bytes: Array[Byte])
 final class SayingsStore(ds: DataSource, dir: Path):
   private val photoDir = dir.resolve("photos")
 
-  private def withConnection[A](stage: String)(f: Connection => A): Task[A] =
-    ZIO.attemptBlocking {
-      val c = ds.getConnection
-      try f(c) finally c.close()
-    }.tapErrorCause(cause => ZIO.logErrorCause("Sayings query failed", cause) @@ ZIOAspect.annotated("stage", s"sayings-$stage"))
+  private val db = Sql(ds, "sayings")
 
   private val Columns = "id, family_id, child_id, text, author_email, author_name, created_at"
 
@@ -54,14 +51,14 @@ final class SayingsStore(ds: DataSource, dir: Path):
 
   /** A family's entries, newest first. */
   def all(familyId: UUID): Task[List[Entry]] =
-    withConnection("list") { c =>
+    db("list") { c =>
       val q = c.prepareStatement(s"SELECT $Columns FROM entries WHERE family_id = ? ORDER BY created_at DESC, id")
       q.setObject(1, familyId)
       entries(c, q.executeQuery())
     }
 
   def count(familyId: UUID): Task[Int] =
-    withConnection("count") { c =>
+    db("count") { c =>
       val q = c.prepareStatement("SELECT count(*) FROM entries WHERE family_id = ?")
       q.setObject(1, familyId)
       val rs = q.executeQuery()
@@ -71,7 +68,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
 
   /** One entry at random from these families, other than `not` when there's another. */
   def random(familyIds: List[UUID], not: Option[UUID]): Task[Option[Entry]] =
-    withConnection("random") { c =>
+    db("random") { c =>
       val q = c.prepareStatement(
         s"""SELECT $Columns FROM entries WHERE family_id = ANY (?)
            |ORDER BY (id = ?) ASC, random() LIMIT 1""".stripMargin
@@ -82,7 +79,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
     }
 
   def find(id: UUID): Task[Option[Entry]] =
-    withConnection("find") { c =>
+    db("find") { c =>
       val q = c.prepareStatement(s"SELECT $Columns FROM entries WHERE id = ?")
       q.setObject(1, id)
       entries(c, q.executeQuery()).headOption
@@ -93,24 +90,17 @@ final class SayingsStore(ds: DataSource, dir: Path):
     for
       entryId <- ZIO.succeed(UUID.randomUUID())
       saved   <- ZIO.foreach(photos)(p => writePhoto(p.bytes).map(id => Photo(id, entryId, p.contentType)))
-      _       <- withConnection("add") { c =>
-                   c.setAutoCommit(false)
-                   try
-                     val s = c.prepareStatement(
-                       "INSERT INTO entries (id, family_id, child_id, text, author_email, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-                     )
-                     s.setObject(1, entryId); s.setObject(2, familyId); s.setObject(3, childId.orNull); s.setString(4, text)
-                     s.setString(5, authorEmail); s.setString(6, authorName); s.setTimestamp(7, Timestamp.from(at))
-                     s.executeUpdate()
-                     saved.foreach { p =>
-                       val ps = c.prepareStatement("INSERT INTO photos (id, entry_id, content_type) VALUES (?, ?, ?)")
-                       ps.setObject(1, p.id); ps.setObject(2, p.entryId); ps.setString(3, p.contentType); ps.executeUpdate()
-                     }
-                     c.commit()
-                   catch
-                     case e: Throwable =>
-                       c.rollback()
-                       throw e
+      _       <- db.tx("add") { c =>
+                   val s = c.prepareStatement(
+                     "INSERT INTO entries (id, family_id, child_id, text, author_email, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                   )
+                   s.setObject(1, entryId); s.setObject(2, familyId); s.setObject(3, childId.orNull); s.setString(4, text)
+                   s.setString(5, authorEmail); s.setString(6, authorName); s.setTimestamp(7, Timestamp.from(at))
+                   s.executeUpdate()
+                   saved.foreach { p =>
+                     val ps = c.prepareStatement("INSERT INTO photos (id, entry_id, content_type) VALUES (?, ?, ?)")
+                     ps.setObject(1, p.id); ps.setObject(2, p.entryId); ps.setString(3, p.contentType); ps.executeUpdate()
+                   }
                  }
     yield entryId
 
@@ -118,7 +108,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
   def addPhotos(entryId: UUID, photos: List[NewPhoto]): Task[Unit] =
     ZIO.foreachDiscard(photos) { p =>
       writePhoto(p.bytes).flatMap(id =>
-        withConnection("add-photo") { c =>
+        db("add-photo") { c =>
           val ps = c.prepareStatement("INSERT INTO photos (id, entry_id, content_type) VALUES (?, ?, ?)")
           ps.setObject(1, id); ps.setObject(2, entryId); ps.setString(3, p.contentType); ps.executeUpdate()
         }
@@ -127,7 +117,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
 
   def delete(id: UUID): Task[Unit] =
     for
-      photoIds <- withConnection("delete") { c =>
+      photoIds <- db("delete") { c =>
                     val q = c.prepareStatement("SELECT id FROM photos WHERE entry_id = ?")
                     q.setObject(1, id)
                     val rs  = q.executeQuery()
@@ -142,7 +132,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
 
   /** A photo's type, bytes, and the family whose entry it's on (only they may see it). */
   def photo(id: UUID): Task[Option[(String, Array[Byte], UUID)]] =
-    withConnection("photo") { c =>
+    db("photo") { c =>
       val q = c.prepareStatement("SELECT p.content_type, e.family_id FROM photos p JOIN entries e ON e.id = p.entry_id WHERE p.id = ?")
       q.setObject(1, id)
       val rs = q.executeQuery()
