@@ -82,6 +82,11 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
               case AdminPath    => Handler.succeed(Response.seeOther(URL.decode(s"${core.authUrl}/admin").toOption.get))
               case open if app.publicPaths.contains(open) =>
                 appRoutes.contramap[Request](SignedInUser.stripClaims)
+              case _ if app.openToVisitors =>
+                Handler.fromZIO(hasSession(request, registered)).flatMap { signedIn =>
+                  if signedIn then forwardAs(check(request, registered))
+                  else appRoutes.contramap[Request](SignedInUser.stripClaims)
+                }
               case _            => forwardAs(check(request, registered))
       }
     )
@@ -126,6 +131,14 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
                 .map(allowed => if allowed then Right(grant.email) else Left(Web.jsonError(Status.Forbidden, "insufficient_scope", "access was revoked")))
                 .catchAll(_ => ZIO.succeed(Left(Web.jsonError(Status.ServiceUnavailable, "temporarily_unavailable", "couldn't check access"))))
         }
+
+  /** Whether the request carries a live session for this app (whatever the person may do). */
+  private def hasSession(request: Request, app: RegisteredApp): UIO[Boolean] =
+    core.now.map { t =>
+      Web.cookieValue(request, SessionCookie).map(core.signer.verify[AppSession](Purpose.Session, _)) match
+        case Some(Right(session)) => session.app == app.name && session.expiresAt >= t
+        case _                    => false
+    }
 
   /** The signed-in email if this request may go through, else the response to send instead. */
   private def check(request: Request, app: RegisteredApp): UIO[Either[Response, String]] =

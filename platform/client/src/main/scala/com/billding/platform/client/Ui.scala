@@ -28,24 +28,98 @@ object AppBar:
 
   /** For an app anyone can use without signing in (cb-bus, Embouteillage): no Sign out. */
   def public(name: String, canUpdate: Signal[Boolean] = Val(true))(extra: Modifier[HtmlElement]*): HtmlElement =
-    bar(wordmark(name), canUpdate, signedIn = false, extra)
+    bar(wordmark(name), canUpdate, Val(false), signInOffered = false, extra)
+
+  /** For a signed-in app that visitors can read too (HostedApp.openToVisitors): Sign in until
+    * `signedIn` says otherwise, then Sign out.
+    */
+  def visitors(name: String, signedIn: Signal[Boolean], extra: Modifier[HtmlElement]*): HtmlElement =
+    bar(wordmark(name), Val(true), signedIn, signInOffered = true, extra)
 
   private def wordmark(name: String): HtmlElement = a(href := "/", cls := "wordmark", icon, s" $name")
 
   private def bar(wordmark: HtmlElement, canUpdate: Signal[Boolean], signedIn: Boolean, extra: Seq[Modifier[HtmlElement]]): HtmlElement =
+    bar(wordmark, canUpdate, Val(signedIn), signInOffered = false, extra)
+
+  private def bar(
+    wordmark: HtmlElement, canUpdate: Signal[Boolean], signedIn: Signal[Boolean], signInOffered: Boolean, extra: Seq[Modifier[HtmlElement]],
+  ): HtmlElement =
     headerTag(
       cls := "bar",
       wordmark,
       span(
         cls := "bar-links",
+        ShareApp.button,
         Pwa.Offline.updateButton(canUpdate),
         extra,
         AllApps.link(cls := "link"),
-        if signedIn then a(href := "/auth/logout", cls := "link", "Sign out") else emptyNode,
+        child <-- signedIn.map {
+          case true                  => a(href := "/auth/logout", cls := "link", "Sign out")
+          case false if signInOffered => a(href := SignIn.href, cls := "link", "Sign in")
+          case false                 => emptyNode
+        },
       ),
     )
 
   def icon: HtmlElement = img(src := "/icon.svg", alt := "", widthAttr := 26, heightAttr := 26)
+
+/** The way to sign in from a page that visitors can read: the gate signs the person in and comes
+  * back to where they were.
+  */
+object SignIn:
+  def href: String =
+    val here = dom.window.location.pathname + dom.window.location.search + dom.window.location.hash
+    "/auth/signin?return=" + js.URIUtils.encodeURIComponent(here)
+
+/** The app bar's Share button: a link to this app (its home page, which is what someone you send
+  * it to wants), through the phone's share sheet, or copied where there's none.
+  */
+object ShareApp:
+  private val copied = Var(false)
+
+  def button: HtmlElement =
+    val bt = com.raquo.laminar.api.L.button
+    bt(
+      tpe := "button",
+      cls := "share-app",
+      title := "Share a link to this app",
+      aria.label := "Share a link to this app",
+      Svg.share,
+      child.maybe <-- copied.signal.map(Option.when(_)(span(cls := "share-app-copied", role := "status", "Link copied"))),
+      onClick --> (_ => share()),
+    )
+
+  private def share(): Unit =
+    val url   = dom.window.location.origin + "/"
+    val title = dom.document.title
+    val nav   = dom.window.navigator.asInstanceOf[js.Dynamic]
+    if !js.isUndefined(nav.share) then
+      // Cancelling the share sheet rejects the promise: nothing to report.
+      nav.share(js.Dynamic.literal(title = title, url = url)).asInstanceOf[js.Promise[Unit]].toFuture.failed.foreach(_ => ())
+    else
+      val clipboard = dom.window.navigator.asInstanceOf[js.Dynamic].clipboard
+      val written =
+        if js.isUndefined(clipboard) then scala.concurrent.Future.failed(new Exception("no clipboard"))
+        else dom.window.navigator.clipboard.writeText(url).toFuture
+      written.onComplete {
+        case scala.util.Success(_) =>
+          copied.set(true)
+          js.timers.setTimeout(2000)(copied.set(false)): Unit
+        // No clipboard (or it's refused): the link, selected, to copy by hand.
+        case scala.util.Failure(_) => dom.window.prompt("Copy this link to share it:", url): Unit
+      }
+
+  /** The share mark people know from phones: a box with an arrow coming up out of it. */
+  private object Svg:
+    import com.raquo.laminar.api.L.svg as s
+    def share: SvgElement =
+      s.svg(
+        s.viewBox := "0 0 24 24", s.width := "22", s.height := "22", s.fill := "none", s.stroke := "currentColor",
+        s.strokeWidth := "2", s.strokeLineCap := "round", s.strokeLineJoin := "round", aria.hidden := true,
+        s.path(s.d := "M12 3v12"),
+        s.path(s.d := "M7.5 7.5 12 3l4.5 4.5"),
+        s.path(s.d := "M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"),
+      )
 
 /** JSON to and from the app's own API. Errors come back as words for the person using the app:
   * the server's `{"error": "..."}` when it sent one, otherwise a plain description.
@@ -62,10 +136,27 @@ object Http:
   /** A DELETE whose reply has no body (such as 204 No Content). */
   def remove(path: String): Future[Either[String, Unit]] = send(path, "DELETE", None)(_ => Right(()))
 
+  /** A GET or PUT for a page visitors can read: `None` when the server says to sign in first (401). */
+  def getIfSignedIn[A: JsonDecoder](path: String): Future[Either[String, Option[A]]] = unlessSignedOut(path, "GET", None)
+
+  def putIfSignedIn[A: JsonDecoder](path: String, body: String): Future[Either[String, Option[A]]] = unlessSignedOut(path, "PUT", Some(body))
+
+  private def unlessSignedOut[A: JsonDecoder](path: String, method: String, body: Option[String]): Future[Either[String, Option[A]]] =
+    exchange(path, method, body)(odd(_).map(Some(_)), status => Option.when(status == 401)(Right(None)))
+
   private def call[A: JsonDecoder](path: String, method: String, body: Option[String]): Future[Either[String, A]] =
-    send(path, method, body)(_.fromJson[A].left.map(_ => "The server's reply was odd. Reload and try again."))
+    send(path, method, body)(odd(_))
+
+  private def odd[A: JsonDecoder](text: String): Either[String, A] =
+    text.fromJson[A].left.map(_ => "The server's reply was odd. Reload and try again.")
 
   private def send[A](path: String, method: String, body: Option[String])(reply: String => Either[String, A]): Future[Either[String, A]] =
+    exchange(path, method, body)(reply, _ => None)
+
+  /** `instead` may answer a failure status itself; otherwise it's the server's words. */
+  private def exchange[A](path: String, method: String, body: Option[String])(
+    reply: String => Either[String, A], instead: Int => Option[Either[String, A]],
+  ): Future[Either[String, A]] =
     val init = new dom.RequestInit {}
     init.method = method.asInstanceOf[dom.HttpMethod]
     body.foreach { b =>
@@ -76,6 +167,8 @@ object Http:
       .flatMap(r => r.text().toFuture.map(text => (r.ok, r.status, text)))
       .map { (ok, status, text) =>
         if ok then reply(text)
-        else Left(text.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong ($status)."))
+        else instead(status).getOrElse(
+          Left(text.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong ($status)."))
+        )
       }
       .recover(_ => Left("Could not reach the server. Check your connection and try again."))

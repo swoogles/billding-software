@@ -14,12 +14,14 @@ object CentralAuthSpec extends ZIOSpecDefault:
   private val host = HostConfig(port = 8080, baseDomain = "localhost")
 
   /** A members-only app that says who it sees. */
-  private def echoApp(appName: String, sub: String, groups: Set[String], appAccess: Option[Access] = None, open: Set[String] = Set.empty): HostedApp =
+  private def echoApp(appName: String, sub: String, groups: Set[String], appAccess: Option[Access] = None, open: Set[String] = Set.empty,
+    visitors: Boolean = false): HostedApp =
     new HostedApp:
       val name      = appName
       val subdomain = sub
       val access    = appAccess.getOrElse(Access.Members(groups))
       override val publicPaths = open
+      override val openToVisitors = visitors
       def routes(context: AppContext) =
         ZIO.succeed(Routes(
           Method.GET / ""        -> handler((r: Request) => Response.text(
@@ -55,12 +57,14 @@ object CentralAuthSpec extends ZIOSpecDefault:
   private val family = echoApp("familyhello", "hello.family", Set("family"))
   private val club   = echoApp("club", "club", Set.empty, open = Set("/view.js"))
   private val signedIn = echoApp("conference", "conference", Set.empty, Some(Access.SignedIn))
+  private val readable = echoApp("show", "show", Set.empty, Some(Access.SignedIn), visitors = true)
 
   private val Family = "http://hello.family.localhost:8080"
   private val Club   = "http://club.localhost:8080"
   private val Open   = "http://open.localhost:8080"
   private val Auth   = "http://auth.localhost:8080"
   private val Conference = "http://conference.localhost:8080"
+  private val Show       = "http://show.localhost:8080"
   private val Home       = "http://localhost:8080"
 
   private val config = AuthConfig(
@@ -77,7 +81,7 @@ object CentralAuthSpec extends ZIOSpecDefault:
       store  <- GrantStore.inMemory(grants)
       ids    <- IdentityStore.inMemory()
       client <- Client.default.build.map(_.get[Client])
-      apps    = List(family, club, publicApp, signedIn, forwarder)
+      apps    = List(family, club, publicApp, signedIn, readable, forwarder)
       core   <- CentralAuth.make(host, config, store, ids, client, apps :+ Launcher.registration)
       clients <- CentralAuth.clients(core, client)
       routes <- Host.build(host, AuthApp(core, clients) :: Launcher(core, host, apps) :: apps, AuthGate(core))
@@ -483,6 +487,24 @@ object CentralAuthSpec extends ZIOSpecDefault:
         manifestText.contains("Billding Software"),
         worker.status == Status.Ok,
         icon.status == Status.Ok,
+      )
+    },
+    test("an app open to visitors serves them as nobody, and knows them once they sign in") {
+      for
+        (routes, _)    <- world(Map.empty)
+        b              <- browser(routes)
+        visitor        <- b.send(Request.get(URL.decode(s"$Show/").toOption.get)
+                            .addHeader(Header.Custom(SignedInUser.HeaderName, "bill@example.com")))
+        visitorText    <- text(visitor)
+        (loginPage, _) <- b.browse(s"$Show/auth/signin?return=%2F")
+        pending        <- text(loginPage).map(PendingField.findFirstMatchIn(_).map(_.group(1)).get)
+        afterLogin     <- b.postForm(s"$Auth/dev-login", "email" -> "dancer@example.com", "pending" -> pending)
+        (landed, _)    <- b.browse(location(afterLogin).get)
+        landedText     <- text(landed)
+      yield assertTrue(
+        visitor.status == Status.Ok,
+        visitorText == "show sees nobody", // a forged identity header is stripped
+        landedText == "show sees dancer@example.com",
       )
     },
     test("an app's public paths load without sign-in, as nobody, and nothing else does") {

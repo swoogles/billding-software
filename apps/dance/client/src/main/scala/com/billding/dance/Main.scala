@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{AppBar, Button, Pwa, Text, UserDoc}
+import com.billding.platform.client.{AppBar, Button, Pwa, SignIn, Text, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -17,7 +17,8 @@ import scala.util.Try
 object Main:
 
   def main(args: Array[String]): Unit =
-    Pwa.Offline.register()
+    // Visitors read the page signed out: a 401 means "not signed in", not "sign in now".
+    Pwa.Offline.register(signInOn401 = false)
     com.billding.platform.client.Page.render(Page.view)
 
   // ------------------------------------------------------------------------------------------
@@ -85,7 +86,7 @@ object Main:
     def view: HtmlElement =
       load()
       div(
-        AppBar("Move the Butte"),
+        AppBar.visitors("Move the Butte", saved.signedIn),
         onMountUnmountCallbackWithState(
           _ => dom.window.setInterval(() => now.set(js.Date.now()), 30 * 1000),
           (_, handle) => handle.foreach(dom.window.clearInterval),
@@ -99,6 +100,10 @@ object Main:
             case Some(_) => emptyNode
           },
           chooser,
+          child <-- saved.signedIn.combineWith(chosen).map((in, c) =>
+            if in || c.isEmpty then emptyNode
+            else Text.hint("Your picks are saved on this phone. ", a(href := SignIn.href, "Sign in"), " to keep them on all your devices.")
+          ),
           child <-- now.signal.combineWith(chosen).map((t, c) => pieceCards(t, c)),
           child <-- now.signal.combineWith(chosen).map((t, c) => nextUp(t, c)),
           schedule,

@@ -15,8 +15,10 @@ object DanceApp extends HostedApp:
   val subdomain = "dance"
   override val title       = "Move the Butte"
   override val description = "Countdown, schedule, videos and to-dos for the show"
-  // Anyone signed in (an emailed link is enough): the leaders' videos and notes stay off the open web.
+  // Anyone can read the page, so a shared link just works; saving your picks to your account
+  // takes signing in (an emailed link or Google is enough). Signed out, picks stay on the device.
   val access    = Access.SignedIn
+  override val openToVisitors = true
 
   val web = WebApp(
     folder          = "dance",

@@ -52,6 +52,13 @@ trait HostedApp:
     */
   def publicPaths: Set[String] = Set.empty
 
+  /** For an `Access.SignedIn` app whose pages anyone may read: someone with no session is let
+    * through as nobody (no `SignedInUser`) instead of being sent to sign in, and the app keeps its
+    * actions to the signed-in, answering 401 (`Requests.me`). The page's Sign in link
+    * (`/auth/signin`) signs them in and comes back. Someone signed in is recognized as usual.
+    */
+  def openToVisitors: Boolean = false
+
   /** Whether this app vouches for emailing a sign-in link to `email`, who is on the way to `path`
     * in it: one of its own people (a Secret Santa member), or someone holding a live invite link.
     * Without that, the auth server only emails links to admins, grant holders and people who have
