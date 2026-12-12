@@ -7,12 +7,6 @@ places (see the Move the Butte commits). Each item below removes copy-paste acro
 deploys), and **delete an item's section the moment it's live**. Delete this file when it's empty.
 Several sessions will work through it; this file is the handoff, so keep it current.
 
-## 4b. Leftovers from `context.database` (done 2026-12-11 for the seven apps)
-- OpenSpaces still opens its own Hikari pool (`apps/openspaces/.../db/DbConfig.scala`); move it to
-  `context.database("openspaces")` if its schema/search_path allow.
-- Optional: one pool for the whole host instead of one per app (needs `SET search_path` per
-  checkout; weigh cross-app contention first).
-
 ## 9. Client helpers (`platform/client`) — `UserDoc`, `Cached`, `Http.remove`, `Router` done 2026-12-11
 - Discuss still uses raw `dom.fetch` (15 calls) instead of `Http` (`Http.remove` handles a 204).
   Feasts' import keeps its own fetch on purpose (a 90 s abort for Claude).
@@ -24,3 +18,6 @@ Several sessions will work through it; this file is the handoff, so keep it curr
   platform/testkit (`LocalServer`, `Chromium`) when it is next touched.
 - `Router` (platform/client): Feasts and Lines use it. Sayings (hash views), Discuss and OpenSpaces
   still hand-roll pushState/popstate; move them when they're next touched.
+- One pool for the whole host instead of one per app (needs `SET search_path` per checkout;
+  weigh cross-app contention first). OpenSpaces now uses platform/db's pool but keeps its tables
+  in `public` with its own Flyway history; moving them to a schema means copying live data.

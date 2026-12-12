@@ -20,7 +20,7 @@ App **`openspaces`** (https://fly.io/apps/openspaces), deployed by hand from the
 | App name / region | `openspaces` / `iad` | `open-spaces` / `den` in `fly.toml` (either is fine; keep them consistent) |
 
 Likely cause: with no `DATABASE_URL` the app falls back to `localhost:5432` (dev defaults in
-`DbConfig.fromEnv`), which doesn't exist on the machine, so startup hangs on the connection pool and
+platform/db's `DbSettings.fromEnv`), which doesn't exist on the machine, so startup hangs on the connection pool and
 migrations and never binds port 8080. The missing GitHub secrets would fail next (`BackendAuth` reads
 them with `orDie`). 256 MB is also tight for this JVM (a local run used ~344 MiB).
 

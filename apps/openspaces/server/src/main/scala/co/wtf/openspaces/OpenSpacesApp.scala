@@ -145,7 +145,6 @@ object OpenSpacesApp extends HostedApp {
       AuthenticatedTicketService.layer,
       TicketRoutesApp.layer,
       // Database layers
-      DbConfig.layer,
       DataSourceLive.layer, // runs Flyway migrations before any repository uses it
       UserRepository.layer,
       RoomRepository.layer,

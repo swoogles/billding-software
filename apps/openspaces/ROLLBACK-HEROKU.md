@@ -18,9 +18,9 @@ account and config work only: no code changes and no data migration.
   `target/out/jvm/scala-<scalaVersion>/server/universal/stage` (the Procfile points there; update
   it when `scalaVersion` changes). Check that the Heroku sbt buildpack supports sbt 2 before relying
   on it.
-- **`DATABASE_URL`:** `DbConfig.parseDatabaseUrl` accepts Heroku's
+- **`DATABASE_URL`:** platform/db's `DbSettings.parseDatabaseUrl` accepts Heroku's
   `postgres://user:pass@host:5432/db` and Neon's `postgresql://…?sslmode=require`.
-  `DbConfigSpec` covers both.
+  `DbSettingsSpec` covers both.
 - **`PORT`:** the server reads it, which Heroku sets.
 - **Version:** `/api/version` uses `GIT_SHA`, falling back to Heroku's `HEROKU_SLUG_COMMIT`
   / `SOURCE_VERSION`.
