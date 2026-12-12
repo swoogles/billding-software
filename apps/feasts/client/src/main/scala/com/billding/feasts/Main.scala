@@ -1,6 +1,6 @@
 package com.billding.feasts
 
-import com.billding.platform.client.{AppBar, Cached, Http, Page, Pwa}
+import com.billding.platform.client.{AppBar, Cached, Http, Page, Pwa, Router}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -32,57 +32,43 @@ object Main:
     case other            => other
 
   private def parseRoute(): Route =
-    val path   = dom.window.location.pathname
-    val params = new dom.URLSearchParams(dom.window.location.search)
-    path.split("/").toList.filter(_.nonEmpty) match
-      case List("tags")          => Route.Tags
-      case List("recipes", "new") => Route.NewRecipe(Option(params.get("link")).filter(_.nonEmpty))
+    Router.segments() match
+      case List("tags")           => Route.Tags
+      case List("recipes", "new") => Route.NewRecipe(Router.param("link"))
       // Android's Share menu (see share_target in the manifest). Apps put the link in "url" or,
       // more often, inside "text", so any of the three will do.
       case List("share") =>
-        List("url", "text", "title").flatMap(k => Option(params.get(k))).flatMap(RecipeImport.findLink).headOption match
+        List("url", "text", "title").flatMap(Router.param).flatMap(RecipeImport.findLink).headOption match
           case Some(l) =>
             val to = Route.NewRecipe(Some(l))
             dom.window.history.replaceState(null, "", urlOf(to))
             to
           case None => Route.NothingShared
-      case List("recipes", id, "edit") => Route.EditRecipe(js.URIUtils.decodeURIComponent(id))
-      case List("recipes", id, "cook") => Route.Cook(js.URIUtils.decodeURIComponent(id))
-      case "recipes" :: id :: _  => Route.RecipePage(js.URIUtils.decodeURIComponent(id))
-      case _                     => Route.Home(Option(params.get("tag")).filter(_.nonEmpty), Option(params.get("q")).getOrElse(""))
+      case List("recipes", id, "edit") => Route.EditRecipe(id)
+      case List("recipes", id, "cook") => Route.Cook(id)
+      case "recipes" :: id :: _        => Route.RecipePage(id)
+      case _                           => Route.Home(Router.param("tag"), Router.param("q").getOrElse(""))
 
   private[feasts] def urlOf(route: Route): String = route match
-    case Route.Tags          => "/tags"
-    case Route.RecipePage(id) => s"/recipes/${js.URIUtils.encodeURIComponent(id)}"
-    case Route.NewRecipe(l)   => l.fold("/recipes/new")(u => s"/recipes/new?link=${js.URIUtils.encodeURIComponent(u)}")
+    case Route.Tags           => "/tags"
+    case Route.RecipePage(id) => s"/recipes/${Router.encode(id)}"
+    case Route.NewRecipe(l)   => Router.query("/recipes/new", "link" -> l)
     case Route.NothingShared  => "/share"
-    case Route.EditRecipe(id) => s"/recipes/${js.URIUtils.encodeURIComponent(id)}/edit"
-    case Route.Cook(id)       => s"/recipes/${js.URIUtils.encodeURIComponent(id)}/cook"
-    case Route.Home(tag, q) =>
-      val ps = List(tag.map(t => s"tag=${js.URIUtils.encodeURIComponent(t)}"), Option.when(q.nonEmpty)(s"q=${js.URIUtils.encodeURIComponent(q)}")).flatten
-      if ps.isEmpty then "/" else ps.mkString("/?", "&", "")
+    case Route.EditRecipe(id) => s"/recipes/${Router.encode(id)}/edit"
+    case Route.Cook(id)       => s"/recipes/${Router.encode(id)}/cook"
+    case Route.Home(tag, q)   => Router.query("/", "tag" -> tag, "q" -> Some(q))
 
-  private val route = Var(parseRoute())
+  private val route = Router[Route](() => parseRoute(), urlOf)
 
-  /** Moves to a page. `replace` for typing in search, so Back isn't one letter at a time. */
   private[feasts] def cooking: Boolean = route.now() match
     case Route.Cook(_) => true
     case _             => false
 
-  private[feasts] def go(next: Route, replace: Boolean = false): Unit =
-    if replace then dom.window.history.replaceState(null, "", urlOf(next))
-    else
-      dom.window.history.pushState(null, "", urlOf(next))
-      dom.window.scrollTo(0, 0)
-    route.set(next)
+  /** Moves to a page. `replace` for typing in search, so Back isn't one letter at a time. */
+  private[feasts] def go(next: Route, replace: Boolean = false): Unit = route.go(next, replace)
 
   /** An in-app link: a real href (so long-press and new tabs work) that navigates without a reload. */
-  private[feasts] def link(to: Route, mods: Modifier[HtmlElement]*): HtmlElement =
-    a(
-      href := urlOf(to),
-      onClick.filter(e => !(e.metaKey || e.ctrlKey || e.shiftKey)).preventDefault --> (_ => go(to)),
-      mods,
-    )
+  private[feasts] def link(to: Route, mods: Modifier[HtmlElement]*): HtmlElement = route.link(to, mods*)
 
   // ---- Recipes, kept on the phone ----
 
@@ -114,7 +100,6 @@ object Main:
     }
 
   def main(args: Array[String]): Unit =
-    dom.window.addEventListener("popstate", (_: dom.Event) => route.set(parseRoute()))
     dom.window.addEventListener("online", (_: dom.Event) => online.set(true))
     dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
     recipes.start()

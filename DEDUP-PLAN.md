@@ -13,8 +13,7 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 - Optional: one pool for the whole host instead of one per app (needs `SET search_path` per
   checkout; weigh cross-app contention first).
 
-## 9. Client helpers (`platform/client`) — `UserDoc` and `Cached` done 2026-12-11
-- A small router: Feasts, Lines, Sayings, Discuss and OpenSpaces hand-roll pushState/popstate.
+## 9. Client helpers (`platform/client`) — `UserDoc`, `Cached`, `Http.remove`, `Router` done 2026-12-11
 - Discuss still uses raw `dom.fetch` (15 calls) instead of `Http` (`Http.remove` handles a 204).
   Feasts' import keeps its own fetch on purpose (a 90 s abort for Claude).
 
@@ -23,3 +22,5 @@ Several sessions will work through it; this file is the handoff, so keep it curr
   needs invites.
 - OpenSpaces' `PlaywrightE2ESpec` still has its own server and Chromium setup; move it to
   platform/testkit (`LocalServer`, `Chromium`) when it is next touched.
+- `Router` (platform/client): Feasts and Lines use it. Sayings (hash views), Discuss and OpenSpaces
+  still hand-roll pushState/popstate; move them when they're next touched.

@@ -16,25 +16,24 @@ import scala.scalajs.js.Thenable.Implicits.*
 object Main:
   final case class Place(play: Option[String], mine: Option[String], as: Option[String], view: View, from: Option[Int], to: Option[Int]):
     def query: String =
-      val params = List(play.map("play" -> _), mine.map("mine" -> _), as.map("as" -> _), Some("view" -> view.id).filter(_ => view != View.Full),
-        from.map("from" -> _.toString), to.map("to" -> _.toString)).flatten
-      if params.isEmpty then "/" else params.map((k, v) => s"$k=${js.URIUtils.encodeURIComponent(v)}").mkString("?", "&", "")
+      Router.query("/", "play" -> play, "mine" -> mine, "as" -> as, "view" -> Some(view.id).filter(_ => view != View.Full),
+        "from" -> from.map(_.toString), "to" -> to.map(_.toString))
 
   object Place:
     def fromUrl(): Place =
-      val p = new dom.URLSearchParams(dom.window.location.search)
-      def get(k: String) = Option(p.get(k)).filter(_.nonEmpty)
+      def get(k: String) = Router.param(k)
       Place(get("play"), get("mine"), get("as"), View.fromId(get("view").getOrElse("full")), get("from").flatMap(_.toIntOption), get("to").flatMap(_.toIntOption))
 
-  val place  = Var(Place.fromUrl())
+  /** Where you are. A new script is loaded when you move to one; the same script just re-renders. */
+  val place = Router[Place](
+    () => Place.fromUrl(),
+    _.query,
+    onChange = (before, next) => if next.play != before.play || next.mine != before.mine then load(next),
+    scrollTop = false,
+  )
   val script = Var(Option.empty[Either[String, Script]])
 
-  /** Goes somewhere: a new script is loaded; the same script just re-renders. */
-  def go(next: Place, push: Boolean = true): Unit =
-    val before = place.now()
-    place.set(next)
-    if push then dom.window.history.pushState(null, "", next.query) else dom.window.history.replaceState(null, "", next.query)
-    if next.play != before.play || next.mine != before.mine then load(next)
+  def go(next: Place, push: Boolean = true): Unit = place.go(next, replace = !push)
 
   def load(at: Place): Unit =
     script.set(None)
@@ -50,7 +49,6 @@ object Main:
   def main(args: Array[String]): Unit =
     // Public pages: a 401 from "your scripts" just means not signed in, not a reason to go sign in.
     Pwa.Offline.register(signInOn401 = false)
-    dom.window.addEventListener("popstate", (_: dom.Event) => go(Place.fromUrl(), push = false))
     load(place.now())
     Page.render(div(
       AppBar("Lines"),
