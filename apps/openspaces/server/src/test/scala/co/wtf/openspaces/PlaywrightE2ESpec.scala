@@ -268,9 +268,9 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
                         for
                           _ <- authenticate(page, "e2e-events-user")
                           _ <- goToApp(page)
-                          _ <- waitForElement(page, ".BottomNav", 15.seconds)
-                          _ <- waitUntil(page, _.contains("BottomNav-tab--create"), "plus button", maxDuration = 5.seconds)
-                          _ <- clickElement(page, ".BottomNav-tab--create")
+                          _ <- waitForElement(page, ".bottom-tabs", 15.seconds)
+                          _ <- waitUntil(page, _.contains("bottom-tab-create"), "plus button", maxDuration = 5.seconds)
+                          _ <- clickElement(page, ".bottom-tab-create")
                           _ <- waitForElement(page, ".CreateSheet--open", 5.seconds)
                           _ <- clickElement(page, ".CreateSheet-typeBtn:has-text('Activity')")
                           _ <- waitForElement(page, ".CreateSheet-form", 5.seconds)
@@ -301,9 +301,9 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
                  for
                    _ <- authenticate(appPage, "e2e-live-user")
                    _ <- goToApp(appPage)
-                   _ <- waitForElement(appPage, ".BottomNav", 15.seconds)
-                   _ <- waitUntil(appPage, _.contains("BottomNav-tab--create"), "plus button", maxDuration = 5.seconds)
-                   _ <- clickElement(appPage, ".BottomNav-tab--create")
+                   _ <- waitForElement(appPage, ".bottom-tabs", 15.seconds)
+                   _ <- waitUntil(appPage, _.contains("bottom-tab-create"), "plus button", maxDuration = 5.seconds)
+                   _ <- clickElement(appPage, ".bottom-tab-create")
                    _ <- waitForElement(appPage, ".CreateSheet--open", 5.seconds)
                    _ <- clickElement(appPage, ".CreateSheet-typeBtn:has-text('Activity')")
                    _ <- waitForElement(appPage, ".CreateSheet-form", 5.seconds)
@@ -373,7 +373,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           _ <- goToApp(page)
           result <- ZIO.attemptBlocking {
             // Wait for page to load
-            page.waitForSelector(".BottomNav",
+            page.waitForSelector(".bottom-tabs",
               new com.microsoft.playwright.Page.WaitForSelectorOptions().setTimeout(10000))
 
             // Fetch /ticket from the browser the way the client does: the session cookie travels
@@ -415,8 +415,8 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           // 1. User is authenticated (cookies were set)
           // 2. JavaScript has loaded and executed
           // 3. WebSocket connection established and initial state received
-          // The BottomNav only renders when hasAuthCookies is true
-          _ <- waitForElement(page, ".BottomNav", 15.seconds)
+          // The bottom-tabs only renders when hasAuthCookies is true
+          _ <- waitForElement(page, ".bottom-tabs", 15.seconds)
 
           // Wait for server data to appear in the UI (retries until condition met)
           // These are discussion topics from DiscussionState.exampleWithDiscussions
@@ -433,7 +433,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           )
 
           // Verify UI elements are present
-          result = content.contains("BottomNav") && content.contains("TopicCard")
+          result = content.contains("bottom-tabs") && content.contains("TopicCard")
         yield assertTrue(result)
       }
     },
@@ -447,8 +447,8 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           _ <- goToApp(page)
 
           // Wait for Topics view to load with topic cards
-          _ <- waitForElement(page, ".BottomNav", 15.seconds)
-          _ <- clickElement(page, ".BottomNav-tab:has-text('Topics')")
+          _ <- waitForElement(page, ".bottom-tabs", 15.seconds)
+          _ <- clickElement(page, ".bottom-tab:has-text('Topics')")
           _ <- waitForElement(page, ".TopicCard", 10.seconds)
 
           // Verify no topic has "interested" state yet (user hasn't voted)
@@ -500,18 +500,18 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           _ <- goToApp(page)
 
           // Wait for bottom nav (indicates app is ready and WebSocket connected)
-          _ <- waitForElement(page, ".BottomNav", 15.seconds)
+          _ <- waitForElement(page, ".bottom-tabs", 15.seconds)
 
           // Wait for WebSocket to be ready (connection status indicator or just a brief moment)
           _ <- waitUntil(
             page,
-            _.contains("BottomNav-tab--create"),
+            _.contains("bottom-tab-create"),
             "plus button to be clickable",
             maxDuration = 5.seconds,
           )
 
           // Click the plus button to open CreateSheet
-          _ <- clickElement(page, ".BottomNav-tab--create")
+          _ <- clickElement(page, ".bottom-tab-create")
 
           // Wait for CreateSheet to open
           _ <- waitForElement(page, ".CreateSheet--open", 5.seconds)
@@ -547,7 +547,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           )
 
           // Navigate to Schedule view
-          _ <- clickElement(page, ".BottomNav-tab:has-text('Schedule')")
+          _ <- clickElement(page, ".bottom-tab:has-text('Schedule')")
 
           // Wait for activity to appear in the schedule (retries until found)
           content <- waitUntil(

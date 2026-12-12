@@ -991,24 +991,6 @@ button {
     justify-content: flex-end;
 }
 
-/* Legacy ViewToggle - keeping for reference, replaced by BottomNav */
-.ViewToggle {
-    display: none;
-}
-
-/* ============================================
-   Bottom Navigation Bar (Unified)
-   ============================================ */
-
-/* Admin toggles in header - compact row */
-.AdminToggles {
-    padding: 0 var(--pad-lg);
-}
-
-.AdminToggles:empty {
-    display: none;
-}
-
 .SlackThreadLink {
     display: inline-flex;
     margin-left: var(--pad-sm);
@@ -2113,87 +2095,6 @@ button {
    CreateSheet - Unified Bottom Sheet
    ============================================ */
 
-.CreateSheet {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    pointer-events: none;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-}
-
-.CreateSheet--open {
-    pointer-events: auto;
-}
-
-.CreateSheet-backdrop {
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    opacity: 0;
-    transition: opacity 0.3s ease;
-}
-
-.CreateSheet--open .CreateSheet-backdrop {
-    opacity: 1;
-}
-
-.CreateSheet-content {
-    position: relative;
-    background: var(--color-white);
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding: var(--pad-md) var(--pad-lg) var(--pad-xl);
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
-    transform: translateY(100%);
-    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    max-height: 80vh;
-    overflow-y: auto;
-}
-
-.CreateSheet--open .CreateSheet-content {
-    transform: translateY(0);
-}
-
-.CreateSheet-handle {
-    width: 40px;
-    height: 4px;
-    background: var(--color-border-strong);
-    border-radius: 2px;
-    margin: 0 auto var(--pad-md);
-}
-
-.CreateSheet-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: var(--pad-lg);
-}
-
-.CreateSheet-title {
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    color: var(--color-text);
-}
-
-.CreateSheet-closeBtn {
-    width: 32px;
-    height: 32px;
-    border: none;
-    background: var(--color-gray-100);
-    border-radius: var(--radius-full);
-    font-size: 16px;
-    color: var(--color-text-muted);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.CreateSheet-closeBtn:hover {
-    background: var(--color-gray-200);
-}
-
 /* Type selector grid */
 .CreateSheet-typeSelector {
     display: grid;
@@ -2421,3 +2322,4 @@ button {
 }
 .Banner .bar-links { gap: 0.5rem; }
 .Banner .connection-indicator-dot { margin-left: 2px; }
+.Banner .SlackLinkButton--unlinked .SlackIcon { width: 20px; height: 20px; }

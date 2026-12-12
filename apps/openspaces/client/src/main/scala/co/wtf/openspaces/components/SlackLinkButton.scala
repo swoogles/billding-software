@@ -1,50 +1,56 @@
 package co.wtf.openspaces.components
 
 import com.raquo.laminar.api.L.{*, given}
-import com.jamesward.tailwind4s.tw
+import org.scalajs.dom
 
-/** Button component for linking/unlinking Slack account.
-  * Shows "Connect Slack" when not linked, "Slack Connected" with unlink option when linked.
+import scala.concurrent.ExecutionContext.Implicits.global
+import scala.scalajs.js.Thenable.Implicits.*
+
+/** Linking a Slack account: a round Slack button in the bar until it's linked (the prompt), and
+  * the state with Unlink in Settings.
   */
 object SlackLinkButton:
-  def apply(
-    username: Signal[String],
-    slackLinked: Signal[Boolean],
-  ): HtmlElement =
+  private def authHref(user: String) = s"/slack/auth?github_username=$user"
+
+  /** In the bar: only while Slack isn't linked. */
+  def apply(username: Signal[String], slackLinked: Signal[Boolean]): Modifier[HtmlElement] =
+    child <-- slackLinked.map {
+      case true => emptyNode
+      case false =>
+        a(
+          cls := "bar-icon SlackLinkButton--unlinked",
+          href <-- username.map(authHref),
+          title := "Connect Slack to get @mentions",
+          aria.label := "Connect Slack",
+          img(src := "/icons/slack.svg", cls := "SlackIcon", alt := "", widthAttr := 20, heightAttr := 20),
+        )
+    }
+
+  /** In Settings: whether it's linked, and the way to link or unlink. */
+  def settings(username: Signal[String], slackLinked: Signal[Boolean]): HtmlElement =
     div(
       cls := "SlackLinkButton",
-      child <-- Signal.combine(username, slackLinked).map { case (user, linked) =>
+      child <-- username.combineWith(slackLinked).map { (user, linked) =>
         if linked then
           div(
-            cls := "SlackLinkButton--linked",
-            cls := tw"flex items-center gap-1.5 rounded-full bg-night-50 py-1 pr-1 pl-2.5 text-xs text-night-700",
-            img(src := "/icons/slack.svg", cls := "SlackIcon", cls := tw"size-4"),
-            span("Slack"),
+            cls := "SlackLinkButton--linked settings-toggle",
+            span(cls := "settings-toggle-text", span("Linked"), span(cls := "hint", "@mentions reach you in Slack.")),
             button(
-              cls := "SlackLinkButton-unlink",
-              cls := tw"rounded-full bg-white px-2 py-0.5 text-[11px] text-night-500 shadow-sm",
+              typ := "button",
+              cls := "button small SlackLinkButton-unlink",
               "Unlink",
               onClick --> { _ =>
-                // POST to /slack/unlink endpoint
-                org.scalajs.dom.fetch(
-                  s"/slack/unlink?github_username=$user",
-                  new org.scalajs.dom.RequestInit {
-                    method = org.scalajs.dom.HttpMethod.POST
-                  }
-                )
-                // Refresh the page to update status
-                org.scalajs.dom.window.location.reload()
-              }
-            )
+                dom.fetch(s"/slack/unlink?github_username=$user", new dom.RequestInit { method = dom.HttpMethod.POST })
+                  .toFuture
+                  .onComplete(_ => dom.window.location.reload())
+              },
+            ),
           )
         else
-          a(
-            href <-- username.map(u => s"/slack/auth?github_username=$u"),
-            cls := "SlackLinkButton--unlinked",
-            cls := tw"flex items-center gap-1.5 rounded-full border border-night-100 bg-white py-1.5 pr-3 pl-2 text-xs font-semibold text-night-700 no-underline shadow-sm active:scale-95",
-            title := "Connect Slack to get @mentions",
-            img(src := "/icons/slack.svg", cls := "SlackIcon", cls := tw"size-4"),
-            span("Connect Slack"),
+          div(
+            cls := "settings-toggle",
+            span(cls := "settings-toggle-text", span("Not linked"), span(cls := "hint", "Link Slack to get @mentions.")),
+            a(cls := "button small", href := authHref(user), "Connect Slack"),
           )
-      }
+      },
     )

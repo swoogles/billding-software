@@ -523,7 +523,7 @@ object LinearScheduleView:
           }
         },
       ),
-      // Note: Jump to Now and Add Activity buttons moved to BottomNav
+      // Note: Jump to Now and Add Activity live in the bottom tabs (ViewToggle)
     )
 
 /** Each time slot in the day's list: a white panel. */

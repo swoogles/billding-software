@@ -10,8 +10,9 @@ import scala.scalajs.js
 import scala.scalajs.js.Thenable.Implicits.*
 
 /** The bar across the top of every app (styled by platform/pwa's /platform.css): the app's icon
-  * and name, then "Update app" when a release is waiting, the way back to every app, anything
-  * the app adds, and Sign out.
+  * and name, then the app's [[Settings]] gear (when it passes one among `extra`), Share, "Update
+  * app" when a release is waiting, anything else the app adds, the way back to every app, and
+  * Sign out. Round icon buttons an app adds take `cls := "bar-icon"` to match.
   */
 object AppBar:
   /** `home` is where the wordmark goes; `extra` sits just before "All apps". */
@@ -44,14 +45,17 @@ object AppBar:
   private def bar(
     wordmark: HtmlElement, canUpdate: Signal[Boolean], signedIn: Signal[Boolean], signInOffered: Boolean, extra: Seq[Modifier[HtmlElement]],
   ): HtmlElement =
+    // An app's Settings goes first, right after its name; everything else it adds comes later.
+    val settings = extra.collect { case s: Settings => s }
     headerTag(
       cls := "bar",
       wordmark,
       span(
         cls := "bar-links",
+        settings.map(_.button),
         ShareApp.button,
         Pwa.Offline.updateButton(canUpdate),
-        extra,
+        extra.filterNot(_.isInstanceOf[Settings]),
         AllApps.link(cls := "link"),
         child <-- signedIn.map {
           case true                  => SignOut.link(cls := "link", "Sign out")
@@ -96,7 +100,7 @@ object ShareApp:
     val bt = com.raquo.laminar.api.L.button
     bt(
       tpe := "button",
-      cls := "share-app",
+      cls := "bar-icon share-app",
       title := "Share a link to this app",
       aria.label := "Share a link to this app",
       Svg.share,

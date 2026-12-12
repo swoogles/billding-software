@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, Notice, Pwa, SignIn, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, SignIn, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -10,9 +10,9 @@ import scala.concurrent.ExecutionContext.Implicits.global
 import scala.scalajs.js
 import scala.util.Try
 
-/** Move the Butte: the countdown, then everything for the pieces you've picked — what's next,
-  * rehearsals left, the schedule, videos, to-dos and links. The schedule is Butte (shared code);
-  * only your picks are saved, to the server and on the device.
+/** Move the Butte, in three tabs: Home (the countdown, what's next, to-dos), Videos (and links)
+  * and Schedule. Settings (the gear) says which pieces you're in and which the page shows. The
+  * schedule is Butte (shared code); only your picks are saved, to the server and on the device.
   */
 object Main:
 
@@ -88,16 +88,21 @@ object Main:
     private val chosen: Signal[Set[String]] = prefs.map(_.map(_.pieces).getOrElse(Set.empty)).distinct
 
     // --- which pieces the page shows -------------------------------------------------------
-    // "Your pieces" (saved) says what you're in; the Showing row narrows the view for now, kept
-    // on this device only. It remembers what's switched off, so a new piece shows up switched on.
+    // Performing (saved) says what you're in. Showing narrows the view, on this device only: a
+    // piece shows if you're in it (every piece, before you pick, and for leaders) unless you've
+    // switched it here. Changing Performing forgets the switch, so a new piece shows up shown.
 
-    private val HiddenKey = "dance.hidden-pieces"
-    private val hidden = Var(
-      Try(Option(dom.window.localStorage.getItem(HiddenKey)).flatMap(_.fromJson[Set[String]].toOption)).toOption.flatten.getOrElse(Set.empty[String])
+    private val ShowingKey = "dance.showing"
+    private val OldHiddenKey = "dance.hidden-pieces"
+    private def stored(key: String): Option[String] = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
+    private val switched = Var(
+      stored(ShowingKey).flatMap(_.fromJson[Map[String, Boolean]].toOption)
+        .orElse(stored(OldHiddenKey).flatMap(_.fromJson[Set[String]].toOption).map(_.map(_ -> false).toMap))
+        .getOrElse(Map.empty[String, Boolean])
     )
-    private def toggle(id: String): Unit =
-      hidden.update(h => if h(id) then h - id else h + id)
-      Try(dom.window.localStorage.setItem(HiddenKey, hidden.now().toJson)): Unit
+    private def switch(f: Map[String, Boolean] => Map[String, Boolean]): Unit =
+      switched.update(f)
+      Try(dom.window.localStorage.setItem(ShowingKey, switched.now().toJson)): Unit
 
     private lazy val canEdit: Signal[Boolean] = videoList.signal.map(_.flatMap(_.toOption).exists(_.canEdit)).distinct
 
@@ -107,55 +112,93 @@ object Main:
     }
 
     /** The pieces whose dates, videos, to-dos and links the page shows. */
-    private lazy val shown: Signal[Set[String]] = available.combineWith(hidden.signal).map((a, h) => a.map(_.id).toSet -- h).distinct
+    private lazy val shown: Signal[Set[String]] = chosen.combineWith(canEdit, switched.signal).map { (c, edit, sw) =>
+      Butte.pieces.map(_.id).filter(id => sw.getOrElse(id, edit || c.isEmpty || c(id))).toSet
+    }.distinct
+
+    private def perform(id: String, on: Boolean): Unit =
+      change(p => p.copy(pieces = if on then p.pieces + id else p.pieces - id))
+      switch(_ - id)
 
     /** A piece's name in its own color, the same everywhere on the page. */
     private def tag(p: Piece): HtmlElement = span(cls := s"pill piece-tag piece-${p.id}", p.name)
 
-    private def showing: HtmlElement =
-      // The row itself, not a wrapper, so it sticks for the whole page rather than its own box.
-      div(cls := "showing", role := "group", aria.label := "Pieces to show",
-        display <-- available.map(ps => if ps.size < 2 then "none" else ""),
-        span(cls := "showing-label", "Showing"),
-        children <-- available.map(_.map(p =>
-          button(typ := "button", cls := s"showing-chip piece-${p.id}",
-            aria.pressed <-- hidden.signal.map(h => (!h(p.id)).toString),
-            child.text <-- hidden.signal.map(h => if h(p.id) then p.name else s"✓ ${p.name}"),
-            onClick --> (_ => toggle(p.id)))
-        )),
-      )
+    private lazy val settings: Settings = Settings()(
+      Settings.section("Your pieces",
+        Text.hint("Performing is saved to you. Showing is just this device: which pieces' dates, videos and to-dos you see."),
+        Settings.checkTable(
+          List("Performing", "Showing"),
+          Butte.pieces.map(piece =>
+            Settings.Row(piece.name,
+              if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}",
+              List(
+                Settings.Cell(chosen.map(_(piece.id)), on => perform(piece.id, on)),
+                Settings.Cell(shown.map(_(piece.id)), on => switch(_ + (piece.id -> on))),
+              ),
+              cls := s"piece-${piece.id}",
+            )
+          ),
+        ),
+        child <-- saved.signedIn.map(in =>
+          if in then emptyNode
+          else Text.hint("Your picks are saved on this device. ", a(href := SignIn.href, "Sign in"), " to keep them on all your devices.")
+        ),
+      ),
+    )
+
+    // --- the tabs --------------------------------------------------------------------------
+
+    private enum Part:
+      case Home, Videos, Schedule
+    private val tabs = HashTabs(Part.values.toList, _.toString.toLowerCase)
 
     def view: HtmlElement =
       load()
       div(
-        AppBar.visitors("Move the Butte", saved.signedIn),
+        AppBar.visitors("Move the Butte", saved.signedIn, settings),
         onMountUnmountCallbackWithState(
           _ => dom.window.setInterval(() => now.set(js.Date.now()), 30 * 1000),
           (_, handle) => handle.foreach(dom.window.clearInterval),
         ),
         mainTag(
           cls := "butte",
-          child <-- now.signal.map(countdown),
           notice.view,
-          child <-- prefs.map {
-            case None    => Text.muted("Loading…")
-            case Some(_) => emptyNode
+          child <-- tabs.signal.map {
+            case Part.Home     => home
+            case Part.Videos   => div(videos, links)
+            case Part.Schedule => div(
+              child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
+              schedule,
+              Text.muted(cls := "footer",
+                s"Updated ${long(Butte.updated)}. News lands in the WhatsApp group first; this page is the tidy version."),
+            )
           },
-          chooser,
-          child <-- saved.signedIn.combineWith(chosen).map((in, c) =>
-            if in || c.isEmpty then emptyNode
-            else Text.hint("Your picks are saved on this phone. ", a(href := SignIn.href, "Sign in"), " to keep them on all your devices.")
-          ),
-          showing,
-          child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
-          child <-- now.signal.combineWith(shown).map((t, sh) => nextUp(t, sh)),
-          schedule,
-          videos,
-          todos,
-          links,
-          Text.muted(cls := "footer",
-            s"Updated ${long(Butte.updated)}. News lands in the WhatsApp group first; this page is the tidy version."),
         ),
+        BottomTabs(
+          BottomTabs.Tab("Home", "🏠", tabs.is(Part.Home), () => tabs.go(Part.Home)),
+          BottomTabs.Tab("Videos", "🎬", tabs.is(Part.Videos), () => tabs.go(Part.Videos)),
+          BottomTabs.Tab("Schedule", "📅", tabs.is(Part.Schedule), () => tabs.go(Part.Schedule)),
+        ),
+      )
+
+    private def home: HtmlElement =
+      div(
+        child <-- now.signal.map(countdown),
+        child <-- prefs.map {
+          case None                    => Text.muted("Loading…")
+          case Some(p) if !p.chosen    => pickPrompt
+          case Some(_)                 => emptyNode
+        },
+        child <-- now.signal.combineWith(shown).map((t, sh) => nextUp(t, sh)),
+        todos,
+      )
+
+    /** Before someone has said which pieces they're in. */
+    private def pickPrompt: HtmlElement =
+      Card(cls := "pick-prompt",
+        h3("Which pieces are you in?"),
+        Text.muted("Pick yours and the page shows just their dates, videos and to-dos."),
+        Actions(Button.primary("Pick your pieces", onClick --> (_ => settings.open()))),
       )
 
     // --- the countdown ---------------------------------------------------------------------
@@ -176,26 +219,6 @@ object Main:
             div(cls := "label", if n <= 1 then show.title else what),
             div(cls := "sub", s"${day(ms(show.start))} · call ${time(ms(show.start))} · ${show.place.name}"),
           )
-
-    // --- which pieces you're in ------------------------------------------------------------
-
-    private def chooser: HtmlElement =
-      div(cls := "chooser",
-        child <-- prefs.map(p =>
-          if p.exists(!_.chosen) then h2(cls := "ask", "Which pieces are you in?") else h2("Your pieces")),
-        div(cls := "picks",
-          Butte.pieces.map { piece =>
-            label(cls := "pick",
-              cls <-- chosen.map(c => if c(piece.id) then "on" else ""),
-              input(typ := "checkbox",
-                checked <-- chosen.map(_(piece.id)),
-                onClick.mapToChecked --> (on => change(p => p.copy(pieces = if on then p.pieces + piece.id else p.pieces - piece.id)))),
-              span(cls := "pick-name", piece.name),
-              span(cls := "pick-when", if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}"),
-            )
-          },
-        ),
-      )
 
     // --- rehearsals left, per piece --------------------------------------------------------
 
@@ -244,7 +267,7 @@ object Main:
           val (done, coming) = mine.partition(e => ms(e.end) <= t)
           val listed = if past then mine else coming
           div(
-            if c.isEmpty then Text.hint("Showing every piece's rehearsals. Pick yours above to see only those.") else emptyNode,
+            if c.isEmpty then Text.hint("Showing every piece's rehearsals. ", button(typ := "button", cls := "text-button", "Pick your pieces", onClick --> (_ => settings.open())), " to see only yours.") else emptyNode,
             listed.groupBy(e => month(ms(e.start))).toList.sortBy((_, es) => es.head.start).map { (m, es) =>
               div(cls := "month",
                 h3(m),

@@ -16,8 +16,8 @@ object NameBadge:
     soundMuted: Var[Boolean],
     sendLocationAction: LocationAction => Unit,
   ) =
-    // The shared app bar (platform/client): the logo is the way home, OpenSpaces' own controls
-    // sit before All apps and Sign out.
+    // The shared app bar (platform/client): the logo is the way home, then Settings; OpenSpaces'
+    // own controls sit before All apps and Sign out.
     com.billding.platform.client.AppBar.withWordmark(
       a(
         href := "/",
@@ -31,18 +31,18 @@ object NameBadge:
           alt := "",
         ),
       ),
+      settings(soundMuted),
       span(
         cls := "UserProfileSection",
         cls := tw"flex min-w-0 items-center gap-0.5",
-        // Slack link button - prominent call to action for unlinked users
+        // Connect Slack, until it's linked (then it's in Settings)
         SlackLinkButton(name.signal.map(_.unwrap), AppState.slackLinked.signal),
         // Location sharing toggle button
         button(
-          cls := "location-toggle",
-          cls := HeaderIcon,
-          cls <-- AppState.locationSharingEnabled.signal.map { sharing =>
-            if sharing then "location-toggle--active " + tw"bg-sunrise-100" else ""
-          },
+          typ := "button",
+          cls := "bar-icon location-toggle",
+          cls("location-toggle--active") <-- AppState.locationSharingEnabled.signal,
+          aria.pressed <-- AppState.locationSharingEnabled.signal.map(_.toString),
           title <-- AppState.locationSharingEnabled.signal.combineWith(AppState.sharersCount).map {
             case (sharing, count) =>
               if sharing then s"Sharing your location (${count} people sharing)"
@@ -65,36 +65,35 @@ object NameBadge:
               dom.window.alert("Location services are not available in this browser.")
           },
         ),
-        // Sound toggle button
-        button(
-          cls := "sound-toggle",
-          cls := HeaderIcon,
-          cls <-- soundMuted.signal.map { muted =>
-            if muted then "sound-toggle--muted " + tw"opacity-60" else ""
-          },
-          title <-- soundMuted.signal.map { muted =>
-            if muted then "Sound off - click to enable"
-            else "Sound on - click to mute"
-          },
-          aria.label <-- soundMuted.signal.map { muted =>
-            if muted then "Enable sound effects"
-            else "Mute sound effects"
-          },
-          child.text <-- soundMuted.signal.map { muted =>
-            if muted then "🔇" else "🔊"
-          },
-          onClick --> Observer { _ =>
-            soundMuted.update(!_)
-          },
-        ),
         // Connection status indicator dot
         ConnectionStatusIndicator.dot(connectionState),
       ),
     ).amend(cls := "Banner")
 
-  /** The header's round emoji buttons. */
-  private val HeaderIcon =
-    tw"grid size-8 place-items-center rounded-full text-base leading-none transition hover:bg-night-50 active:scale-95"
+  /** OpenSpaces' settings, behind the gear in the bar: sound for everyone, admin switches for admins. */
+  private def settings(soundMuted: Var[Boolean]) =
+    import com.billding.platform.client.Settings
+    Settings()(
+      Settings.section(
+        "Slack",
+        SlackLinkButton.settings(AppState.name.signal.map(_.unwrap), AppState.slackLinked.signal),
+      ),
+      Settings.section(
+        "Sound",
+        Settings.toggle("Sound effects", soundMuted.signal.map(!_), on => soundMuted.set(!on)),
+      ),
+      child <-- AppState.isAdmin.map {
+        case false => emptyNode
+        case true =>
+          Settings.section(
+            "Admin",
+            Settings.toggle("Admin mode", AppState.adminModeEnabled.signal, AppState.adminModeEnabled.set,
+              hint = "Show the admin controls on the page."),
+            Settings.toggle("Loading preview", AppState.showLoadingPreview.signal, LoadingPreviewToggle.set,
+              hint = "Show the loading screen over the page."),
+          )
+      },
+    )
 
   /** Banner logo only (for simpler contexts) */
   def logo() =
@@ -105,41 +104,11 @@ object NameBadge:
         ),
     )
 
-/** Admin-only switches under the bar, as platform.css's toggle chips. */
-object AdminModeToggle:
-  def apply(
-    $isAdmin: Signal[Boolean],
-    adminModeEnabled: Var[Boolean],
-  ) =
-    button(
-      typ := "button",
-      cls := "chip",
-      display <-- $isAdmin.map(if _ then "inline-flex" else "none"),
-      aria.pressed <-- adminModeEnabled.signal.map(_.toString),
-      onClick --> (_ => adminModeEnabled.update(!_)),
-      "Admin mode",
-    )
-
+/** The loading screen over the page, shown on purpose (admins, from Settings). */
 object LoadingPreviewToggle:
-  import org.scalajs.dom
-
-  def apply(
-    $isAdmin: Signal[Boolean],
-    showLoadingPreview: Var[Boolean],
-  ) =
-    button(
-      typ := "button",
-      cls := "chip",
-      display <-- $isAdmin.map(if _ then "inline-flex" else "none"),
-      aria.pressed <-- showLoadingPreview.signal.map(_.toString),
-      onClick --> { _ =>
-        val checked = !showLoadingPreview.now()
-        showLoadingPreview.set(checked)
-        // Toggle the loading screen visibility
-        Option(dom.document.getElementById("loading-screen")).foreach { el =>
-          if checked then el.classList.remove("loading-screen--hidden")
-          else el.classList.add("loading-screen--hidden")
-        }
-      },
-      "Loading preview",
-    )
+  def set(show: Boolean): Unit =
+    AppState.showLoadingPreview.set(show)
+    Option(dom.document.getElementById("loading-screen")).foreach { el =>
+      if show then el.classList.remove("loading-screen--hidden")
+      else el.classList.add("loading-screen--hidden")
+    }

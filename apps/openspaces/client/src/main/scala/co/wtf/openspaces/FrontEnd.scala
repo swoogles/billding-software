@@ -14,7 +14,7 @@ import co.wtf.openspaces.hackathon.*
 
 // Import extracted utilities
 import co.wtf.openspaces.util.{SlotPositionTracker, SwapAnimationState, MenuPositioning, ScrollPreserver}
-import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, AdminModeToggle, LoadingPreviewToggle, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, ReplayView, AppView, PendingApprovalBanner, UserManagementView}
+import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, ReplayView, AppView, PendingApprovalBanner, UserManagementView}
 import co.wtf.openspaces.components.schedule.CalendarDayView
 import co.wtf.openspaces.components.discussions.DiscussionSubview
 import co.wtf.openspaces.components.discussions.TopicSubmission
@@ -641,16 +641,10 @@ object FrontEnd extends ZIOAppDefault{
             else
               emptyNode
           },
-          // Name badge and sound toggle at the top
+          // The app bar, with Settings (sound, admin switches)
           NameBadge(name, connectionStatus.state, soundMuted, sendLocationAction),
           // Under the bar, for people not approved yet.
           PendingApprovalBanner(),
-          // Admin mode toggles (only visible to admins, compact in header)
-          div(
-            cls := "AdminToggles chips",
-            AdminModeToggle(isAdmin, adminModeEnabled),
-            LoadingPreviewToggle(isAdmin, AppState.showLoadingPreview),
-          ),
           // Admin controls (only visible when admin AND admin mode enabled)
           AdminControls(
             isAdmin.combineWith(adminModeEnabled.signal).map { case (admin, enabled) => admin && enabled },

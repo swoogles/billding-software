@@ -12,15 +12,8 @@
 .hero .label { font-size: 1.05rem; font-weight: 600; opacity: 0.95; }
 .hero .sub { margin-top: 0.35rem; font-size: 0.9rem; opacity: 0.85; }
 
-.chooser h2 { margin-top: 0.8rem; }
-.chooser h2.ask { color: var(--accent); }
-.picks { display: grid; gap: 0.5rem; }
-.pick { display: grid; grid-template-columns: auto 1fr; column-gap: 0.6rem; align-items: center; cursor: pointer;
-  border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 0.6rem 0.8rem; min-height: var(--tap); }
-.pick input { grid-row: span 2; width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
-.pick-name { font-weight: 700; }
-.pick-when { color: var(--muted); font-size: 0.85rem; }
-.pick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.card.pick-prompt { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.card.pick-prompt .actions { margin-bottom: 0; }
 
 .pieces { margin-top: 0.8rem; }
 .card.piece { display: flex; gap: 0.9rem; align-items: center; }
@@ -43,18 +36,13 @@
 .event.show .what strong, .event.dress .what strong { color: var(--accent); }
 .event.past { opacity: 0.5; }
 .pill.must { color: var(--must); border-color: var(--must); background: transparent; }
-/* Each piece's color, on its tags and its Showing button. */
+/* Each piece's color, on its tags and in Settings. */
 .piece-uprising { --piece: var(--uprising); }
 .piece-roller-disco { --piece: var(--disco); }
 .pill.piece-tag { color: var(--piece, var(--accent)); border-color: var(--piece, var(--accent)); background: transparent; }
 
-/* Showing: which pieces' dates, videos, to-dos and links the page shows. Sticks under the bar. */
-.showing { position: sticky; top: calc(var(--tap) + 1rem + 1px + var(--safe-top)); z-index: 5; display: flex; flex-wrap: wrap;
-  align-items: center; gap: 0.5rem; margin: 0.8rem -1rem 0; padding: 0.5rem 1rem; background: var(--bg); border-bottom: 1px solid var(--line); }
-.showing-label { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-.showing-chip { font: inherit; font-size: 0.9rem; font-weight: 600; min-height: 2.25rem; padding: 0 0.85rem; border-radius: 999px; cursor: pointer;
-  border: 1.5px solid var(--piece, var(--accent)); color: var(--piece, var(--accent)); background: transparent; }
-.showing-chip[aria-pressed='true'] { background: var(--piece, var(--accent)); color: var(--bg); }
+/* Settings: each piece's name in its color. */
+.check-table-row[class*='piece-'] .check-table-name strong { color: var(--piece, var(--fg)); }
 
 .videos { display: grid; gap: 1rem; }
 .video .thumb, .video iframe { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; border: 0;

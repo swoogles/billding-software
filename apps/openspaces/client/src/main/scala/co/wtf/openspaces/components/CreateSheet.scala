@@ -1,6 +1,6 @@
 package co.wtf.openspaces.components
 
-import com.billding.platform.client.Dialog
+import com.billding.platform.client.{Dialog, Sheet}
 
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -144,32 +144,11 @@ object CreateSheet:
                     sendHackathonAction(HackathonProjectAction.Create(validTitle, currentUser))
                     close()
 
-    div(
-      cls := "CreateSheet",
-      cls <-- AppState.createSheetOpen.signal.map {
-        case true => "CreateSheet--open"
-        case false => ""
-      },
-      // Backdrop
-      div(
-        cls := "CreateSheet-backdrop",
-        onClick --> Observer(_ => close()),
-      ),
-      // Sheet content
-      div(
-        cls := "CreateSheet-content",
-        // Handle
-        div(cls := "CreateSheet-handle"),
-        // Header
-        div(
-          cls := "CreateSheet-header",
-          span(cls := "CreateSheet-title", "Create New"),
-          button(
-            cls := "CreateSheet-closeBtn",
-            onClick --> Observer(_ => close()),
-            "✕",
-          ),
-        ),
+    // The shared slide-up panel (platform/client), with OpenSpaces' class names on it for its tests.
+    Sheet(
+      "Create New",
+      AppState.createSheetOpen.signal,
+      () => close(),
         // Type selector (when no type selected yet)
         child <-- selectedType.signal.map {
           case None =>
@@ -227,7 +206,6 @@ object CreateSheet:
             )
           case None => emptyNode
         },
-      ),
       // Hackathon project confirmation modal
       child <-- pendingHackathonCreate.signal.map {
         case Some((existingProject, _)) =>
@@ -251,7 +229,7 @@ object CreateSheet:
           )
         case None => emptyNode
       },
-    )
+    ).amend(cls := "CreateSheet", cls("CreateSheet--open") <-- AppState.createSheetOpen.signal)
 
   private def typeButton(
     icon: String,
