@@ -24,7 +24,7 @@
 
 .pieces { margin-top: 0.8rem; }
 .card.piece { display: flex; gap: 0.9rem; align-items: center; }
-.card.piece .count { font-size: 2.2rem; font-weight: 800; min-width: 2.6rem; text-align: center; color: var(--accent); }
+.card.piece .count { font-size: 2.2rem; font-weight: 800; min-width: 2.6rem; text-align: center; color: var(--piece, var(--accent)); }
 .card.piece p { margin: 0.1rem 0 0; font-size: 0.88rem; }
 
 .card.next .eyebrow { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
@@ -43,8 +43,18 @@
 .event.show .what strong, .event.dress .what strong { color: var(--accent); }
 .event.past { opacity: 0.5; }
 .pill.must { color: var(--must); border-color: var(--must); background: transparent; }
-.pill.piece-uprising { color: var(--uprising); border-color: var(--uprising); background: transparent; }
-.pill.piece-roller-disco { color: var(--disco); border-color: var(--disco); background: transparent; }
+/* Each piece's color, on its tags and its Showing button. */
+.piece-uprising { --piece: var(--uprising); }
+.piece-roller-disco { --piece: var(--disco); }
+.pill.piece-tag { color: var(--piece, var(--accent)); border-color: var(--piece, var(--accent)); background: transparent; }
+
+/* Showing: which pieces' dates, videos, to-dos and links the page shows. Sticks under the bar. */
+.showing { position: sticky; top: calc(var(--tap) + 1rem + 1px + var(--safe-top)); z-index: 5; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 0.5rem; margin: 0.8rem -1rem 0; padding: 0.5rem 1rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+.showing-label { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.showing-chip { font: inherit; font-size: 0.9rem; font-weight: 600; min-height: 2.25rem; padding: 0 0.85rem; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--piece, var(--accent)); color: var(--piece, var(--accent)); background: transparent; }
+.showing-chip[aria-pressed='true'] { background: var(--piece, var(--accent)); color: var(--bg); }
 
 .videos { display: grid; gap: 1rem; }
 .video .thumb, .video iframe { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; border: 0;

@@ -85,6 +85,44 @@ object Main:
 
     private val chosen: Signal[Set[String]] = prefs.map(_.map(_.pieces).getOrElse(Set.empty)).distinct
 
+    // --- which pieces the page shows -------------------------------------------------------
+    // "Your pieces" (saved) says what you're in; the Showing row narrows the view for now, kept
+    // on this device only. It remembers what's switched off, so a new piece shows up switched on.
+
+    private val HiddenKey = "dance.hidden-pieces"
+    private val hidden = Var(
+      Try(Option(dom.window.localStorage.getItem(HiddenKey)).flatMap(_.fromJson[Set[String]].toOption)).toOption.flatten.getOrElse(Set.empty[String])
+    )
+    private def toggle(id: String): Unit =
+      hidden.update(h => if h(id) then h - id else h + id)
+      Try(dom.window.localStorage.setItem(HiddenKey, hidden.now().toJson)): Unit
+
+    private lazy val canEdit: Signal[Boolean] = videoList.signal.map(_.flatMap(_.toOption).exists(_.canEdit)).distinct
+
+    /** The pieces to choose among: leaders see every piece; dancers theirs (all, before picking). */
+    private lazy val available: Signal[List[Piece]] = chosen.combineWith(canEdit).map { (c, edit) =>
+      if edit || c.isEmpty then Butte.pieces else Butte.pieces.filter(p => c(p.id))
+    }
+
+    /** The pieces whose dates, videos, to-dos and links the page shows. */
+    private lazy val shown: Signal[Set[String]] = available.combineWith(hidden.signal).map((a, h) => a.map(_.id).toSet -- h).distinct
+
+    /** A piece's name in its own color, the same everywhere on the page. */
+    private def tag(p: Piece): HtmlElement = span(cls := s"pill piece-tag piece-${p.id}", p.name)
+
+    private def showing: HtmlElement =
+      // The row itself, not a wrapper, so it sticks for the whole page rather than its own box.
+      div(cls := "showing", role := "group", aria.label := "Pieces to show",
+        display <-- available.map(ps => if ps.size < 2 then "none" else ""),
+        span(cls := "showing-label", "Showing"),
+        children <-- available.map(_.map(p =>
+          button(typ := "button", cls := s"showing-chip piece-${p.id}",
+            aria.pressed <-- hidden.signal.map(h => (!h(p.id)).toString),
+            child.text <-- hidden.signal.map(h => if h(p.id) then p.name else s"✓ ${p.name}"),
+            onClick --> (_ => toggle(p.id)))
+        )),
+      )
+
     def view: HtmlElement =
       load()
       div(
@@ -106,8 +144,9 @@ object Main:
             if in || c.isEmpty then emptyNode
             else Text.hint("Your picks are saved on this phone. ", a(href := SignIn.href, "Sign in"), " to keep them on all your devices.")
           ),
-          child <-- now.signal.combineWith(chosen).map((t, c) => pieceCards(t, c)),
-          child <-- now.signal.combineWith(chosen).map((t, c) => nextUp(t, c)),
+          showing,
+          child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
+          child <-- now.signal.combineWith(shown).map((t, sh) => nextUp(t, sh)),
           schedule,
           videos,
           todos,
@@ -164,7 +203,7 @@ object Main:
         Butte.pieces.filter(p => c(p.id)).map { piece =>
           val left = Butte.events.filter(e => e.kind == Kind.Rehearsal && e.pieces(piece.id) && ms(e.end) > t)
           val before = milestone.map(m => left.count(e => ms(e.start) < ms(m.start)))
-          div(cls := "card piece",
+          div(cls := s"card piece piece-${piece.id}",
             div(cls := "count", left.size.toString),
             div(
               strong(s"${piece.name}: rehearsal${if left.size == 1 then "" else "s"} left"),
@@ -198,13 +237,13 @@ object Main:
     private def schedule: HtmlElement =
       div(
         h2("Schedule"),
-        child <-- now.signal.combineWith(chosen, showPast.signal).map { (t, c, past) =>
-          val mine = Butte.events.filter(_.involves(c))
+        child <-- now.signal.combineWith(chosen, shown, showPast.signal).map { (t, c, sh, past) =>
+          val mine = Butte.events.filter(_.involves(sh))
           val (done, coming) = mine.partition(e => ms(e.end) <= t)
-          val shown = if past then mine else coming
+          val listed = if past then mine else coming
           div(
-            if c.isEmpty then Text.hint("Pick your pieces above to add their rehearsals.") else emptyNode,
-            shown.groupBy(e => month(ms(e.start))).toList.sortBy((_, es) => es.head.start).map { (m, es) =>
+            if c.isEmpty then Text.hint("Showing every piece's rehearsals. Pick yours above to see only those.") else emptyNode,
+            listed.groupBy(e => month(ms(e.start))).toList.sortBy((_, es) => es.head.start).map { (m, es) =>
               div(cls := "month",
                 h3(m),
                 ul(cls := "events", es.map(e => eventRow(t, e, ms(e.end) <= t))),
@@ -227,7 +266,7 @@ object Main:
         div(cls := "what",
           strong(e.title),
           if e.mandatory then span(cls := "pill must", "Mandatory") else emptyNode,
-          e.pieces.toList.flatMap(Butte.piece).map(p => span(cls := s"pill piece-${p.id}", p.name)),
+          e.pieces.toList.flatMap(Butte.piece).map(tag),
           div(a(href := e.place.mapUrl, target := "_blank", rel := "noopener", cls := "place", e.place.name)),
           Option.when(e.note.nonEmpty)(div(cls := "detail", e.note)),
         ),
@@ -253,20 +292,21 @@ object Main:
       div(
         h2("Videos"),
         videoNotice.view,
-        child <-- videoList.signal.combineWith(chosen, editing.signal).map {
-          case (None, _, _)                 => Text.muted("Loading videos…")
-          case (Some(Left(err)), _, _)      => Text.error(s"Couldn't load the videos: $err")
-          case (Some(Right(list)), c, draft) =>
-            // Leaders see every piece's videos; dancers the pieces they picked (or all, before picking).
-            val shown = if list.canEdit || c.isEmpty then list.videos else list.videos.filter(v => c(v.piece))
+        child <-- videoList.signal.combineWith(chosen, shown, editing.signal).map {
+          case (None, _, _, _)                    => Text.muted("Loading videos…")
+          case (Some(Left(err)), _, _, _)         => Text.error(s"Couldn't load the videos: $err")
+          case (Some(Right(list)), c, sh, draft) =>
+            val listed = list.videos.filter(v => sh(v.piece))
             div(
               if list.canEdit then
                 draft match
                   case Some(d) if d.id.isEmpty => videoForm(d)
-                  case _ => Actions(Button.primary("Add a video", onClick --> (_ => startAdding(c))))
+                  case _ => Actions(Button.primary("Add a video", onClick --> (_ => startAdding(sh))))
               else emptyNode,
-              if shown.isEmpty then Text.muted("No videos yet. The leaders' teaching videos will show up here for the pieces you pick.")
-              else div(cls := "videos", shown.map(v =>
+              if listed.isEmpty then Text.muted(
+                if list.videos.isEmpty then "No videos yet. The leaders' teaching videos will show up here for the pieces you pick."
+                else "No videos for the pieces showing.")
+              else div(cls := "videos", listed.map(v =>
                 draft match
                   case Some(d) if d.id.contains(v.id) => videoForm(d)
                   case _                              => video(v, list.canEdit)
@@ -353,7 +393,7 @@ object Main:
             )
         },
         strong(v.title),
-        Butte.piece(v.piece).map(p => span(cls := s"pill piece-${p.id}", p.name)),
+        Butte.piece(v.piece).map(tag),
         Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
         if canEdit then
           div(cls := "video-actions",
@@ -374,10 +414,10 @@ object Main:
           newTodo.set("")
       div(
         h2("To buy, bring or do"),
-        children <-- prefs.combineWith(chosen).map { (p, c) =>
+        children <-- prefs.combineWith(shown).map { (p, c) =>
           val done   = p.map(_.done).getOrElse(Set.empty)
           val shared = Butte.todos.filter(_.piece.forall(c)).map { t =>
-            todoRow(t.text, done(t.id), t.piece.flatMap(Butte.piece).map(_.name),
+            todoRow(t.text, done(t.id), t.piece,
               on => change(p => p.copy(done = if on then p.done + t.id else p.done - t.id)), None)
           }
           val own = p.map(_.own).getOrElse(Nil).map { t =>
@@ -408,7 +448,7 @@ object Main:
         label(
           input(typ := "checkbox", checked := done, onClick.mapToChecked --> toggle),
           span(text),
-          piece.map(n => span(cls := "pill", n)),
+          piece.flatMap(Butte.piece).map(tag),
         ),
         remove.map(r => button(typ := "button", cls := "text-button remove", aria.label := s"Remove $text", "×", onClick --> (_ => r()))),
       )
@@ -419,7 +459,7 @@ object Main:
       div(
         h2("Links"),
         ul(cls := "links",
-          children <-- chosen.map(c => Butte.links.filter(_.piece.forall(c)).map { l =>
+          children <-- shown.map(c => Butte.links.filter(_.piece.forall(c)).map { l =>
             li(a(href := l.url, target := "_blank", rel := "noopener", l.title),
               Option.when(l.note.nonEmpty)(span(cls := "muted", s" — ${l.note}")))
           }),
