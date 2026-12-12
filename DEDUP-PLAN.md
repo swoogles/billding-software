@@ -18,13 +18,8 @@ Several sessions will work through it; this file is the handoff, so keep it curr
 - Discuss and Feasts (save/delete) still use raw `dom.fetch` instead of `Http` (Http needs a
   JSON reply; a 204 from DELETE would need `Http.delete` to accept an empty body).
 
-## 7. `platform/testkit`
-`call(routes, method, path, as)` is copied in 3 specs; the Playwright harness (serve on port 0,
-launch Chromium) 4 times; cb-bus and Embouteillage have identical `StaticServer.scala` and
-near-identical `*AppSpec`.
-
 ## Later / only when needed
-- Icons from `icon.svg` at build time (would add node to the build; the scaffold can run
-  `tools/pwa-icons.mjs` instead).
 - Shared invite links: Sayings (one-time) and Discuss (reusable) differ; extract when a third app
   needs invites.
+- OpenSpaces' `PlaywrightE2ESpec` still has its own server and Chromium setup; move it to
+  platform/testkit (`LocalServer`, `Chromium`) when it is next touched.

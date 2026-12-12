@@ -1,0 +1,38 @@
+package com.billding.platform.testkit
+
+import com.billding.platform.hosting.SignedInUser
+import com.microsoft.playwright.{Browser, BrowserContext, Page, Playwright}
+
+import java.nio.file.{Files, Paths}
+import scala.jdk.CollectionConverters.*
+
+/** Playwright's Chromium for an app's browser tests (the e2e project adds Playwright itself:
+  * `Apps.e2e` in the build).
+  */
+object Chromium:
+  /** A fresh headless Chromium for `body`, closed after, with the test's result read while it's
+    * still open (see [[settled]]).
+    */
+  def use[A](body: Browser => A): A =
+    val pw = Playwright.create()
+    try settled(body(pw.chromium().launch())) finally pw.close()
+
+  /** zio-test's `assertTrue` checks its expressions only when the result is read, which would be
+    * after the browser has closed; this reads it now.
+    */
+  def settled[A](result: A): A =
+    result match
+      case r: zio.test.TestResult => r.isSuccess
+      case _                      => ()
+    result
+
+  /** A phone-sized window, signed in as `email` the way the gate forwards it (or signed out). */
+  def phone(browser: Browser, email: Option[String] = None, admin: Boolean = false): BrowserContext =
+    val headers = email.map(SignedInUser.HeaderName -> _).toMap ++ Option.when(admin)(SignedInUser.AdminHeader -> "true")
+    browser.newContext(new Browser.NewContextOptions().setViewportSize(390, 844).setExtraHTTPHeaders(headers.asJava))
+
+  /** A screenshot in the e2e project's `screenshots/`. */
+  def shot(page: Page, name: String, fullPage: Boolean = true): Unit =
+    val dir = Paths.get("screenshots")
+    Files.createDirectories(dir)
+    page.screenshot(new Page.ScreenshotOptions().setPath(dir.resolve(name)).setFullPage(fullPage))

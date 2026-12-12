@@ -1,0 +1,37 @@
+package com.billding.platform.testkit
+
+import zio.*
+import zio.http.*
+
+/** An app's real routes on a free local port, for browser tests. */
+object LocalServer:
+  /** Serves `routes` until the scope closes; the base URL (`http://127.0.0.1:<port>`). */
+  def serve(routes: Routes[Any, Response]): ZIO[Scope, Throwable, String] =
+    for
+      bound <- Promise.make[Throwable, Int]
+      _     <- (Server.install(routes).flatMap(bound.succeed) *> ZIO.never)
+                 .provide(Server.defaultWith(_.binding("127.0.0.1", 0)))
+                 .tapError(bound.fail(_))
+                 .forkScoped
+      port  <- bound.await
+    yield s"http://127.0.0.1:$port"
+
+  /** A server started now, for a test written outside ZIO; [[Running.stop]] ends it. */
+  final class Running private[LocalServer] (val baseUrl: String, shutdown: () => Unit):
+    def stop(): Unit = shutdown()
+
+  /** Starts the routes `build` makes (an app's `routes(context)`), and keeps them up until stopped. */
+  def start(build: ZIO[Scope, Throwable, Routes[Any, Response]]): Running =
+    Unsafe.unsafe { implicit unsafe =>
+      val runtime = Runtime.default
+      val (fiber, url) = runtime.unsafe.run(
+        for
+          ready <- Promise.make[Throwable, String]
+          fiber <- ZIO.scoped(build.flatMap(serve).flatMap(ready.succeed) *> ZIO.never)
+                     .tapError(ready.fail(_))
+                     .forkDaemon
+          url   <- ready.await
+        yield (fiber, url)
+      ).getOrThrowFiberFailure()
+      Running(url, () => runtime.unsafe.run(fiber.interrupt).getOrThrowFiberFailure(): Unit)
+    }

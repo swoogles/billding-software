@@ -67,7 +67,7 @@ object SingleSegmentPlanningSpec extends ZIOSpecDefault:
 
   def spec = suite("single-segment planning")(
     test("planning a single-segment route takes exactly two touches") {
-      val server = StaticServer.start()
+      val server = E2ESupport.server()
       val pw     = Playwright.create()
       try
         val browser: Browser = pw.chromium().launch()

@@ -19,7 +19,7 @@ object SmokeSpec extends ZIOSpecDefault:
 
   def spec = suite("app smoke")(
     test("app boots and renders the main #container") {
-      val server = StaticServer.start()
+      val server = E2ESupport.server()
       val pw     = Playwright.create()
       try
         val browser: Browser = pw.chromium().launch()

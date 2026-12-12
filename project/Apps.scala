@@ -21,7 +21,7 @@ object Apps {
     */
   def server(app: String): Project =
     Project(s"${app}Server", file(s"apps/$app/server"))
-      .dependsOn(LocalProject("platformHosting"), LocalProject("platformPwa"), LocalProject("platformDb") % "compile->compile;test->test")
+      .dependsOn(LocalProject("platformHosting"), LocalProject("platformPwa"), LocalProject("platformDb") % "compile->compile;test->test", LocalProject("platformTestkit") % Test)
       .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test))
 
   /** The usual app server: [[server]], with `client`'s bundle served as `/client.js` (from
@@ -40,6 +40,15 @@ object Apps {
         scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
         libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
       )
+
+  /** `apps/<app>/e2e`: Playwright driving the app's real server (and its tests' helpers, such
+    * as `TestDatabase`), with platform/testkit's `LocalServer` and `Chromium`. Alone:
+    * `sbt <app>E2e/test`.
+    */
+  def e2e(app: String, server: Project): Project =
+    Project(s"${app}E2e", file(s"apps/$app/e2e"))
+      .dependsOn(LocalProject(server.id) % "compile->compile;test->test", LocalProject("platformTestkit") % Test)
+      .settings(libraryDependencies += Deps.playwright % Test, Test / fork := true)
 
   /** `apps/<app>/serviceworker`: a classic script, as browsers register service workers. */
   def serviceWorker(app: String): Project =

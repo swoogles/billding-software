@@ -5,6 +5,7 @@ import com.billding.platform.hosting.SignedInUser
 import zio.*
 import zio.http.*
 import zio.json.*
+import com.billding.platform.testkit.Calls.call
 import zio.test.*
 
 object PlaysSpec extends ZIOSpecDefault:
@@ -33,10 +34,6 @@ object PlaysSpec extends ZIOSpecDefault:
   )
 
 object LinesApiSpec extends ZIOSpecDefault:
-  private def call(routes: Routes[Any, Response], method: Method, path: String, as: Option[String], body: String = "") =
-    val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body))
-    ZIO.scoped(routes.runZIO(as.fold(base)(SignedInUser.claim(base, _, None))).flatMap(r => r.body.asString.map(r.status -> _)))
-
   private val routes = TestDatabase.pool(LinesApp.Schema).map(ds => Api(ScriptStore(ds)).routes)
 
   private val play = "# Watch Hill practice\n\nTAMMY: I'm bored.\n\nCHARLIE: We could play Monopoly?\n"

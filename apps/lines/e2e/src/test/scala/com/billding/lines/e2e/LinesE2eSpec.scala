@@ -2,14 +2,15 @@ package com.billding.lines.e2e
 
 import com.billding.lines.*
 import com.billding.platform.db.TestDatabase
-import com.microsoft.playwright.{Browser, BrowserContext, Page, Playwright}
+import com.billding.platform.testkit.{Chromium, LocalServer}
+import com.microsoft.playwright.{Browser, Page}
 import com.microsoft.playwright.options.WaitForSelectorState
 import zio.*
 import zio.http.*
 import zio.test.*
 
-import java.nio.file.{Files, Paths}
 import scala.jdk.CollectionConverters.*
+
 
 /** Learn your lines in a real browser, through the real routes and a throwaway database: anyone
   * practices a public play (and again with no network); someone signed in adds and practices
@@ -17,42 +18,19 @@ import scala.jdk.CollectionConverters.*
   * Screenshots in apps/lines/e2e/screenshots/.
   */
 object LinesE2eSpec extends ZIOSpecDefault:
-  private val shots = Paths.get("screenshots")
-
-  private def serve(routes: Routes[Any, Response]): ZIO[Scope, Throwable, Int] =
-    for
-      bound <- Promise.make[Throwable, Int]
-      _     <- (Server.install(routes).flatMap(bound.succeed) *> ZIO.never)
-                 .provide(Server.defaultWith(_.binding("127.0.0.1", 0)))
-                 .tapError(bound.fail(_))
-                 .forkScoped
-      port  <- bound.await
-    yield port
-
-  private def context(browser: Browser, email: Option[String]): BrowserContext =
-    val options = new Browser.NewContextOptions().setViewportSize(390, 844)
-    browser.newContext(email.fold(options)(e => options.setExtraHTTPHeaders(Map("X-Billding-Email" -> e).asJava)))
-
-  private def shot(page: Page, name: String): Unit =
-    Files.createDirectories(shots)
-    page.screenshot(new Page.ScreenshotOptions().setPath(shots.resolve(name)))
-
   private def withBrowser[A](body: (Browser, String) => A): ZIO[Any, Throwable, A] =
     ZIO.scoped(
       for
         ds   <- TestDatabase.pool(LinesApp.Schema)
-        port <- serve(Api(ScriptStore(ds)).routes)
-        out  <- ZIO.attemptBlocking {
-                  val pw = Playwright.create()
-                  try body(pw.chromium().launch(), s"http://127.0.0.1:$port") finally pw.close()
-                }
+        base <- LocalServer.serve(Api(ScriptStore(ds)).routes)
+        out  <- ZIO.attemptBlocking(Chromium.use(body(_, base)))
       yield out
     )
 
   def spec = suite("Learn your lines in a browser")(
     test("anyone picks a play and a part, practices first letters in one scene, and it works offline") {
       withBrowser { (browser, base) =>
-        val page = context(browser, None).newPage()
+        val page = Chromium.phone(browser, None).newPage()
         page.navigate(base)
         val signInOffered = page.getByText("Sign in").first().isVisible
         page.getByText("Hamlet").first().click()
@@ -78,7 +56,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
         page.keyboard().press("ArrowRight")
         val position   = page.locator(".linenav .position").textContent()
         val focused    = page.locator(".speech.mine.focus").getAttribute("id") == page.locator(".speech.mine").nth(2).getAttribute("id")
-        shot(page, "practice.png")
+        Chromium.shot(page, "practice.png", fullPage = false)
         // Saved for offline use (the plays come with it), then opened again with no network.
         page.waitForFunction("() => (document.querySelector('.offline-status')?.textContent || '').includes('Available offline')",
           null, new Page.WaitForFunctionOptions().setTimeout(30000))
@@ -87,7 +65,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
         page.locator(".speech.mine").first().waitFor(new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(15000))
         val offlineHidden = page.locator(".speech.mine .word.hidden").count()
         val offlineSaid   = page.locator(".offline-status").textContent().contains("Offline")
-        shot(page, "offline.png")
+        Chromium.shot(page, "offline.png", fullPage = false)
         browser.close()
         assertTrue(
           signInOffered, url.contains("play=hamlet"), url.contains("as=HAMLET"), url.contains("view=first-letters"),
@@ -97,7 +75,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
     },
     test("someone signed in adds their own script and practices it with blank lines") {
       withBrowser { (browser, base) =>
-        val page = context(browser, Some("ana@example.com")).newPage()
+        val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
         page.navigate(base)
         page.locator("#new-script").fill("# Rehearsal\n\nTAMMY: I'm bored. Your house is so boring.\n\nCHARLIE: We could play Monopoly?\n\nTAMMY: Ew. No.")
         page.getByText("Save script").click()
@@ -112,7 +90,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
         // The other parts read aloud: it starts, marking where it is.
         page.getByText("Read the other parts aloud").click()
         page.locator(".speech.current").waitFor(new com.microsoft.playwright.Locator.WaitForOptions().setState(WaitForSelectorState.ATTACHED).setTimeout(5000))
-        shot(page, "own-script.png")
+        Chromium.shot(page, "own-script.png", fullPage = false)
         browser.close()
         assertTrue(mine == 2, blanks == 9, cueShown)
       }

@@ -6,6 +6,7 @@ import com.billding.platform.mail.Mailer
 import zio.*
 import zio.http.*
 import zio.json.*
+import com.billding.platform.testkit.Calls
 import zio.test.*
 
 /** The API end to end against a real (throwaway) database, with emails recorded, never sent.
@@ -32,9 +33,7 @@ object SantaApiSpec extends ZIOSpecDefault:
     yield Setup(routes, mail, store, ds)
 
   private def call(routes: Routes[Any, Response], method: Method, path: String, as: String, body: String = "", granted: Boolean = false, admin: Boolean = false) =
-    val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body))
-    val req  = SignedInUser.claim(base, as, None, granted, admin)
-    ZIO.scoped(routes.runZIO(req).flatMap(r => r.body.asString.map(r.status -> _)))
+    Calls.call(routes, method, path, Some(as), body, granted, admin)
 
   private def json[A: JsonDecoder](s: String): A = s.fromJson[A].fold(e => throw Exception(s"$e: $s"), identity)
 

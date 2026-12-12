@@ -45,6 +45,12 @@ lazy val platformAuth = (project in file("platform/auth"))
   .dependsOn(platformHosting, platformDb, platformPwa, platformMail)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test))
 
+// What every app's tests share: calling its routes as someone, its real server on a free port,
+// and Chromium for its browser tests (Playwright comes from `Apps.e2e`).
+lazy val platformTestkit = (project in file("platform/testkit"))
+  .dependsOn(platformHosting)
+  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioTest, Deps.playwright % Provided))
+
 // ---------------------------------------------------------------------------------------------
 // OpenSpaces (apps/openspaces): unconference topics, votes and the schedule
 // ---------------------------------------------------------------------------------------------
@@ -159,12 +165,7 @@ lazy val cbbusServer = Apps.server("cbbus")
 
 // End-to-end tests: Playwright drives the app through its real server. Alone:
 // `sbt cbbusE2e/test`.
-lazy val cbbusE2e = (project in file("apps/cbbus/e2e"))
-  .dependsOn(cbbusServer)
-  .settings(
-    libraryDependencies += Deps.playwright % Test,
-    Test / fork := true,
-  )
+lazy val cbbusE2e = Apps.e2e("cbbus", cbbusServer)
 
 // ---------------------------------------------------------------------------------------------
 // Embouteillage (apps/traffic): a traffic simulator, all in the browser; the server only serves
@@ -180,12 +181,7 @@ lazy val trafficServer = Apps.server("traffic")
 
 // End-to-end tests: Playwright drives the app through its real server. Alone:
 // `sbt trafficE2e/test`.
-lazy val trafficE2e = (project in file("apps/traffic/e2e"))
-  .dependsOn(trafficServer)
-  .settings(
-    libraryDependencies += Deps.playwright % Test,
-    Test / fork := true,
-  )
+lazy val trafficE2e = Apps.e2e("traffic", trafficServer)
 
 // ---------------------------------------------------------------------------------------------
 // Secret Santa (apps/santa): gift exchanges that draw names, email each giver their person, and
@@ -200,12 +196,7 @@ lazy val santaServer = Apps.server("santa", santaClient, santaShared).dependsOn(
 
 // End-to-end tests: Playwright through the real routes and a throwaway database in the local
 // Postgres. Alone: `sbt santaE2e/test`.
-lazy val santaE2e = (project in file("apps/santa/e2e"))
-  .dependsOn(santaServer % "compile->compile;test->test")
-  .settings(
-    libraryDependencies += Deps.playwright % Test,
-    Test / fork := true,
-  )
+lazy val santaE2e = Apps.e2e("santa", santaServer)
 
 // ---------------------------------------------------------------------------------------------
 // Learn your lines (apps/lines): memorizing a part, the revival of memorizemylines.com. Public
@@ -220,12 +211,7 @@ lazy val linesClient = Apps.client("lines", linesShared)
 lazy val linesServer = Apps.server("lines", linesClient, linesShared)
 
 // End-to-end tests: Playwright through the real routes. Alone: `sbt linesE2e/test`.
-lazy val linesE2e = (project in file("apps/lines/e2e"))
-  .dependsOn(linesServer % "compile->compile;test->test")
-  .settings(
-    libraryDependencies += Deps.playwright % Test,
-    Test / fork := true,
-  )
+lazy val linesE2e = Apps.e2e("lines", linesServer)
 
 // ---------------------------------------------------------------------------------------------
 // Move the Butte (apps/dance): the show's countdown, schedule, videos and to-dos

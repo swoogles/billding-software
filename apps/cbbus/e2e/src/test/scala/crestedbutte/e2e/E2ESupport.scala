@@ -1,6 +1,9 @@
 package crestedbutte.e2e
 
-import com.microsoft.playwright.{Browser, Page, Playwright}
+import com.billding.cbbus.CbBusApp
+import com.billding.platform.hosting.AppContext
+import com.billding.platform.testkit.{Chromium, LocalServer}
+import com.microsoft.playwright.{Browser, Page}
 import com.microsoft.playwright.options.WaitForSelectorState
 import scala.jdk.CollectionConverters.*
 
@@ -30,35 +33,22 @@ object E2ESupport:
     destName: String,
   )
 
+  /** The app's real server on a free port; `stop()` when done. */
+  def server(): LocalServer.Running = LocalServer.start(CbBusApp.routes(AppContext("http://127.0.0.1")))
+
   /** Full browser lifecycle. `body` receives a ready page and the base URL.
     * The context is pinned to America/Denver so the frozen Mountain-time clock
     * aligns with local-time schedule rendering. */
   def withApp[A](body: (Page, String) => A): A =
-    val server = StaticServer.start()
-    val pw     = Playwright.create()
+    val running = server()
     try
-      val browser = pw.chromium().launch()
-      val context =
-        browser.newContext(
-          new Browser.NewContextOptions().setTimezoneId("America/Denver"),
-        )
-      val page = context.newPage()
-      try settled(body(page, server.baseUrl))
-      finally
-        context.close()
-        browser.close()
-    finally
-      pw.close()
-      server.stop()
+      Chromium.use { browser =>
+        val context = browser.newContext(new Browser.NewContextOptions().setTimezoneId("America/Denver"))
+        try Chromium.settled(body(context.newPage(), running.baseUrl)) finally context.close()
+      }
+    finally running.stop()
 
-  /** assertTrue checks its expressions only when the result is read, which would be after the
-    * browser has closed; read it while the page is still open.
-    */
-  def settled[A](result: A): A =
-    result match
-      case r: zio.test.TestResult => r.isSuccess
-      case _                      => ()
-    result
+  export Chromium.settled
 
   /** Navigate to the frozen-clock app and wait for the Scala.js app to boot. */
   def navigate(page: Page, baseUrl: String): Unit =
