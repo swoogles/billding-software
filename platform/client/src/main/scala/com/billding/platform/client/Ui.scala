@@ -54,7 +54,7 @@ object AppBar:
         extra,
         AllApps.link(cls := "link"),
         child <-- signedIn.map {
-          case true                  => a(href := "/auth/logout", cls := "link", "Sign out")
+          case true                  => SignOut.link(cls := "link", "Sign out")
           case false if signInOffered => a(href := SignIn.href, cls := "link", "Sign in")
           case false                 => emptyNode
         },
@@ -62,6 +62,21 @@ object AppBar:
     )
 
   def icon: HtmlElement = img(src := "/icon.svg", alt := "", widthAttr := 26, heightAttr := 26)
+
+/** Signing out, after asking: it signs the person out of every app on this device, and getting
+  * back means signing in again, so there's nothing to undo.
+  */
+object SignOut:
+  val Path = "/auth/logout"
+
+  def ask(): Unit =
+    Dialog.confirm("Sign out?", yes = "Sign out", message = "You'll be signed out of every Billding app on this device.")(
+      dom.window.location.href = Path
+    )
+
+  /** A link that asks first (and still works as a plain link with no script). */
+  def link(mods: Modifier[HtmlElement]*): HtmlElement =
+    a(href := Path, onClick.preventDefault --> (_ => ask()), mods)
 
 /** The way to sign in from a page that visitors can read: the gate signs the person in and comes
   * back to where they were.
@@ -135,6 +150,9 @@ object Http:
 
   /** A DELETE whose reply has no body (such as 204 No Content). */
   def remove(path: String): Future[Either[String, Unit]] = send(path, "DELETE", None)(_ => Right(()))
+
+  /** A POST with no body either way (an action such as restore, answered 204 No Content). */
+  def act(path: String): Future[Either[String, Unit]] = send(path, "POST", None)(_ => Right(()))
 
   /** A GET or PUT for a page visitors can read: `None` when the server says to sign in first (401). */
   def getIfSignedIn[A: JsonDecoder](path: String): Future[Either[String, Option[A]]] = unlessSignedOut(path, "GET", None)

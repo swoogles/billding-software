@@ -97,6 +97,14 @@ label.check input { width: auto; min-height: 0; }
 .bar .link { white-space: nowrap; }
 @media (max-width: 420px) { .bar { gap: 0.5rem; padding-left: 0.75rem; padding-right: 0.75rem; } .bar-links { gap: 0.65rem; } }
 
+/* Undo (platform/client): the bar along the bottom after a delete. */
+.undo-host { position: fixed; left: 0; right: 0; bottom: calc(1rem + env(safe-area-inset-bottom)); z-index: 30;
+  display: flex; justify-content: center; pointer-events: none; padding: 0 1rem; }
+.undo-bar { pointer-events: auto; display: flex; align-items: center; gap: 1rem; max-width: 30rem; padding: 0.4rem 0.5rem 0.4rem 1rem;
+  border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); font-size: 0.95rem; }
+.undo-button { font: inherit; font-weight: 700; min-height: var(--tap); padding: 0 0.75rem; border: 0; border-radius: 8px;
+  background: none; color: inherit; text-decoration: underline; cursor: pointer; }
+
 /* Dialog (platform/client): a question drawn over the page. */
 dialog.dialog { width: min(26rem, calc(100vw - 2rem)); margin: auto; border: 1px solid var(--line); border-radius: 18px; padding: 1.1rem 1.2rem;
   background: var(--surface); color: var(--fg); box-shadow: 0 12px 40px rgb(0 0 0 / 0.28); }

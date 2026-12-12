@@ -17,7 +17,7 @@ final class Videos(ds: DataSource):
 
   def all: Task[List[Video]] = db("videos-all") { c =>
     val rs = c.createStatement().executeQuery(
-      "SELECT id, piece, title, youtube, start_seconds, description FROM videos ORDER BY created_at")
+      "SELECT id, piece, title, youtube, start_seconds, description FROM videos WHERE removed_at IS NULL ORDER BY created_at")
     Iterator.continually(rs).takeWhile(_.next()).map(r =>
       Video(r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getInt(5), r.getString(6))
     ).toList
@@ -34,14 +34,21 @@ final class Videos(ds: DataSource):
   /** Whether there was such a video to change. */
   def update(v: Video): Task[Boolean] = db("videos-update") { c =>
     val q = c.prepareStatement(
-      "UPDATE videos SET piece = ?, title = ?, youtube = ?, start_seconds = ?, description = ?, updated_at = now() WHERE id = ?")
+      "UPDATE videos SET piece = ?, title = ?, youtube = ?, start_seconds = ?, description = ?, updated_at = now() WHERE id = ? AND removed_at IS NULL")
     q.setString(1, v.piece); q.setString(2, v.title); q.setString(3, v.youtube)
     q.setInt(4, v.startSeconds); q.setString(5, v.description); q.setString(6, v.id)
     q.executeUpdate() > 0
   }
 
+  /** Hidden, not gone: [[restore]] brings it back where it was. */
   def remove(id: String): Task[Boolean] = db("videos-remove") { c =>
-    val q = c.prepareStatement("DELETE FROM videos WHERE id = ?")
+    val q = c.prepareStatement("UPDATE videos SET removed_at = now() WHERE id = ? AND removed_at IS NULL")
+    q.setString(1, id)
+    q.executeUpdate() > 0
+  }
+
+  def restore(id: String): Task[Boolean] = db("videos-restore") { c =>
+    val q = c.prepareStatement("UPDATE videos SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL")
     q.setString(1, id)
     q.executeUpdate() > 0
   }
@@ -82,5 +89,9 @@ object Videos:
       }),
       Method.DELETE / "api" / "videos" / string("id") -> handler((id: String, r: Request) => editor("dance-video-remove", r) { _ =>
         videos.remove(id).map(_ => Response.status(Status.NoContent))
+      }),
+      // Undo, right after removing it.
+      Method.POST / "api" / "videos" / string("id") / "restore" -> handler((id: String, r: Request) => editor("dance-video-restore", r) { _ =>
+        videos.restore(id).flatMap(back => if back then ZIO.succeed(Response.status(Status.NoContent)) else refuse(Status.NotFound, "That video is gone."))
       }),
     )

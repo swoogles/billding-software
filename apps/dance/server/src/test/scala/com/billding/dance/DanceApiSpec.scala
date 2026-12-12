@@ -50,7 +50,7 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
-    test("anyone can watch; only grant holders and admins add, edit and remove videos") {
+    test("anyone can watch; only grant holders and admins add, edit, remove and restore videos") {
       ZIO.scoped(routes.flatMap { r =>
         val form = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=75", " Counts 1–32 ", "Watch the arms")
         for
@@ -67,6 +67,10 @@ object DanceApiSpec extends ZIOSpecDefault:
           noDel   <- call(r, Method.DELETE, s"/api/videos/${v.id}", ana)
           deleted <- call(r, Method.DELETE, s"/api/videos/${v.id}", ana, granted = true)
           after   <- call(r, Method.GET, "/api/videos", None)
+          noUndo  <- call(r, Method.POST, s"/api/videos/${v.id}/restore", ana)
+          undone  <- call(r, Method.POST, s"/api/videos/${v.id}/restore", ana, granted = true)
+          back    <- call(r, Method.GET, "/api/videos", None)
+          twice   <- call(r, Method.POST, s"/api/videos/${v.id}/restore", ana, granted = true)
         yield assertTrue(
           visitor._1 == Status.Ok, visitor._2.fromJson[VideoList] == Right(VideoList(Nil, canEdit = false)),
           anon._1 == Status.Unauthorized,
@@ -81,6 +85,10 @@ object DanceApiSpec extends ZIOSpecDefault:
           noDel._1 == Status.Forbidden,
           deleted._1 == Status.NoContent,
           after._2.fromJson[VideoList].toOption.get.videos.isEmpty,
+          noUndo._1 == Status.Forbidden,
+          undone._1 == Status.NoContent,
+          back._2.fromJson[VideoList].toOption.get.videos.map(_.title) == List("Counts 33–64"),
+          twice._1 == Status.NotFound,
         )
       })
     } @@ withDb,

@@ -63,9 +63,8 @@ object Main:
       }
     }
 
-  // Signs out of this app at the gate, which then signs out centrally.
-  def logout(): Unit =
-    dom.window.location.href = "/auth/logout"
+  // Asks, then signs out of this app at the gate, which then signs out centrally.
+  def logout(): Unit = com.billding.platform.client.SignOut.ask()
 
   // ============ App State ============
   enum AppState:

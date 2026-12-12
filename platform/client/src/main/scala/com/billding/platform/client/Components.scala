@@ -96,6 +96,43 @@ final class Notice:
       case Right(m) => p(cls := "muted", role := "status", m)
     })
 
+/** "To-do removed · Undo" along the bottom of the page for a few seconds: for deletes, which then
+  * happen at once with no question asked, and are put back if the person taps Undo. (Asking
+  * first, every time, teaches people to tap OK without reading; see [[Dialog.confirm]] for what
+  * truly can't be undone.) A newer offer replaces an older one, whose delete then simply stands.
+  *
+  * {{{
+  * remove(todo)
+  * Undo.offer("To-do removed")(putBack(todo))
+  * }}}
+  */
+object Undo:
+  val Seconds = 6
+
+  private final case class Offer(n: Int, message: String, undo: () => Unit)
+  private val current = Var(Option.empty[Offer])
+  private var count   = 0
+
+  private lazy val host: Unit =
+    val holder = dom.document.createElement("div")
+    dom.document.body.appendChild(holder)
+    render(holder, div(
+      cls := "undo-host",
+      child.maybe <-- current.signal.map(_.map(o =>
+        div(cls := "undo-bar", role := "status",
+          span(o.message),
+          button(typ := "button", cls := "undo-button", "Undo", onClick --> (_ => { current.set(None); o.undo() })),
+        )
+      )),
+    )): Unit
+
+  def offer(message: String)(undo: => Unit): Unit =
+    host
+    count += 1
+    val n = count
+    current.set(Some(Offer(n, message, () => undo)))
+    scalajs.js.timers.setTimeout(Seconds * 1000)(if current.now().exists(_.n == n) then current.set(None)): Unit
+
 /** Something fetched from the server: still coming, failed, or here. */
 object Loaded:
   type State[A] = Option[Either[String, A]]
@@ -157,12 +194,15 @@ object Dialog:
       ),
     )
 
-  /** The browser's `confirm()`, in the page's style: `onYes` runs only if the person says yes. */
-  def confirm(question: String, yes: String = "OK", no: String = "Cancel", danger: Boolean = false)(onYes: => Unit): Unit =
+  /** The browser's `confirm()`, in the page's style: `onYes` runs only if the person says yes.
+    * For what can't be taken back (sending, signing out); a delete that can be put back offers
+    * [[Undo]] instead.
+    */
+  def confirm(question: String, yes: String = "OK", no: String = "Cancel", danger: Boolean = false, message: String = "")(onYes: => Unit): Unit =
     val holder = dom.document.createElement("div")
     dom.document.body.appendChild(holder)
     lazy val root: com.raquo.laminar.nodes.RootNode =
-      render(holder, apply(question, "", yes, no, danger, onYes = () => { done(); onYes }, onNo = () => done()))
+      render(holder, apply(question, message, yes, no, danger, onYes = () => { done(); onYes }, onNo = () => done()))
     def done(): Unit = { root.unmount(); holder.remove() }
     val _ = root
 

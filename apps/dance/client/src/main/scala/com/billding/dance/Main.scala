@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Dialog, Field, Http, Notice, Pwa, SignIn, Text, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, Notice, Pwa, SignIn, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -293,12 +293,15 @@ object Main:
         case Right(_)  => videoNotice.clear(); editing.set(None); loadVideos()
       }
 
+    /** Gone at once, for everyone; Undo puts it back where it was. */
     private def remove(v: Video): Unit =
-      Dialog.confirm(s"Remove “${v.title}”?", yes = "Remove", danger = true) {
-        Http.remove(s"/api/videos/${v.id}").foreach {
-          case Left(err) => videoNotice.fail(err)
-          case Right(_)  => videoNotice.clear(); loadVideos()
-        }
+      Http.remove(s"/api/videos/${v.id}").foreach {
+        case Left(err) => videoNotice.fail(err)
+        case Right(_) =>
+          videoNotice.clear(); loadVideos()
+          Undo.offer(s"Removed “${v.title}”") {
+            Http.act(s"/api/videos/${v.id}/restore").foreach(r => { videoNotice.report(r); loadVideos() })
+          }
       }
 
     /** Adding or editing one video. */
@@ -380,7 +383,7 @@ object Main:
           val own = p.map(_.own).getOrElse(Nil).map { t =>
             todoRow(t.text, t.done, None,
               on => change(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
-              Some(() => change(p => p.copy(own = p.own.filterNot(_.id == t.id)))))
+              Some(() => removeOwn(t)))
           }
           shared ++ own
         },
@@ -391,6 +394,14 @@ object Main:
           button(typ := "submit", cls := "button", "Add"),
         ),
       )
+
+    /** Gone at once; Undo puts it back in its place. */
+    private def removeOwn(t: OwnTodo): Unit =
+      val at = saved.now().own.indexWhere(_.id == t.id)
+      change(p => p.copy(own = p.own.filterNot(_.id == t.id)))
+      Undo.offer("To-do removed")(change(p =>
+        if p.own.exists(_.id == t.id) then p else p.copy(own = p.own.patch(at.max(0).min(p.own.size), List(t), 0))
+      ))
 
     private def todoRow(text: String, done: Boolean, piece: Option[String], toggle: Boolean => Unit, remove: Option[() => Unit]): HtmlElement =
       div(cls := "todo", cls := (if done then "done" else ""),

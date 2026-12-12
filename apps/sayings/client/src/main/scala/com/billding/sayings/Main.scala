@@ -1,6 +1,6 @@
 package com.billding.sayings
 
-import com.billding.platform.client.{AppBar, Page, Pwa}
+import com.billding.platform.client.{AppBar, Dialog, Page, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -230,14 +230,15 @@ object Main:
         .onComplete(_.fold(e => error.set(Some(s"Photo not added: ${e.getMessage}")), t => t.fromJson[Saying].foreach(replace)))
 
   private def delete(saying: Saying): Unit =
-    for f <- current if dom.window.confirm("Delete this saying? This can't be undone.") do
-      request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/entries/${saying.id}")
-        .onComplete(_.fold(e => error.set(Some(s"Not deleted: ${e.getMessage}")), _ => {
-          sayings.update(_.filterNot(_.id == saying.id))
-          bumpCount(f.id, -1)
-          if random.now().exists(_.id == saying.id) then loadRandom()
-          if justSaved.now().exists(_.id == saying.id) then justSaved.set(None)
-        }))
+    for f <- current do
+      Dialog.confirm("Delete this saying? This can't be undone.", yes = "Delete", danger = true):
+        request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/entries/${saying.id}")
+          .onComplete(_.fold(e => error.set(Some(s"Not deleted: ${e.getMessage}")), _ => {
+            sayings.update(_.filterNot(_.id == saying.id))
+            bumpCount(f.id, -1)
+            if random.now().exists(_.id == saying.id) then loadRandom()
+            if justSaved.now().exists(_.id == saying.id) then justSaved.set(None)
+          }))
 
   private def rename(): Unit =
     Option(dom.window.prompt("Your name, shown on what you write:", name.now())).map(_.trim).filter(_.nonEmpty).foreach { n =>
@@ -555,7 +556,7 @@ object Main:
             span(m.email, if m.me then span(cls := "muted", " (you)") else emptyNode),
             button(cls := "text-button", if m.me then "Leave" else "Remove", onClick --> { _ =>
               val ask = if m.me then s"Leave ${f.name}? You'll need a new invite to come back." else s"Remove ${m.email} from ${f.name}?"
-              if dom.window.confirm(ask) then
+              Dialog.confirm(ask, yes = if m.me then "Leave" else "Remove", danger = true):
                 act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/members/${js.URIUtils.encodeURIComponent(m.email)}"),
                   () => if m.me then { familyId.set(None); dom.window.localStorage.removeItem(FamilyKey); goHome(); loadMe() })
             }),
@@ -579,7 +580,7 @@ object Main:
                 ul(cls := "plain", s.seeing.map(o =>
                   li(cls := "person", a(href := s"#family/${o.id}", s"${o.name} (${o.count})"),
                     button(cls := "text-button", "Stop including", onClick --> (_ =>
-                      if dom.window.confirm(s"Stop seeing ${o.name}'s sayings? They'd need to send a new link to undo this.") then
+                      Dialog.confirm(s"Stop seeing ${o.name}'s sayings? They'd need to send a new link to undo this.", yes = "Stop including", danger = true):
                         act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/seeing/${o.id}"), () => loadRandom())
                     ))))),
               ),
@@ -590,7 +591,7 @@ object Main:
                 ul(cls := "plain", s.sharingWith.map(o =>
                   li(cls := "person", span(o.name),
                     button(cls := "text-button", "Stop sharing", onClick --> (_ =>
-                      if dom.window.confirm(s"Stop sharing your sayings with ${o.name}?") then
+                      Dialog.confirm(s"Stop sharing your sayings with ${o.name}?", yes = "Stop sharing", danger = true):
                         act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/sharing/${o.id}"))
                     ))))),
               ),
@@ -629,7 +630,7 @@ object Main:
         sectionTag(h2("Another family"), newFamilyForm(None))
       )),
 
-      p(cls := "muted signed-in", child.text <-- me.signal.map(_.fold("")(m => s"Signed in as ${m.email}. ")), a(href := "/auth/logout", "Sign out")),
+      p(cls := "muted signed-in", child.text <-- me.signal.map(_.fold("")(m => s"Signed in as ${m.email}. ")), com.billding.platform.client.SignOut.link("Sign out")),
     )
 
   /** One kid's name and birthday, saved on its own; `None` is the row for adding one. */
@@ -650,7 +651,7 @@ object Main:
       }),
       kid.fold(emptyNode)(k =>
         button(cls := "text-button", "Remove", onClick --> (_ =>
-          if dom.window.confirm(s"Remove ${k.name}? Their sayings stay, without a name or age.") then
+          Dialog.confirm(s"Remove ${k.name}? Their sayings stay, without a name or age.", yes = "Remove", danger = true):
             send(None, dom.HttpMethod.DELETE, s"/api/families/${f.id}/kids/${k.id}")
         ))
       ),
@@ -712,7 +713,7 @@ object Main:
       else
         div(
           p(cls := "muted", "Sayings is invite-only. Ask someone in your family for a link to join, or a friend for a link to start your own."),
-          p(cls := "muted signed-in", s"Signed in as ${m.email}. ", a(href := "/auth/logout", "Use a different account")),
+          p(cls := "muted signed-in", s"Signed in as ${m.email}. ", com.billding.platform.client.SignOut.link("Use a different account")),
         ),
     )
 

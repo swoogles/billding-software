@@ -314,7 +314,10 @@ final class Organize(id: String):
         ul(cls := "never-pairs", o.neverPairs.map { np =>
           li(cls := "card person",
             span(s"${name.getOrElse(np.giver, np.giver)} won't draw ${name.getOrElse(np.receiver, np.receiver)}"),
-            Button(cls := "small", "Remove", onClick --> (_ => save(o.neverPairs.filterNot(_ == np), "Removed."))))
+            Button(cls := "small", "Remove", onClick --> { _ =>
+              save(o.neverPairs.filterNot(_ == np), "Removed.")
+              Undo.offer("Never-pair removed")(save(o.neverPairs, "Put back."))
+            }))
         }),
         div(cls := "never-add",
           person(giver, "never-giver"), span(cls := "muted", " won't draw "), person(receiver, "never-receiver"),
