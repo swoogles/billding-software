@@ -88,6 +88,20 @@ two-level subdomain such as `x.family` needs `fly certs add` (see [DEPLOY.md](DE
 
 `apps/feasts` is the fullest example.
 
+## Not shared yet
+
+Copies left on purpose, to fold into the platform when the trigger comes:
+
+- Invite links: Sayings (one-time) and Discuss (reusable) each have their own. Extract when a third
+  app needs invites.
+- Routing: Sayings (hash views), Discuss and OpenSpaces hand-roll pushState/popstate; move each to
+  platform/client's `Router` when it's next touched.
+- OpenSpaces' `PlaywrightE2ESpec` has its own server and Chromium setup; move it to
+  platform/testkit when it's next touched.
+- Database pools: one per app. One for the whole host would need `SET search_path` per checkout;
+  weigh cross-app contention first. OpenSpaces keeps its tables in `public` with its own Flyway
+  history; moving them to a schema of their own means copying live data.
+
 ## Common commands
 
 ```bash

@@ -3,11 +3,11 @@ package com.billding.dd
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Page, Pill, Pwa, Section, Text}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, Page, Pill, Pwa, Section, Text}
+import zio.json.*
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.util.{Success, Failure}
 
 // Facade for MediaRecorder
 @js.native
@@ -34,45 +34,38 @@ object Main:
     canCreate: Boolean,
   )
 
-  // Helper to handle both null and undefined from JSON
-  def optString(v: js.Dynamic): Option[String] =
-    if js.isUndefined(v) || v == null then None
-    else Some(v.asInstanceOf[String])
+  // ============ Replies from the API ============
+  final case class MeReply(id: String, email: Option[String] = None, displayName: Option[String] = None, canCreate: Boolean = false) derives JsonDecoder
+  final case class Renamed(displayName: String) derives JsonDecoder
+  final case class Discussions(discussions: List[DiscussionSummary]) derives JsonDecoder
+  final case class Created(id: String) derives JsonDecoder
+  final case class DiscussionReply(topic: String) derives JsonDecoder
+  final case class Segments(segments: List[SegmentInfo]) derives JsonDecoder
+  final case class StickReply(free: Boolean = false, heldBy: Option[String] = None, recording: Boolean = false, cooldownSeconds: Option[Int] = None) derives JsonDecoder
+  final case class Claimed(claimed: Boolean, timeoutSeconds: Option[Int] = None) derives JsonDecoder
+  final case class Started(recording: Boolean) derives JsonDecoder
+  final case class Invite(shareUrl: String) derives JsonDecoder
 
   val authUser = Var(Option.empty[AuthUser])
 
   def loadMe(): Unit =
-    dom.fetch("/api/me").toFuture
-      .flatMap(_.json().toFuture)
-      .foreach { response =>
-        val p = response.asInstanceOf[js.Dynamic]
-        authUser.set(Some(AuthUser(
-          id = p.id.asInstanceOf[String],
-          email = optString(p.email),
-          displayName = optString(p.displayName),
-          canCreate = p.canCreate.asInstanceOf[js.UndefOr[Boolean]].toOption.getOrElse(false),
-        )))
-      }
+    Http.get[MeReply]("/api/me").foreach {
+      case Right(m)      => authUser.set(Some(AuthUser(m.id, m.email, m.displayName, m.canCreate)))
+      case Left(problem) => errorMessage.set(Some(problem))
+    }
 
   def rename(): Unit =
     val current = authUser.now().flatMap(_.displayName).getOrElse("")
     Option(dom.window.prompt("Your name, as others in a discussion see it:", current)).map(_.trim).filter(_.nonEmpty).foreach { name =>
-      val init = new dom.RequestInit {}
-      init.method = dom.HttpMethod.PUT
-      init.headers = getAuthHeaders
-      init.body = js.JSON.stringify(js.Dynamic.literal(displayName = name))
-      dom.fetch("/api/me/name", init).toFuture.foreach { response =>
-        if response.ok then authUser.update(_.map(_.copy(displayName = Some(name))))
-        else errorMessage.set(Some("Couldn't change your name"))
+      Http.put[Renamed]("/api/me/name", js.JSON.stringify(js.Dynamic.literal(displayName = name))).foreach {
+        case Right(r)      => authUser.update(_.map(_.copy(displayName = Some(r.displayName))))
+        case Left(problem) => errorMessage.set(Some(s"Couldn't change your name. $problem"))
       }
     }
 
   // Signs out of this app at the gate, which then signs out centrally.
   def logout(): Unit =
     dom.window.location.href = "/auth/logout"
-
-  def getAuthHeaders: js.Dictionary[String] =
-    js.Dictionary("Content-Type" -> "application/json")
 
   // ============ App State ============
   enum AppState:
@@ -106,7 +99,7 @@ object Main:
   val successMessage = Var(Option.empty[String])
   val segments       = Var(List.empty[SegmentInfo])
 
-  case class SegmentInfo(id: String, durationSeconds: Double, audioUrl: String)
+  case class SegmentInfo(id: String, durationSeconds: Double, audioUrl: String) derives JsonDecoder
 
   // Recording state
   var mediaRecorder: Option[MediaRecorder] = None
@@ -170,32 +163,13 @@ object Main:
     segmentCount: Int,
     totalDurationSeconds: Double,
     createdAt: String,
-  )
+  ) derives JsonDecoder
   
   val recentDiscussions = Var(List.empty[DiscussionSummary])
   
   def loadRecentDiscussions(): Unit =
-    val init = new dom.RequestInit {}
-    init.method = dom.HttpMethod.GET
-    init.headers = getAuthHeaders
-    dom.fetch("/api/discussions", init).toFuture
-      .flatMap(_.json().toFuture)
-      .foreach { response =>
-        val data = response.asInstanceOf[js.Dynamic]
-        val discsArray = data.discussions.asInstanceOf[js.Array[js.Dynamic]]
-        val discsList = discsArray.map { d =>
-          DiscussionSummary(
-            id = d.id.asInstanceOf[String],
-            topic = d.topic.asInstanceOf[String],
-            status = d.status.asInstanceOf[String],
-            segmentCount = d.segmentCount.asInstanceOf[Int],
-            totalDurationSeconds = d.totalDurationSeconds.asInstanceOf[Double],
-            createdAt = d.createdAt.asInstanceOf[String],
-          )
-        }.toList
-        recentDiscussions.set(discsList)
-      }
-  
+    Http.get[Discussions]("/api/discussions").foreach(_.foreach(d => recentDiscussions.set(d.discussions)))
+
   def homeView: HtmlElement =
     val topicInput = Var("")
     val discussionIdInput = Var("")
@@ -376,7 +350,6 @@ object Main:
     def loadEpisodeDraft(): Unit =
       val init = new dom.RequestInit {}
       init.method = dom.HttpMethod.GET
-      init.headers = getAuthHeaders
       dom.fetch(s"/api/discussions/$discussionId/episode-draft", init).toFuture
         .flatMap { response =>
           if response.ok then
@@ -409,47 +382,24 @@ object Main:
     )
 
   def generateAndShareInvite(discussionId: String): Unit =
-    dom.console.log(s"generateAndShareInvite called for discussion: $discussionId")
-    authUser.now() match
-      case Some(user) =>
-        dom.console.log(s"User found: ${user.id}, making API call...")
-        val init = new dom.RequestInit {}
-        init.method = dom.HttpMethod.POST
-        
-        val url = s"/api/discussions/$discussionId/invite"
-        dom.console.log(s"Fetching: $url")
-        dom.fetch(url, init).toFuture
-          .flatMap { response =>
-            dom.console.log(s"Response status: ${response.status}")
-            if response.ok then response.json().toFuture
-            else response.text().toFuture.flatMap(err => scala.concurrent.Future.failed(new Exception(err)))
-          }
-          .onComplete {
-            case Success(response) =>
-              dom.console.log(s"Success response: ${js.JSON.stringify(response.asInstanceOf[js.Any])}")
-              val data = response.asInstanceOf[js.Dynamic]
-              val shareUrl = s"${dom.window.location.origin}${data.shareUrl.asInstanceOf[String]}"
-              
-              // Try Web Share API first (check like cb-bus does)
-              if js.typeOf(dom.window.navigator.asInstanceOf[js.Dynamic].share) != "undefined" then
-                val shareData = js.Dynamic.literal(
-                  title = "Join my discussion!",
-                  text = "You're invited to join a Distributed Discussion",
-                  url = shareUrl,
-                )
-                dom.window.navigator.asInstanceOf[js.Dynamic].share(shareData)
-                successMessage.set(Some("Share the invite link with whoever should join."))
-              else
-                // Fallback: copy to clipboard
-                dom.window.navigator.clipboard.writeText(shareUrl)
-                successMessage.set(Some(s"Invite link copied: $shareUrl"))
-            case Failure(e) =>
-              dom.console.log(s"Failure: ${e.getMessage}")
-              errorMessage.set(Some(s"Failed to generate invite: ${e.getMessage}"))
-          }
-      case None =>
-        dom.console.log("No user found!")
-        errorMessage.set(Some("Still loading, try again in a moment"))
+    Http.post[Invite](s"/api/discussions/$discussionId/invite", "{}").foreach {
+      case Right(invite) =>
+        val shareUrl = s"${dom.window.location.origin}${invite.shareUrl}"
+        // Try Web Share API first (check like cb-bus does)
+        if js.typeOf(dom.window.navigator.asInstanceOf[js.Dynamic].share) != "undefined" then
+          val shareData = js.Dynamic.literal(
+            title = "Join my discussion!",
+            text = "You're invited to join a Distributed Discussion",
+            url = shareUrl,
+          )
+          dom.window.navigator.asInstanceOf[js.Dynamic].share(shareData)
+          successMessage.set(Some("Share the invite link with whoever should join."))
+        else
+          // Fallback: copy to clipboard
+          dom.window.navigator.clipboard.writeText(shareUrl)
+          successMessage.set(Some(s"Invite link copied: $shareUrl"))
+      case Left(problem) => errorMessage.set(Some(s"Couldn't make an invite link. $problem"))
+    }
 
   def segmentCard(index: Int, seg: SegmentInfo): HtmlElement =
     div(
@@ -560,66 +510,27 @@ object Main:
 
   def createDiscussion(topic: String): Unit =
     authUser.now() match
-      case Some(user) =>
-        val init = new dom.RequestInit {}
-        init.method = dom.HttpMethod.POST
-        init.headers = getAuthHeaders
-        init.body = js.JSON.stringify(js.Dynamic.literal(topic = topic))
-
-        dom.fetch("/api/discussions", init).toFuture
-          .flatMap { response =>
-            if response.ok then
-              response.json().toFuture.map { data =>
-                val id = data.asInstanceOf[js.Dynamic].id.asInstanceOf[String]
-                dom.window.history.pushState(null, "", s"/discussion/$id")
-                appState.set(AppState.InDiscussion(id, topic))
-              }
-            else response.text().toFuture.map(err => errorMessage.set(Some(s"Couldn't start the discussion: $err")))
-          }
+      case Some(_) =>
+        Http.post[Created]("/api/discussions", js.JSON.stringify(js.Dynamic.literal(topic = topic))).foreach {
+          case Right(c) =>
+            dom.window.history.pushState(null, "", s"/discussion/${c.id}")
+            appState.set(AppState.InDiscussion(c.id, topic))
+          case Left(problem) => errorMessage.set(Some(s"Couldn't start the discussion. $problem"))
+        }
       case None =>
-        errorMessage.set(Some("Please login first"))
+        errorMessage.set(Some("Still loading, try again in a moment"))
 
   def loadDiscussion(id: String): Unit =
-    val init = new dom.RequestInit {}
-    init.method = dom.HttpMethod.GET
-    init.headers = getAuthHeaders
-    dom.fetch(s"/api/discussions/$id", init).toFuture
-      .flatMap { response =>
-        if response.ok then
-          response.json().toFuture.map { data =>
-            val d = data.asInstanceOf[js.Dynamic]
-            val topic = d.topic.asInstanceOf[String]
-            // Update URL with discussion ID for easy refresh/sharing
-            dom.window.history.pushState(null, "", s"/discussion/$id")
-            appState.set(AppState.InDiscussion(id, topic))
-          }
-        else
-          response.text().toFuture.map { errText =>
-            errorMessage.set(Some(s"Failed to load discussion: $errText"))
-          }
-      }
-      .recover { case e: Throwable =>
-        errorMessage.set(Some(s"Error: ${e.getMessage}"))
-      }
+    Http.get[DiscussionReply](s"/api/discussions/$id").foreach {
+      case Right(d) =>
+        // Update URL with discussion ID for easy refresh/sharing
+        dom.window.history.pushState(null, "", s"/discussion/$id")
+        appState.set(AppState.InDiscussion(id, d.topic))
+      case Left(problem) => errorMessage.set(Some(s"Couldn't open that discussion. $problem"))
+    }
 
   def loadSegments(discussionId: String): Unit =
-    val init = new dom.RequestInit {}
-    init.method = dom.HttpMethod.GET
-    init.headers = getAuthHeaders
-    dom.fetch(s"/api/discussions/$discussionId/segments", init).toFuture
-      .flatMap(_.json().toFuture)
-      .foreach { response =>
-        val data = response.asInstanceOf[js.Dynamic]
-        val segsArray = data.segments.asInstanceOf[js.Array[js.Dynamic]]
-        val segsList = segsArray.map { s =>
-          SegmentInfo(
-            id = s.id.asInstanceOf[String],
-            durationSeconds = s.durationSeconds.asInstanceOf[Double],
-            audioUrl = s.audioUrl.asInstanceOf[String],
-          )
-        }.toList
-        segments.set(segsList)
-      }
+    Http.get[Segments](s"/api/discussions/$discussionId/segments").foreach(_.foreach(s => segments.set(s.segments)))
 
   // ============ Polling ============
   
@@ -645,128 +556,57 @@ object Main:
     segmentPollHandle = None
   
   def pollSegments(discussionId: String): Unit =
-    val init = new dom.RequestInit {}
-    init.method = dom.HttpMethod.GET
-    init.headers = getAuthHeaders
-    dom.fetch(s"/api/discussions/$discussionId/segments", init).toFuture
-      .flatMap(_.json().toFuture)
-      .foreach { response =>
-        val data = response.asInstanceOf[js.Dynamic]
-        val segsArray = data.segments.asInstanceOf[js.Array[js.Dynamic]]
-        // Only update if count changed (avoid unnecessary re-renders)
-        if segsArray.length != lastSegmentCount then
-          lastSegmentCount = segsArray.length
-          val segsList = segsArray.map { s =>
-            SegmentInfo(
-              id = s.id.asInstanceOf[String],
-              durationSeconds = s.durationSeconds.asInstanceOf[Double],
-              audioUrl = s.audioUrl.asInstanceOf[String],
-            )
-          }.toList
-          segments.set(segsList)
-      }
+    Http.get[Segments](s"/api/discussions/$discussionId/segments").foreach(_.foreach { s =>
+      // Only update if count changed (avoid unnecessary re-renders)
+      if s.segments.length != lastSegmentCount then
+        lastSegmentCount = s.segments.length
+        segments.set(s.segments)
+    })
 
   def pollStickStatus(discussionId: String): Unit =
-    val init = new dom.RequestInit {}
-    init.method = dom.HttpMethod.GET
-    init.headers = getAuthHeaders
-    dom.fetch(s"/api/discussions/$discussionId/stick", init).toFuture
-      .flatMap(_.json().toFuture)
-      .foreach { response =>
-        val data = response.asInstanceOf[js.Dynamic]
-        
-        // Check cooldown first
-        val cooldownSeconds = data.cooldownSeconds.asInstanceOf[js.UndefOr[Int]].toOption
-        cooldownSeconds match
-          case Some(s) if s > 0 =>
-            stickStatus.set(StickStatus.OnCooldown(s))
-          case _ =>
-            // Check if free
-            val free = data.free.asInstanceOf[js.UndefOr[Boolean]].toOption.getOrElse(false)
-            if free then
-              stickStatus.set(StickStatus.Free)
-            else
-              val heldBy = data.heldBy.asInstanceOf[js.UndefOr[String]].toOption
-              val recording = data.recording.asInstanceOf[js.UndefOr[Boolean]].toOption.getOrElse(false)
-              val myId = authUser.now().map(_.id)
-              heldBy match
-                case Some(holder) if myId.contains(holder) =>
-                  if recording then stickStatus.set(StickStatus.Recording)
-                  else stickStatus.set(StickStatus.HeldByMe(""))
-                case Some(holder) =>
-                  stickStatus.set(StickStatus.HeldByOther(holder))
-                case None =>
-                  stickStatus.set(StickStatus.Free)
-      }
+    Http.get[StickReply](s"/api/discussions/$discussionId/stick").foreach(_.foreach { s =>
+      stickStatus.set(s.cooldownSeconds match
+        case Some(seconds) if seconds > 0 => StickStatus.OnCooldown(seconds)
+        case _ if s.free                  => StickStatus.Free
+        case _ =>
+          s.heldBy match
+            case Some(holder) if authUser.now().map(_.id).contains(holder) =>
+              if s.recording then StickStatus.Recording else StickStatus.HeldByMe("")
+            case Some(holder) => StickStatus.HeldByOther(holder)
+            case None         => StickStatus.Free
+      )
+    })
 
   // ============ Stick Claiming ============
 
   def claimAndRecord(discussionId: String): Unit =
-    authUser.now() match
-      case Some(user) =>
-        recordingState.set(RecordingState.Claiming)
-        errorMessage.set(None)
-        
-        val init = new dom.RequestInit {}
-        init.method = dom.HttpMethod.POST
-        
-        dom.fetch(s"/api/discussions/$discussionId/stick/claim", init).toFuture
-          .flatMap(_.json().toFuture)
-          .foreach { response =>
-            val data = response.asInstanceOf[js.Dynamic]
-            val claimed = data.claimed.asInstanceOf[js.UndefOr[Boolean]].toOption.getOrElse(false)
-            
-            if claimed then
-              // Immediately start recording (skip the countdown)
-              stickStatus.set(StickStatus.HeldByMe(""))
-              startRecordingFlow(discussionId)
-            else
-              val err = data.error.asInstanceOf[js.UndefOr[String]].toOption
-              err match
-                case Some("cooldown") =>
-                  val remaining = data.secondsRemaining.asInstanceOf[js.UndefOr[Int]].toOption.getOrElse(0)
-                  stickStatus.set(StickStatus.OnCooldown(remaining))
-                  recordingState.set(RecordingState.Idle)
-                case _ =>
-                  errorMessage.set(Some("Someone else claimed the stick first"))
-                  recordingState.set(RecordingState.Idle)
-          }
-      case None =>
-        errorMessage.set(Some("Please login first"))
+    claim(discussionId) { _ =>
+      // Immediately start recording (skip the countdown)
+      stickStatus.set(StickStatus.HeldByMe(""))
+      startRecordingFlow(discussionId)
+    }
 
   def claimStick(discussionId: String): Unit =
-    authUser.now() match
-      case Some(user) =>
-        recordingState.set(RecordingState.Claiming)
-        errorMessage.set(None)
-        
-        val init = new dom.RequestInit {}
-        init.method = dom.HttpMethod.POST
-        
-        dom.fetch(s"/api/discussions/$discussionId/stick/claim", init).toFuture
-          .flatMap(_.json().toFuture)
-          .foreach { response =>
-            val data = response.asInstanceOf[js.Dynamic]
-            val claimed = data.claimed.asInstanceOf[js.UndefOr[Boolean]].toOption.getOrElse(false)
-            
-            if claimed then
-              val timeout = data.timeoutSeconds.asInstanceOf[js.UndefOr[Int]].toOption.getOrElse(5)
-              recordingState.set(RecordingState.Claimed(timeout))
-              stickStatus.set(StickStatus.HeldByMe(""))
-              startClaimCountdown(discussionId, timeout)
-            else
-              val err = data.error.asInstanceOf[js.UndefOr[String]].toOption
-              err match
-                case Some("cooldown") =>
-                  val remaining = data.secondsRemaining.asInstanceOf[js.UndefOr[Int]].toOption.getOrElse(0)
-                  stickStatus.set(StickStatus.OnCooldown(remaining))
-                  recordingState.set(RecordingState.Idle)
-                case _ =>
-                  errorMessage.set(Some("Someone else claimed the stick first"))
-                  recordingState.set(RecordingState.Idle)
-          }
-      case None =>
-        errorMessage.set(Some("Please login first"))
+    claim(discussionId) { claimed =>
+      val timeout = claimed.timeoutSeconds.getOrElse(5)
+      recordingState.set(RecordingState.Claimed(timeout))
+      stickStatus.set(StickStatus.HeldByMe(""))
+      startClaimCountdown(discussionId, timeout)
+    }
+
+  /** Asks for the stick. If someone has it or it's the caller's cooldown, says so and shows the
+    * stick as it is now.
+    */
+  private def claim(discussionId: String)(claimed: Claimed => Unit): Unit =
+    recordingState.set(RecordingState.Claiming)
+    errorMessage.set(None)
+    Http.post[Claimed](s"/api/discussions/$discussionId/stick/claim", "{}").foreach {
+      case Right(c) if c.claimed => claimed(c)
+      case other =>
+        errorMessage.set(Some(other.left.getOrElse("Someone else has the stick.")))
+        recordingState.set(RecordingState.Idle)
+        pollStickStatus(discussionId)
+    }
 
   def startClaimCountdown(discussionId: String, seconds: Int): Unit =
     claimCountdown.set(seconds)
@@ -792,31 +632,24 @@ object Main:
 
   def startRecordingFlow(discussionId: String): Unit =
     stopClaimCountdown()
-    
-    authUser.now() match
-      case Some(user) =>
-        val init = new dom.RequestInit {}
-        init.method = dom.HttpMethod.POST
-        
-        dom.fetch(s"/api/discussions/$discussionId/stick/start", init).toFuture
-          .flatMap(_.json().toFuture)
-          .foreach { response =>
-            val data = response.asInstanceOf[js.Dynamic]
-            val recording = data.recording.asInstanceOf[js.UndefOr[Boolean]].toOption.getOrElse(false)
-            
-            if recording then
-              // Now request mic and start
-              val mediaConstraints = js.Dynamic.literal(audio = true)
-              dom.window.navigator.mediaDevices
-                .getUserMedia(mediaConstraints.asInstanceOf[dom.MediaStreamConstraints])
-                .toFuture
-                .foreach(startRecording)
-            else
-              errorMessage.set(Some("Failed to start recording - claim may have expired"))
-              recordingState.set(RecordingState.Idle)
+    Http.post[Started](s"/api/discussions/$discussionId/stick/start", "{}").foreach {
+      case Right(s) if s.recording =>
+        // Now request mic and start
+        val mediaConstraints = js.Dynamic.literal(audio = true)
+        dom.window.navigator.mediaDevices
+          .getUserMedia(mediaConstraints.asInstanceOf[dom.MediaStreamConstraints])
+          .toFuture
+          .onComplete {
+            case scala.util.Success(stream) => startRecording(stream)
+            case scala.util.Failure(_) =>
+              // No microphone, or it was refused: give the stick back rather than sit on it.
+              discardRecording(discussionId)
+              errorMessage.set(Some("Recording needs your microphone. Allow it for this site and try again."))
           }
-      case None =>
-        errorMessage.set(Some("Please login first"))
+      case other =>
+        errorMessage.set(Some(other.left.getOrElse("Couldn't start recording. Claim the stick again.")))
+        recordingState.set(RecordingState.Idle)
+    }
 
   def startRecording(stream: dom.MediaStream): Unit =
     audioChunks = js.Array()
@@ -905,12 +738,13 @@ object Main:
               }
             else
               response.text().toFuture.map { errorText =>
-                errorMessage.set(Some(s"Upload failed: ${response.status} - $errorText"))
+                val why = errorText.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong (${response.status}).")
+                errorMessage.set(Some(s"Couldn't upload the recording. $why"))
                 recordingState.set(RecordingState.Recorded)
               }
           }
           .recover { case e: Throwable =>
-            errorMessage.set(Some(s"Upload error: ${e.getMessage}"))
+            errorMessage.set(Some("Couldn't upload the recording. Check your connection and try again."))
             recordingState.set(RecordingState.Recorded)
           }
       case (None, _) =>

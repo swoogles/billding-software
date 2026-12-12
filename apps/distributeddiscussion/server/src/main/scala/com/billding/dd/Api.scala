@@ -31,7 +31,7 @@ object Api:
   def me(request: Request): ZIO[ParticipantRepo, Throwable, ParticipantRow] =
     SignedInUser.email(request) match
       // The gate never lets an unsigned request through; this is only defence in depth.
-      case None => refuse(Status.Unauthorized, "not signed in")
+      case None => refuse(Status.Unauthorized, "Sign in first.")
       case Some(email) =>
         ZIO.serviceWithZIO[ParticipantRepo](repo =>
           repo.findByEmail(email).someOrElseZIO(
@@ -47,7 +47,7 @@ object Api:
       id      <- uuid(rawId)
       caller  <- me(request)
       allowed <- ZIO.serviceWithZIO[DiscussionParticipantRepo](_.isParticipant(id, caller.id))
-      _       <- refuse(Status.Forbidden, "not a participant in this discussion").unless(allowed)
+      _       <- refuse(Status.Forbidden, "You aren't in this discussion. Ask for an invite link.").unless(allowed)
     yield (id, caller)
 
   // ---- Pages ----
@@ -71,7 +71,7 @@ object Api:
   final case class Rename(displayName: String) derives JsonDecoder
 
   private def parse[A: JsonDecoder](request: Request) =
-    request.body.asString.flatMap(body => ZIO.fromEither(body.fromJson[A]).orElse(refuse(Status.BadRequest, "malformed request")))
+    request.body.asString.flatMap(body => ZIO.fromEither(body.fromJson[A]).orElse(refuse(Status.BadRequest, "That request was malformed.")))
 
   // ---- Handlers ----
 
@@ -90,7 +90,7 @@ object Api:
       caller <- me(request)
       body   <- parse[Rename](request)
       name    = body.displayName.trim
-      _      <- refuse(Status.BadRequest, "name must be 1 to 60 characters").unless(name.nonEmpty && name.length <= 60)
+      _      <- refuse(Status.BadRequest, "A name is 1 to 60 characters.").unless(name.nonEmpty && name.length <= 60)
       _      <- ZIO.serviceWithZIO[ParticipantRepo](_.updateDisplayName(caller.id, name))
     yield obj("displayName" -> Json.Str(name))
 
@@ -115,10 +115,10 @@ object Api:
   private def createDiscussion(request: Request) =
     for
       caller <- me(request)
-      _      <- refuse(Status.Forbidden, "starting discussions needs an invitation from Bill").unless(SignedInUser.isGranted(request))
+      _      <- refuse(Status.Forbidden, "Starting discussions needs an invitation from Bill.").unless(SignedInUser.isGranted(request))
       body   <- parse[CreateDiscussion](request)
       topic   = body.topic.trim
-      _      <- refuse(Status.BadRequest, "the topic must be 1 to 200 characters").unless(topic.nonEmpty && topic.length <= 200)
+      _      <- refuse(Status.BadRequest, "A topic is 1 to 200 characters.").unless(topic.nonEmpty && topic.length <= 200)
       id      = UUID.randomUUID()
       now    <- Clock.instant
       _      <- ZIO.serviceWithZIO[DiscussionRepo](_.create(DiscussionRow(
@@ -139,7 +139,7 @@ object Api:
   private def getDiscussion(rawId: String, request: Request) =
     for
       (id, _)    <- member(rawId, request)
-      discussion <- ZIO.serviceWithZIO[DiscussionRepo](_.findById(id)).someOrElseZIO(refuse(Status.NotFound, "no such discussion"))
+      discussion <- ZIO.serviceWithZIO[DiscussionRepo](_.findById(id)).someOrElseZIO(refuse(Status.NotFound, "No such discussion."))
       segments   <- ZIO.serviceWithZIO[SegmentRepo](_.findByDiscussion(id))
       stick      <- ZIO.serviceWithZIO[TalkingStick](_.getState(id))
     yield obj(
@@ -211,14 +211,14 @@ object Api:
       cooldown     <- stick.isOnCooldown(id, caller.id)
       response     <- cooldown match
                         case Some(seconds) =>
-                          ZIO.succeed(obj("error" -> Json.Str("cooldown"), "secondsRemaining" -> Json.Num(seconds)).status(Status.TooManyRequests))
+                          ZIO.succeed(obj("error" -> Json.Str("You spoke last; give someone else a turn first."), "secondsRemaining" -> Json.Num(seconds)).status(Status.TooManyRequests))
                         case None =>
                           stick.claim(id, caller.id).map {
                             case Right(claimedAt) =>
                               obj("claimed" -> Json.Bool(true), "claimedAt" -> Json.Str(claimedAt.toString),
                                 "timeoutSeconds" -> Json.Num(TalkingStick.ClaimTimeout.toSeconds))
                             case Left(heldBy) =>
-                              obj("claimed" -> Json.Bool(false), "heldBy" -> Json.Str(heldBy.toString)).status(Status.Conflict)
+                              obj("claimed" -> Json.Bool(false), "heldBy" -> Json.Str(heldBy.toString), "error" -> Json.Str("Someone else has the stick.")).status(Status.Conflict)
                           }
     yield response
 
@@ -228,7 +228,7 @@ object Api:
       started      <- ZIO.serviceWithZIO[TalkingStick](_.startRecording(id, caller.id))
     yield
       if started then obj("recording" -> Json.Bool(true), "maxSeconds" -> Json.Num(TalkingStick.MaxRecording.toSeconds))
-      else obj("error" -> Json.Str("not_claimed_or_expired")).status(Status.BadRequest)
+      else obj("error" -> Json.Str("Your claim on the stick expired. Claim it again.")).status(Status.BadRequest)
 
   /** Giving the stick back without submitting. With three or more people, that costs a lockout,
     * so nobody can hog the stick by claiming and discarding.
@@ -247,14 +247,14 @@ object Api:
   private def uploadSegment(rawId: String, request: Request) =
     for
       (id, caller)  <- member(rawId, request)
-      form          <- request.body.asMultipartForm.orElse(refuse(Status.BadRequest, "expected a multipart form"))
-      audio         <- ZIO.fromOption(form.get("audio")).orElse(refuse(Status.BadRequest, "missing audio"))
-      durationField <- ZIO.fromOption(form.get("duration")).orElse(refuse(Status.BadRequest, "missing duration"))
+      form          <- request.body.asMultipartForm.orElse(refuse(Status.BadRequest, "Expected a multipart form."))
+      audio         <- ZIO.fromOption(form.get("audio")).orElse(refuse(Status.BadRequest, "The recording is missing."))
+      durationField <- ZIO.fromOption(form.get("duration")).orElse(refuse(Status.BadRequest, "The duration is missing."))
       durationText  <- durationField.asChunk.map(c => new String(c.toArray, "UTF-8").trim)
       duration      <- ZIO.fromOption(durationText.toDoubleOption.filter(d => d >= 0 && d <= 600))
-                         .orElse(refuse(Status.BadRequest, s"invalid duration: $durationText"))
+                         .orElse(refuse(Status.BadRequest, s"Not a duration: $durationText."))
       audioBytes    <- audio.asChunk.map(_.toArray)
-      _             <- refuse(Status.BadRequest, "empty recording").when(audioBytes.isEmpty)
+      _             <- refuse(Status.BadRequest, "The recording is empty.").when(audioBytes.isEmpty)
 
       segmentId      = UUID.randomUUID()
       storageKey    <- ZIO.serviceWithZIO[AudioStorage](_.save(id, segmentId, audioBytes))
@@ -278,14 +278,14 @@ object Api:
   private def rawAudio(rawId: String, filename: String, request: Request) =
     for
       (id, _) <- member(rawId, request)
-      data    <- ZIO.serviceWithZIO[AudioStorage](_.load(s"$id/$filename")).orElse(refuse(Status.NotFound, "no such recording"))
+      data    <- ZIO.serviceWithZIO[AudioStorage](_.load(s"$id/$filename")).orElse(refuse(Status.NotFound, "No such recording."))
     yield Response(body = Body.fromArray(data), headers = Headers(Header.ContentType(MediaType.audio.`webm`)))
 
   private def mp3(path: Option[java.nio.file.Path], headers: Headers = Headers.empty) =
     path match
       case Some(p) => ZIO.attemptBlocking(java.nio.file.Files.readAllBytes(p)).map(data =>
                         Response(body = Body.fromArray(data), headers = Headers(Header.ContentType(MediaType.audio.mpeg)) ++ headers))
-      case None    => refuse(Status.NotFound, "not ready")
+      case None    => refuse(Status.NotFound, "Not ready yet.")
 
   private def processedSegment(rawId: String, rawSegment: String, request: Request) =
     for
