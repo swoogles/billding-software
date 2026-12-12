@@ -6,7 +6,8 @@ import zio.http.*
 
 import javax.sql.DataSource
 
-/** The page, and each person's picks (a Prefs document, platform/db's UserDocs, in `people`).
+/** The page, each person's picks (a Prefs document, platform/db's UserDocs, in `people`), and the
+  * teaching videos (Videos).
   * The schedule itself is in the page (Butte), not stored.
   */
 object Api:
@@ -16,6 +17,7 @@ object Api:
     UserDocs.open(ds, table = "people").map(docs =>
       Routes(Method.GET / "" -> handler(DanceApp.web.page))
         ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
+        ++ Videos.routes(Videos(ds))
         ++ DanceApp.web.routes
     )
 

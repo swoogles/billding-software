@@ -30,8 +30,64 @@ final case class Event(
 ) derives JsonCodec:
   def involves(chosen: Set[String]): Boolean = pieces.isEmpty || pieces.exists(chosen)
 
-/** A teaching video from a piece's leader (YouTube id, optionally starting partway in). */
-final case class Video(piece: String, title: String, youtube: String, startSeconds: Int = 0, note: String = "") derives JsonCodec
+/** A teaching video for a piece (a YouTube id, optionally starting partway in), added on the page
+  * by an admin or a grant holder: a title, and a description of what to look for in it.
+  */
+final case class Video(id: String, piece: String, title: String, youtube: String, startSeconds: Int = 0, description: String = "")
+    derives JsonCodec
+
+/** What the add and edit forms send: the YouTube link as pasted. */
+final case class VideoForm(piece: String, link: String, title: String, description: String = "") derives JsonCodec
+
+/** Every video, and whether the person asking may add, edit and remove them. */
+final case class VideoList(videos: List[Video], canEdit: Boolean) derives JsonCodec
+
+object Video:
+  val MaxTitle       = 120
+  val MaxDescription = 2000
+
+  /** The video this form describes (trimmed), or what's wrong with it. */
+  def from(id: String, f: VideoForm): Either[List[String], Video] =
+    val title = f.title.trim
+    val desc  = f.description.trim
+    val link  = YouTube.parse(f.link)
+    List(
+      Option.when(Butte.piece(f.piece).isEmpty)("pick a piece"),
+      Option.when(link.isEmpty)("that doesn't look like a YouTube link"),
+      Option.when(title.isEmpty)("give it a title"),
+      Option.when(title.length > MaxTitle)(s"a title is at most $MaxTitle characters"),
+      Option.when(desc.length > MaxDescription)(s"a description is at most $MaxDescription characters"),
+    ).flatten match
+      case Nil      => Right(Video(id, f.piece, title, link.get._1, link.get._2, desc))
+      case problems => Left(problems)
+
+/** YouTube links as people paste them: watch, youtu.be, shorts, live and embed links, with an
+  * optional start time (t=90, t=1m30s, start=90), or a bare video id.
+  */
+object YouTube:
+  private val Id      = "([A-Za-z0-9_-]{11})"
+  private val Host    = """(?:https?://)?(?:(?:www|m|music)\.)?"""
+  private val Forms   = List(
+    raw"""${Host}youtu\.be/$Id.*""".r,
+    raw"""${Host}youtube(?:-nocookie)?\.com/(?:shorts|live|embed|v)/$Id.*""".r,
+    raw"""${Host}youtube\.com/watch\?(?:.*&)?v=$Id.*""".r,
+    raw"""$Id""".r,
+  )
+  private val Time    = """.*[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?(?:[&#].*)?""".r
+
+  /** The video id and the second to start at. */
+  def parse(link: String): Option[(String, Int)] =
+    val l = link.trim
+    Forms.iterator.map(_.unapplySeq(l)).collectFirst { case Some(List(id)) => id }.map { id =>
+      val start = l match
+        case Time(h, m, s) => List(h -> 3600, m -> 60, s -> 1).collect { case (n, k) if n != null => n.toInt * k }.sum
+        case _             => 0
+      (id, start)
+    }
+
+  /** A link back to it on YouTube, at its start time. */
+  def watchUrl(v: Video): String =
+    s"https://www.youtube.com/watch?v=${v.youtube}" + (if v.startSeconds > 0 then s"&t=${v.startSeconds}s" else "")
 
 final case class Link(title: String, url: String, note: String = "", piece: Option[String] = None) derives JsonCodec
 
@@ -109,8 +165,6 @@ object Butte:
   ).sortBy(_.start)
 
   val opening: Event = events.find(_.id == "opening").get
-
-  val videos: List[Video] = Nil
 
   val links: List[Link] = List(
     Link("Move the Butte schedule", Schedule, "The official dates, straight from the organizers."),

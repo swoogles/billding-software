@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{AppBar, Button, Pwa, SignIn, Text, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Dialog, Field, Http, Notice, Pwa, SignIn, Text, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -77,7 +77,9 @@ object Main:
     private val showPast = Var(false)
     private val newTodo  = Var("")
 
-    private def load(): Unit = saved.load()
+    private def load(): Unit =
+      saved.load()
+      loadVideos()
 
     private def change(f: Prefs => Prefs): Unit = saved.update(f.andThen(_.copy(chosen = true)))
 
@@ -107,7 +109,7 @@ object Main:
           child <-- now.signal.combineWith(chosen).map((t, c) => pieceCards(t, c)),
           child <-- now.signal.combineWith(chosen).map((t, c) => nextUp(t, c)),
           schedule,
-          child <-- chosen.map(videos),
+          videos,
           todos,
           links,
           Text.muted(cls := "footer",
@@ -236,16 +238,101 @@ object Main:
     private val allow           = htmlAttr("allow", StringAsIsCodec)
     private val allowFullscreen = htmlAttr("allowfullscreen", BooleanAsAttrPresenceCodec)
 
-    private def videos(c: Set[String]): HtmlElement =
-      val vs = Butte.videos.filter(v => c(v.piece))
+    /** Every video, and whether this person may change them; None until it loads. */
+    private val videoList    = Var(Option.empty[Either[String, VideoList]])
+    private val editing      = Var(Option.empty[Draft])
+    private val videoNotice  = Notice()
+
+    /** The add or edit form as it stands: `id` is None for a new video. */
+    private case class Draft(id: Option[String], piece: String, link: String, title: String, description: String):
+      def form: VideoForm = VideoForm(piece, link, title, description)
+
+    private def loadVideos(): Unit = Http.get[VideoList]("/api/videos").foreach(r => videoList.set(Some(r)))
+
+    private def videos: HtmlElement =
       div(
         h2("Videos"),
-        if vs.isEmpty then Text.muted("No videos yet. The leaders' teaching videos will show up here for the pieces you pick.")
-        else div(cls := "videos", vs.map(video)),
+        videoNotice.view,
+        child <-- videoList.signal.combineWith(chosen, editing.signal).map {
+          case (None, _, _)                 => Text.muted("Loading videos…")
+          case (Some(Left(err)), _, _)      => Text.error(s"Couldn't load the videos: $err")
+          case (Some(Right(list)), c, draft) =>
+            // Leaders see every piece's videos; dancers the pieces they picked (or all, before picking).
+            val shown = if list.canEdit || c.isEmpty then list.videos else list.videos.filter(v => c(v.piece))
+            div(
+              if list.canEdit then
+                draft match
+                  case Some(d) if d.id.isEmpty => videoForm(d)
+                  case _ => Actions(Button.primary("Add a video", onClick --> (_ => startAdding(c))))
+              else emptyNode,
+              if shown.isEmpty then Text.muted("No videos yet. The leaders' teaching videos will show up here for the pieces you pick.")
+              else div(cls := "videos", shown.map(v =>
+                draft match
+                  case Some(d) if d.id.contains(v.id) => videoForm(d)
+                  case _                              => video(v, list.canEdit)
+              )),
+            )
+        },
+      )
+
+    private def startAdding(c: Set[String]): Unit =
+      val piece = Butte.pieces.find(p => c(p.id)).getOrElse(Butte.pieces.head).id
+      videoNotice.clear()
+      editing.set(Some(Draft(None, piece, "", "", "")))
+
+    private def startEditing(v: Video): Unit =
+      videoNotice.clear()
+      editing.set(Some(Draft(Some(v.id), v.piece, YouTube.watchUrl(v), v.title, v.description)))
+
+    private def save(d: Draft): Unit =
+      val sent = d.id match
+        case None     => Http.post[Video]("/api/videos", d.form.toJson)
+        case Some(id) => Http.put[Video](s"/api/videos/$id", d.form.toJson)
+      sent.foreach {
+        case Left(err) => videoNotice.fail(err)
+        case Right(_)  => videoNotice.clear(); editing.set(None); loadVideos()
+      }
+
+    private def remove(v: Video): Unit =
+      Dialog.confirm(s"Remove “${v.title}”?", yes = "Remove", danger = true) {
+        Http.remove(s"/api/videos/${v.id}").foreach {
+          case Left(err) => videoNotice.fail(err)
+          case Right(_)  => videoNotice.clear(); loadVideos()
+        }
+      }
+
+    /** Adding or editing one video. */
+    private def videoForm(start: Draft): HtmlElement =
+      val draft = Var(start)
+      def set(f: (Draft, String) => Draft) = Observer[String](s => draft.update(f(_, s)))
+      Card(cls := "video-form",
+        h3(if start.id.isEmpty then "Add a video" else "Edit video"),
+        form(
+          onSubmit.preventDefault --> (_ => save(draft.now())),
+          Field("Piece", select(
+            Butte.pieces.map(p => option(value := p.id, p.name, selected := p.id == start.piece)),
+            onChange.mapToValue --> set((d, s) => d.copy(piece = s)),
+          )),
+          Field("YouTube link",
+            input(typ := "url", required := true, placeholder := "https://youtu.be/…", defaultValue := start.link,
+              onInput.mapToValue --> set((d, s) => d.copy(link = s))),
+            hint = "Unlisted videos work. A start time in the link (…?t=1m30s) is kept."),
+          Field("Title",
+            input(typ := "text", required := true, maxLength := Video.MaxTitle, placeholder := "Counts 1–32, slowed down",
+              defaultValue := start.title, onInput.mapToValue --> set((d, s) => d.copy(title = s)))),
+          Field("What's important about it",
+            textArea(rows := 4, maxLength := Video.MaxDescription, placeholder := "Watch the arms on 5–8; we start facing upstage.",
+              defaultValue := start.description, onInput.mapToValue --> set((d, s) => d.copy(description = s))),
+            hint = "Optional. Shown under the video."),
+          Actions(
+            button(typ := "submit", cls := "button primary", if start.id.isEmpty then "Add video" else "Save"),
+            Button("Cancel", onClick --> (_ => { videoNotice.clear(); editing.set(None) })),
+          ),
+        ),
       )
 
     /** A thumbnail until tapped, so the page doesn't load every player at once. */
-    private def video(v: Video): HtmlElement =
+    private def video(v: Video, canEdit: Boolean): HtmlElement =
       val playing = Var(false)
       div(cls := "video",
         child <-- playing.signal.map {
@@ -264,7 +351,13 @@ object Main:
         },
         strong(v.title),
         Butte.piece(v.piece).map(p => span(cls := s"pill piece-${p.id}", p.name)),
-        Option.when(v.note.nonEmpty)(Text.muted(v.note)),
+        Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
+        if canEdit then
+          div(cls := "video-actions",
+            Button.quiet("Edit", onClick --> (_ => startEditing(v))),
+            Button.quiet("Remove", onClick --> (_ => remove(v))),
+          )
+        else emptyNode,
       )
 
     // --- to-dos ----------------------------------------------------------------------------

@@ -50,4 +50,38 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
+    test("anyone can watch; only grant holders and admins add, edit and remove videos") {
+      ZIO.scoped(routes.flatMap { r =>
+        val form = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=75", " Counts 1–32 ", "Watch the arms")
+        for
+          visitor <- call(r, Method.GET, "/api/videos", None)
+          anon    <- call(r, Method.POST, "/api/videos", None, form.toJson)
+          dancer  <- call(r, Method.POST, "/api/videos", ana, form.toJson)
+          added   <- call(r, Method.POST, "/api/videos", ana, form.toJson, granted = true)
+          v        = added._2.fromJson[Video].toOption.get
+          seen    <- call(r, Method.GET, "/api/videos", ana)
+          leader  <- call(r, Method.GET, "/api/videos", bill, granted = true)
+          edited  <- call(r, Method.PUT, s"/api/videos/${v.id}", bill, form.copy(title = "Counts 33–64").toJson, admin = true)
+          badLink <- call(r, Method.PUT, s"/api/videos/${v.id}", bill, form.copy(link = "https://vimeo.com/1").toJson, admin = true)
+          gone    <- call(r, Method.PUT, "/api/videos/nope", bill, form.toJson, admin = true)
+          noDel   <- call(r, Method.DELETE, s"/api/videos/${v.id}", ana)
+          deleted <- call(r, Method.DELETE, s"/api/videos/${v.id}", ana, granted = true)
+          after   <- call(r, Method.GET, "/api/videos", None)
+        yield assertTrue(
+          visitor._1 == Status.Ok, visitor._2.fromJson[VideoList] == Right(VideoList(Nil, canEdit = false)),
+          anon._1 == Status.Unauthorized,
+          dancer._1 == Status.Forbidden,
+          added._1 == Status.Ok,
+          v == Video(v.id, Butte.Uprising, "Counts 1–32", "dQw4w9WgXcQ", 75, "Watch the arms"),
+          seen._2.fromJson[VideoList] == Right(VideoList(List(v), canEdit = false)),
+          leader._2.fromJson[VideoList].toOption.get.canEdit,
+          edited._1 == Status.Ok, edited._2.fromJson[Video].toOption.get.title == "Counts 33–64",
+          badLink._1 == Status.BadRequest, badLink._2.contains("YouTube"),
+          gone._1 == Status.NotFound,
+          noDel._1 == Status.Forbidden,
+          deleted._1 == Status.NoContent,
+          after._2.fromJson[VideoList].toOption.get.videos.isEmpty,
+        )
+      })
+    } @@ withDb,
   )

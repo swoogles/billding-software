@@ -16,14 +16,35 @@ object ButteSpec extends ZIOSpecDefault:
         Butte.events.map(_.id).distinct.size == Butte.events.size,
       )
     },
-    test("every piece a date, video, link or to-do names exists") {
+    test("every piece a date, link or to-do names exists") {
       val ids = Butte.pieces.map(_.id).toSet
       assertTrue(
         Butte.events.flatMap(_.pieces).forall(ids),
-        Butte.videos.map(_.piece).forall(ids),
         Butte.links.flatMap(_.piece).forall(ids),
         Butte.todos.flatMap(_.piece).forall(ids),
         Butte.todos.map(_.id).distinct.size == Butte.todos.size,
+      )
+    },
+    test("YouTube links read however they're pasted, start time included") {
+      val id = "dQw4w9WgXcQ"
+      assertTrue(
+        YouTube.parse(s"https://www.youtube.com/watch?v=$id") == Some((id, 0)),
+        YouTube.parse(s"https://m.youtube.com/watch?feature=share&v=$id&t=1m30s") == Some((id, 90)),
+        YouTube.parse(s"https://youtu.be/$id?si=abc&t=42") == Some((id, 42)),
+        YouTube.parse(s"youtube.com/shorts/$id") == Some((id, 0)),
+        YouTube.parse(s"https://www.youtube.com/live/$id?t=1h2m3s") == Some((id, 3723)),
+        YouTube.parse(s"https://www.youtube-nocookie.com/embed/$id?start=10") == Some((id, 10)),
+        YouTube.parse(s"  $id  ") == Some((id, 0)),
+        YouTube.parse("https://vimeo.com/12345") == None,
+        YouTube.parse("https://www.youtube.com/watch?v=short") == None,
+      )
+    },
+    test("a video needs a real piece, a YouTube link and a title; the rest is trimmed") {
+      val ok = Video.from("v1", VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ", "  Counts 1–32 ", " Watch the arms "))
+      val bad = Video.from("v2", VideoForm("ballet", "https://vimeo.com/1", " ", ""))
+      assertTrue(
+        ok == Right(Video("v1", Butte.Uprising, "Counts 1–32", "dQw4w9WgXcQ", 0, "Watch the arms")),
+        bad.left.toOption.get.size == 3,
       )
     },
     test("the rehearsal counts match the calendar") {
