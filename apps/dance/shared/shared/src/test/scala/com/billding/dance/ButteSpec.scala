@@ -21,8 +21,6 @@ object ButteSpec extends ZIOSpecDefault:
       assertTrue(
         Butte.events.flatMap(_.pieces).forall(ids),
         Butte.links.flatMap(_.piece).forall(ids),
-        Butte.todos.flatMap(_.piece).forall(ids),
-        Butte.todos.map(_.id).distinct.size == Butte.todos.size,
       )
     },
     test("YouTube links read however they're pasted, start time included") {
@@ -66,6 +64,10 @@ object ButteSpec extends ZIOSpecDefault:
         Prefs.problems(fine.copy(pieces = Set("ballet"))).exists(_.contains("ballet")),
         Prefs.problems(fine.copy(own = List(OwnTodo("a", " ")))).nonEmpty,
         Prefs.problems(fine.copy(own = List(OwnTodo("a", "x"), OwnTodo("a", "y")))).nonEmpty,
+        Prefs.problems(fine.copy(own = List(OwnTodo("a", "Skates", piece = Some(Butte.Disco))))).isEmpty,
+        Prefs.problems(fine.copy(own = List(OwnTodo("a", "Tutu", piece = Some("ballet"))))).nonEmpty,
+        Todo.from("t", TodoForm("  Bring knee pads ", Some(Butte.Disco))) == Right(Todo("t", "Bring knee pads", Some(Butte.Disco))),
+        Todo.from("t", TodoForm(" ", Some("ballet"))).left.toOption.get.size == 2,
         """{"pieces":["uprising"]}""".fromJson[Prefs] == Right(Prefs(Set(Butte.Uprising))),
       )
     },

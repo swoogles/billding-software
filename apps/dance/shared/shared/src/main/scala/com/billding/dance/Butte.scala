@@ -94,8 +94,26 @@ final case class Link(title: String, url: String, note: String = "", piece: Opti
 /** Something to buy, bring or do, for one piece or everyone. */
 final case class Todo(id: String, text: String, piece: Option[String] = None) derives JsonCodec
 
-/** A person's own to-do. */
-final case class OwnTodo(id: String, text: String, done: Boolean = false) derives JsonCodec
+/** What the leaders' to-do form sends. */
+final case class TodoForm(text: String, piece: Option[String] = None) derives JsonCodec
+
+/** The leaders' to-dos, and whether the person asking may add, edit and remove them. */
+final case class TodoList(todos: List[Todo], canEdit: Boolean) derives JsonCodec
+
+object Todo:
+  /** The to-do this form describes (trimmed), or what's wrong with it. */
+  def from(id: String, f: TodoForm): Either[List[String], Todo] =
+    val text = f.text.trim
+    List(
+      Option.when(text.isEmpty)("a to-do needs some words"),
+      Option.when(text.length > Prefs.MaxText)(s"a to-do is at most ${Prefs.MaxText} characters"),
+      Option.when(f.piece.exists(Butte.piece(_).isEmpty))("there's no such piece"),
+    ).flatten match
+      case Nil      => Right(Todo(id, text, f.piece))
+      case problems => Left(problems)
+
+/** A person's own to-do, for one of their pieces or none. */
+final case class OwnTodo(id: String, text: String, done: Boolean = false, piece: Option[String] = None) derives JsonCodec
 
 /** What a person has picked: their pieces, the shared to-dos they've done, and their own. */
 final case class Prefs(pieces: Set[String] = Set.empty, done: Set[String] = Set.empty, own: List[OwnTodo] = Nil, chosen: Boolean = false)
@@ -114,6 +132,7 @@ object Prefs:
       Option.when(p.own.exists(_.text.trim.isEmpty))("a to-do needs some words"),
       Option.when(p.own.exists(_.text.length > MaxText))(s"a to-do is at most $MaxText characters"),
       Option.when(p.own.map(_.id).distinct.size != p.own.size)("two to-dos share an id"),
+      Option.when(p.own.flatMap(_.piece).exists(Butte.piece(_).isEmpty))("a to-do names a piece that doesn't exist"),
       Option.when(p.done.size > 500)("too many to-dos marked done"),
     ).flatten
 
@@ -170,6 +189,5 @@ object Butte:
     Link("Move the Butte schedule", Schedule, "The official dates, straight from the organizers."),
   )
 
-  val todos: List[Todo] = Nil
 
   def piece(id: String): Option[Piece] = pieces.find(_.id == id)

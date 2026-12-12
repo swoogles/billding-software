@@ -2,7 +2,6 @@ package com.billding.dance
 
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
-import com.billding.platform.hosting.SignedInUser
 import zio.*
 import zio.http.*
 
@@ -54,14 +53,8 @@ final class Videos(ds: DataSource):
   }
 
 object Videos:
-  def canEdit(r: Request): Boolean = SignedInUser.isGranted(r) || SignedInUser.isAdmin(r)
-
   def routes(videos: Videos): Routes[Any, Response] =
-    /** Signed in and allowed to edit: their email. */
-    def editor(stage: String, r: Request)(f: String => Task[Response]) =
-      as(stage, r, "Sign in to add videos.") { me =>
-        if canEdit(r) then f(me) else refuse(Status.Forbidden, "Only the leaders and admins can change videos.")
-      }
+    def editor(stage: String, r: Request)(f: String => Task[Response]) = Leaders.only(stage, r, "videos")(f)
 
     def checked(id: String, form: VideoForm) =
       Video.from(id, form) match
@@ -70,7 +63,7 @@ object Videos:
 
     Routes(
       Method.GET / "api" / "videos" -> handler((r: Request) =>
-        handle("dance-videos")(videos.all.map(vs => ok(VideoList(vs, canEdit(r)))))
+        handle("dance-videos")(videos.all.map(vs => ok(VideoList(vs, Leaders.canEdit(r)))))
       ),
       Method.POST / "api" / "videos" -> handler((r: Request) => editor("dance-video-add", r) { me =>
         for
@@ -92,6 +85,6 @@ object Videos:
       }),
       // Undo, right after removing it.
       Method.POST / "api" / "videos" / string("id") / "restore" -> handler((id: String, r: Request) => editor("dance-video-restore", r) { _ =>
-        videos.restore(id).flatMap(back => if back then ZIO.succeed(Response.status(Status.NoContent)) else refuse(Status.NotFound, "That video is gone."))
+        videos.restore(id).flatMap(Leaders.gone("video"))
       }),
     )

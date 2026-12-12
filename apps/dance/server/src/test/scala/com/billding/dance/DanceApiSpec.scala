@@ -92,4 +92,38 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
+    test("leaders post to-dos for a piece or everyone; dancers see them and tick them off for themselves") {
+      ZIO.scoped(routes.flatMap { r =>
+        val form = TodoForm("  Bring knee pads ", Some(Butte.Disco))
+        for
+          dancer  <- call(r, Method.POST, "/api/todos", ana, form.toJson)
+          added   <- call(r, Method.POST, "/api/todos", bill, form.toJson, granted = true)
+          t        = added._2.fromJson[Todo].toOption.get
+          all     <- call(r, Method.POST, "/api/todos", bill, TodoForm("Black clothes").toJson, admin = true)
+          bad     <- call(r, Method.POST, "/api/todos", bill, TodoForm(" ", Some("ballet")).toJson, admin = true)
+          seen    <- call(r, Method.GET, "/api/todos", None)
+          ticked  <- call(r, Method.PUT, "/api/me", ana, Prefs(Set(Butte.Disco), done = Set(t.id),
+                       own = List(OwnTodo("o", "Wax wheels", piece = Some(Butte.Disco)))).toJson)
+          edited  <- call(r, Method.PUT, s"/api/todos/${t.id}", bill, form.copy(text = "Bring knee and elbow pads").toJson, granted = true)
+          removed <- call(r, Method.DELETE, s"/api/todos/${t.id}", bill, granted = true)
+          hidden  <- call(r, Method.GET, "/api/todos", None)
+          undone  <- call(r, Method.POST, s"/api/todos/${t.id}/restore", bill, granted = true)
+          back    <- call(r, Method.GET, "/api/todos", None)
+        yield
+          val list = seen._2.fromJson[TodoList].toOption.get
+          assertTrue(
+            dancer._1 == Status.Forbidden,
+            t == Todo(t.id, "Bring knee pads", Some(Butte.Disco)),
+            all._1 == Status.Ok, all._2.fromJson[Todo].toOption.get.piece.isEmpty,
+            bad._1 == Status.BadRequest,
+            list.todos.map(_.text) == List("Bring knee pads", "Black clothes"), !list.canEdit,
+            ticked._1 == Status.Ok, ticked._2.fromJson[Prefs].toOption.get.own.head.piece.contains(Butte.Disco),
+            edited._1 == Status.Ok,
+            removed._1 == Status.NoContent,
+            hidden._2.fromJson[TodoList].toOption.get.todos.map(_.text) == List("Black clothes"),
+            undone._1 == Status.NoContent,
+            back._2.fromJson[TodoList].toOption.get.todos.map(_.text) == List("Bring knee and elbow pads", "Black clothes"),
+          )
+      })
+    } @@ withDb,
   )

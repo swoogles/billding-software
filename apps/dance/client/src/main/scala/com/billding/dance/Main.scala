@@ -76,10 +76,12 @@ object Main:
     private val prefs    = saved.signal
     private val showPast = Var(false)
     private val newTodo  = Var("")
+    private val newPiece = Var("") // "" for no piece
 
     private def load(): Unit =
       saved.load()
       loadVideos()
+      loadTodos()
 
     private def change(f: Prefs => Prefs): Unit = saved.update(f.andThen(_.copy(chosen = true)))
 
@@ -405,35 +407,111 @@ object Main:
 
     // --- to-dos ----------------------------------------------------------------------------
 
+    /** The leaders' to-dos, and whether this person may change them; None until it loads. */
+    private val todoList    = Var(Option.empty[Either[String, TodoList]])
+    private val todoNotice  = Notice()
+    /** The leaders' to-do being written: `id` None for a new one. */
+    private case class TodoDraft(id: Option[String], text: String, piece: String)
+    private val todoDraft   = Var(Option.empty[TodoDraft])
+
+    private def loadTodos(): Unit = Http.get[TodoList]("/api/todos").foreach(r => todoList.set(Some(r)))
+
+    private def pieceOf(value: String): Option[String] = Option(value).filter(_.nonEmpty)
+
+    /** A piece picker: "" is `none` (no piece, or everyone). */
+    private def piecePicker(none: String, pieces: List[Piece], start: String, onPick: String => Unit): HtmlElement =
+      select(cls := "piece-picker", aria.label := "Piece",
+        option(value := "", none, selected := start.isEmpty),
+        pieces.map(p => option(value := p.id, p.name, selected := p.id == start)),
+        onChange.mapToValue --> onPick,
+      )
+
     private def todos: HtmlElement =
       def add(): Unit =
         val text = newTodo.now().trim
         if text.nonEmpty then
           val id = s"${js.Date.now().toLong}-${(math.random() * 1e6).toInt}"
-          change(p => p.copy(own = p.own :+ OwnTodo(id, text.take(Prefs.MaxText))))
+          change(p => p.copy(own = p.own :+ OwnTodo(id, text.take(Prefs.MaxText), piece = pieceOf(newPiece.now()))))
           newTodo.set("")
       div(
         h2("To buy, bring or do"),
-        children <-- prefs.combineWith(shown).map { (p, c) =>
-          val done   = p.map(_.done).getOrElse(Set.empty)
-          val shared = Butte.todos.filter(_.piece.forall(c)).map { t =>
-            todoRow(t.text, done(t.id), t.piece,
-              on => change(p => p.copy(done = if on then p.done + t.id else p.done - t.id)), None)
+        todoNotice.view,
+        children <-- prefs.combineWith(shown, todoList.signal, todoDraft.signal).map { (p, c, list, draft) =>
+          val done    = p.map(_.done).getOrElse(Set.empty)
+          val posted  = list.flatMap(_.toOption)
+          val edit    = posted.exists(_.canEdit)
+          val leaders = posted.toList.flatMap(_.todos).filter(_.piece.forall(c)).map { t =>
+            if draft.exists(_.id.contains(t.id)) then todoForm(draft.get)
+            else
+              todoRow(t.text, done(t.id), t.piece,
+                on => change(p => p.copy(done = if on then p.done + t.id else p.done - t.id)),
+                Option.when(edit)(() => removePosted(t)),
+                Option.when(edit)(() => todoDraft.set(Some(TodoDraft(Some(t.id), t.text, t.piece.getOrElse(""))))))
           }
-          val own = p.map(_.own).getOrElse(Nil).map { t =>
-            todoRow(t.text, t.done, None,
+          val own = p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c)).map { t =>
+            todoRow(t.text, t.done, t.piece,
               on => change(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
-              Some(() => removeOwn(t)))
+              Some(() => removeOwn(t)), None)
           }
-          shared ++ own
+          val failed = list.collect { case Left(err) => Text.error(s"Couldn't load the leaders' to-dos: $err") }
+          failed.toList ++ leaders ++ own
         },
         form(cls := "add-todo",
           onSubmit.preventDefault --> (_ => add()),
           input(typ := "text", placeholder := "Add your own (e.g. buy knee pads)", maxLength := Prefs.MaxText,
             controlled(value <-- newTodo.signal, onInput.mapToValue --> newTodo.writer)),
+          child <-- available.map(ps => piecePicker("No piece", ps, newPiece.now(), newPiece.set)),
           button(typ := "submit", cls := "button", "Add"),
         ),
+        // Leaders post to-dos for everyone in a piece, or the whole show.
+        child <-- todoList.signal.combineWith(todoDraft.signal).map { (list, draft) =>
+          if !list.flatMap(_.toOption).exists(_.canEdit) then emptyNode
+          else draft match
+            case Some(d) if d.id.isEmpty => todoForm(d)
+            case _ =>
+              Actions(Button("Post a to-do for dancers", onClick --> { _ =>
+                todoNotice.clear()
+                todoDraft.set(Some(TodoDraft(None, "", "")))
+              }))
+        },
       )
+
+    /** Posting or editing one of the leaders' to-dos. */
+    private def todoForm(start: TodoDraft): HtmlElement =
+      val draft = Var(start)
+      def save(): Unit =
+        val d    = draft.now()
+        val body = TodoForm(d.text, pieceOf(d.piece)).toJson
+        val sent = d.id.fold(Http.post[Todo]("/api/todos", body))(id => Http.put[Todo](s"/api/todos/$id", body))
+        sent.foreach {
+          case Left(err) => todoNotice.fail(err)
+          case Right(_)  => todoNotice.clear(); todoDraft.set(None); loadTodos()
+        }
+      Card(cls := "todo-form",
+        h3(if start.id.isEmpty then "Post a to-do for dancers" else "Edit to-do"),
+        form(
+          onSubmit.preventDefault --> (_ => save()),
+          Field("To-do",
+            input(typ := "text", required := true, maxLength := Prefs.MaxText, placeholder := "Bring knee pads to Friday's rehearsal",
+              defaultValue := start.text, onInput.mapToValue --> (t => draft.update(_.copy(text = t))))),
+          Field("For", piecePicker("Everyone", Butte.pieces, start.piece, v => draft.update(_.copy(piece = v)))),
+          Actions(
+            button(typ := "submit", cls := "button primary", if start.id.isEmpty then "Post" else "Save"),
+            Button("Cancel", onClick --> (_ => { todoNotice.clear(); todoDraft.set(None) })),
+          ),
+        ),
+      )
+
+    /** Gone at once, for everyone; Undo puts it back where it was. */
+    private def removePosted(t: Todo): Unit =
+      Http.remove(s"/api/todos/${t.id}").foreach {
+        case Left(err) => todoNotice.fail(err)
+        case Right(_) =>
+          todoNotice.clear(); loadTodos()
+          Undo.offer("To-do removed for everyone") {
+            Http.act(s"/api/todos/${t.id}/restore").foreach(r => { todoNotice.report(r); loadTodos() })
+          }
+      }
 
     /** Gone at once; Undo puts it back in its place. */
     private def removeOwn(t: OwnTodo): Unit =
@@ -443,13 +521,15 @@ object Main:
         if p.own.exists(_.id == t.id) then p else p.copy(own = p.own.patch(at.max(0).min(p.own.size), List(t), 0))
       ))
 
-    private def todoRow(text: String, done: Boolean, piece: Option[String], toggle: Boolean => Unit, remove: Option[() => Unit]): HtmlElement =
+    private def todoRow(
+      text: String, done: Boolean, piece: Option[String], toggle: Boolean => Unit, remove: Option[() => Unit], edit: Option[() => Unit],
+    ): HtmlElement =
       div(cls := "todo", cls := (if done then "done" else ""),
         label(
           input(typ := "checkbox", checked := done, onClick.mapToChecked --> toggle),
-          span(text),
-          piece.flatMap(Butte.piece).map(tag),
+          span(cls := "todo-text", span(text), piece.flatMap(Butte.piece).map(tag)),
         ),
+        edit.map(e => button(typ := "button", cls := "text-button edit", aria.label := s"Edit $text", "Edit", onClick --> (_ => e()))),
         remove.map(r => button(typ := "button", cls := "text-button remove", aria.label := s"Remove $text", "×", onClick --> (_ => r()))),
       )
 
