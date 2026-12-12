@@ -4,7 +4,7 @@ import com.billding.dd.audio.*
 import com.billding.dd.db.*
 import com.billding.dd.stick.*
 import com.billding.dd.storage.*
-import com.billding.platform.hosting.{Refused, SignedInUser}
+import com.billding.platform.hosting.{LiveUpdates, Refused, SignedInUser}
 import com.billding.platform.hosting.Requests.{handle, pathId, refuse}
 import zio.*
 import zio.http.*
@@ -19,7 +19,21 @@ import java.util.UUID
   */
 object Api:
   type Env = ParticipantRepo & DiscussionRepo & DiscussionParticipantRepo & SegmentRepo & InviteLinkRepo &
-    AudioStorage & TalkingStick & EpisodeService
+    AudioStorage & TalkingStick & EpisodeService & LiveUpdates[UUID, Changed]
+
+  /** What a discussion's open pages are told (over `/api/discussions/<id>/live`): which part
+    * changed, so they fetch just that.
+    */
+  final case class Changed(stick: Boolean = false, segments: Boolean = false) derives JsonEncoder
+  object Changed:
+    val Stick      = Changed(stick = true)
+    val Everything = Changed(stick = true, segments = true)
+
+  private def tell(id: UUID, changed: Changed) = ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.publish(id, changed))
+
+  /** A hold runs out on its own (TalkingStick drops it when next read); say so when it does. */
+  private def tellWhenExpired(id: UUID, after: Duration) =
+    ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.publishAfter(id, after.plusMillis(250), Changed.Stick))
 
   private def obj(fields: (String, Json)*): Response = Response.json(Json.Obj(fields*).toJson)
 
@@ -213,7 +227,7 @@ object Api:
                         case Some(seconds) =>
                           ZIO.succeed(obj("error" -> Json.Str("You spoke last; give someone else a turn first."), "secondsRemaining" -> Json.Num(seconds)).status(Status.TooManyRequests))
                         case None =>
-                          stick.claim(id, caller.id).map {
+                          stick.claim(id, caller.id).tap(r => (tell(id, Changed.Stick) *> tellWhenExpired(id, TalkingStick.ClaimTimeout)).when(r.isRight)).map {
                             case Right(claimedAt) =>
                               obj("claimed" -> Json.Bool(true), "claimedAt" -> Json.Str(claimedAt.toString),
                                 "timeoutSeconds" -> Json.Num(TalkingStick.ClaimTimeout.toSeconds))
@@ -226,6 +240,7 @@ object Api:
     for
       (id, caller) <- member(rawId, request)
       started      <- ZIO.serviceWithZIO[TalkingStick](_.startRecording(id, caller.id))
+      _            <- (tell(id, Changed.Stick) *> tellWhenExpired(id, TalkingStick.MaxRecording)).when(started)
     yield
       if started then obj("recording" -> Json.Bool(true), "maxSeconds" -> Json.Num(TalkingStick.MaxRecording.toSeconds))
       else obj("error" -> Json.Str("Your claim on the stick expired. Claim it again.")).status(Status.BadRequest)
@@ -240,6 +255,7 @@ object Api:
       _            <- stick.release(id, caller.id)
       count        <- ZIO.serviceWithZIO[DiscussionParticipantRepo](_.getParticipantCount(id))
       _            <- stick.setCooldown(id, caller.id, 60).when(count >= 3)
+      _            <- tell(id, Changed.Stick)
     yield obj("released" -> Json.Bool(true))
 
   // ---- Audio ----
@@ -273,6 +289,7 @@ object Api:
       stick         <- ZIO.service[TalkingStick]
       _             <- stick.release(id, caller.id)
       _             <- stick.setCooldown(id, caller.id, 30)
+      _             <- tell(id, Changed.Everything)
     yield obj("id" -> Json.Str(segmentId.toString), "storageKey" -> Json.Str(storageKey), "processedDuration" -> Json.Num(processed))
 
   private def rawAudio(rawId: String, filename: String, request: Request) =
@@ -328,6 +345,9 @@ object Api:
       handler((id: String, r: Request) => handle("dd-stick")(claimStick(id, r))),
     Method.POST / "api" / "discussions" / string("id") / "stick" / "start" ->
       handler((id: String, r: Request) => handle("dd-stick")(startRecording(id, r))),
+    // Pages of the discussion hear about every change here, instead of asking every few seconds.
+    Method.GET / "api" / "discussions" / string("id") / "live" ->
+      handler((id: String, r: Request) => handle("dd-live")(member(id, r).flatMap((id, _) => ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.watch(id, Changed.Everything))))),
     Method.POST / "api" / "discussions" / string("id") / "stick" / "release" ->
       handler((id: String, r: Request) => handle("dd-stick")(releaseStick(id, r))),
 

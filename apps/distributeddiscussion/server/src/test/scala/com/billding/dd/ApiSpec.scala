@@ -83,10 +83,11 @@ object ApiSpec extends ZIOSpecDefault:
       db       <- (Ref.make(Map.empty[UUID, ParticipantRow]) <*> Ref.make(Map.empty[UUID, DiscussionRow]) <*> Ref.make(Set.empty[(UUID, UUID)])
                     <*> Ref.make(List.empty[SegmentRow]) <*> Ref.make(List.empty[InviteLinkRow])).map(Db(_, _, _, _, _))
       stick    <- TalkingStick.inMemory
+      live     <- com.billding.platform.hosting.LiveUpdates.make[UUID, Api.Changed]
       audioDir <- ZIO.attemptBlocking(Files.createTempDirectory("dd-audio"))
     yield (Api.routes.provideEnvironment(
       ZEnvironment(db.participantRepo, db.discussionRepo, db.memberRepo, db.segmentRepo, db.inviteRepo)
-        ++ ZEnvironment[AudioStorage](LocalAudioStorage(audioDir)) ++ ZEnvironment(stick) ++ ZEnvironment(fakeEpisodes)
+        ++ ZEnvironment[AudioStorage](LocalAudioStorage(audioDir)) ++ ZEnvironment(stick) ++ ZEnvironment(fakeEpisodes) ++ ZEnvironment(live)
     ), db)
 
   // ---- Requests as the gate would pass them ----

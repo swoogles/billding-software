@@ -3,7 +3,7 @@ package com.billding.dd
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, Page, Pill, Pwa, Section, Text}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, LiveUpdates, Page, Pill, Pwa, Section, Text}
 import zio.json.*
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
@@ -105,7 +105,6 @@ object Main:
   var mediaRecorder: Option[MediaRecorder] = None
   var audioChunks: js.Array[dom.Blob]      = js.Array()
   var timerHandle: Option[Int]             = None
-  var pollHandle: Option[Int]              = None
   var claimTimerHandle: Option[Int]        = None
 
   def main(args: Array[String]): Unit =
@@ -243,13 +242,9 @@ object Main:
   def discussionView(discussionId: String, topic: String): HtmlElement =
     div(
       cls := "discussion-view",
-      onMountCallback { _ => 
-        loadSegments(discussionId)
-        startPollingStick(discussionId)
-      },
-      onUnmountCallback { _ =>
-        stopPollingStick()
-      },
+      // The first message from the server loads the stick and the segments.
+      onMountCallback(_ => watchDiscussion(discussionId)),
+      onUnmountCallback(_ => stopWatching()),
       
       div(
         cls := "discussion-header",
@@ -257,8 +252,8 @@ object Main:
           cls := "text-button btn-back",
           "← Back",
           onClick --> { _ => 
-            stopPollingStick()
-            appState.set(AppState.Home) 
+            stopWatching()
+            appState.set(AppState.Home)
           },
         ),
         h2(topic),
@@ -532,30 +527,30 @@ object Main:
   def loadSegments(discussionId: String): Unit =
     Http.get[Segments](s"/api/discussions/$discussionId/segments").foreach(_.foreach(s => segments.set(s.segments)))
 
-  // ============ Polling ============
-  
-  var segmentPollHandle: Option[Int] = None
-  var lastSegmentCount: Int = 0
+  // ============ Live updates ============
+  // The server says when the stick or the segments change (platform/client's LiveUpdates), and
+  // the page fetches just that part. Its first message on every connection loads both, so a page
+  // that was offline or asleep catches up.
 
-  def startPollingStick(discussionId: String): Unit =
-    pollStickStatus(discussionId) // Initial poll
-    pollHandle = Some(dom.window.setInterval(
-      () => pollStickStatus(discussionId),
-      2000, // Poll stick every 2 seconds
-    ))
-    // Also poll segments less frequently
-    segmentPollHandle = Some(dom.window.setInterval(
-      () => pollSegments(discussionId),
-      5000, // Poll segments every 5 seconds
-    ))
+  final case class Changed(stick: Boolean = false, segments: Boolean = false) derives JsonDecoder
 
-  def stopPollingStick(): Unit =
-    pollHandle.foreach(dom.window.clearInterval(_))
-    pollHandle = None
-    segmentPollHandle.foreach(dom.window.clearInterval(_))
-    segmentPollHandle = None
-  
-  def pollSegments(discussionId: String): Unit =
+  var live: Option[LiveUpdates[Changed]] = None
+  var lastSegmentCount: Int             = 0
+  var cooldownTimer: Option[Int]        = None
+
+  def watchDiscussion(discussionId: String): Unit =
+    stopWatching()
+    live = Some(LiveUpdates.connect[Changed](s"/api/discussions/$discussionId/live") { changed =>
+      if changed.stick then refreshStick(discussionId)
+      if changed.segments then refreshSegments(discussionId)
+    })
+
+  def stopWatching(): Unit =
+    live.foreach(_.close())
+    live = None
+    stopCooldown()
+
+  def refreshSegments(discussionId: String): Unit =
     Http.get[Segments](s"/api/discussions/$discussionId/segments").foreach(_.foreach { s =>
       // Only update if count changed (avoid unnecessary re-renders)
       if s.segments.length != lastSegmentCount then
@@ -563,21 +558,43 @@ object Main:
         segments.set(s.segments)
     })
 
-  def pollStickStatus(discussionId: String): Unit =
+  def refreshStick(discussionId: String): Unit =
     Http.get[StickReply](s"/api/discussions/$discussionId/stick").foreach(_.foreach { s =>
-      stickStatus.set(s.cooldownSeconds match
-        case Some(seconds) if seconds > 0 => StickStatus.OnCooldown(seconds)
-        case _ if s.free                  => StickStatus.Free
-        case _ =>
-          s.heldBy match
-            case Some(holder) if authUser.now().map(_.id).contains(holder) =>
-              if s.recording then StickStatus.Recording else StickStatus.HeldByMe("")
-            case Some(holder) => StickStatus.HeldByOther(holder)
-            case None         => StickStatus.Free
-      )
+      s.cooldownSeconds.filter(_ > 0) match
+        case Some(seconds) => startCooldown(discussionId, seconds)
+        case None =>
+          stopCooldown()
+          stickStatus.set(
+            if s.free then StickStatus.Free
+            else
+              s.heldBy match
+                case Some(holder) if authUser.now().map(_.id).contains(holder) =>
+                  if s.recording then StickStatus.Recording else StickStatus.HeldByMe("")
+                case Some(holder) => StickStatus.HeldByOther(holder)
+                case None         => StickStatus.Free
+          )
     })
 
-  // ============ Stick Claiming ============
+  /** Counts the caller's cooldown down on the page (only they have it, so no one else's change
+    * ends it), and checks the stick once it's over.
+    */
+  def startCooldown(discussionId: String, seconds: Int): Unit =
+    stopCooldown()
+    stickStatus.set(StickStatus.OnCooldown(seconds))
+    cooldownTimer = Some(dom.window.setInterval(
+      () =>
+        stickStatus.now() match
+          case StickStatus.OnCooldown(left) if left > 1 => stickStatus.set(StickStatus.OnCooldown(left - 1))
+          case _ =>
+            stopCooldown()
+            refreshStick(discussionId)
+      ,
+      1000,
+    ))
+
+  def stopCooldown(): Unit =
+    cooldownTimer.foreach(dom.window.clearInterval)
+    cooldownTimer = None
 
   def claimAndRecord(discussionId: String): Unit =
     claim(discussionId) { _ =>
@@ -605,7 +622,7 @@ object Main:
       case other =>
         errorMessage.set(Some(other.left.getOrElse("Someone else has the stick.")))
         recordingState.set(RecordingState.Idle)
-        pollStickStatus(discussionId)
+        refreshStick(discussionId)
     }
 
   def startClaimCountdown(discussionId: String, seconds: Int): Unit =
