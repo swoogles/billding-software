@@ -341,17 +341,17 @@ object Main:
 
     private def eventRow(t: Double, e: Event, past: Boolean): HtmlElement =
       val pieces = e.pieces.toList.flatMap(Butte.piece)
-      // The tag already names the piece. Keep custom titles and the full title on Home.
+      // A plain rehearsal is just its piece's pill. Keep custom titles and the full title on Home.
       val title = pieces match
-        case piece :: Nil if e.title == s"${piece.name} rehearsal" => "Rehearsal"
-        case _ => e.title
+        case piece :: Nil if e.title == s"${piece.name} rehearsal" => None
+        case _ => Some(e.title)
       li(cls := s"event ${e.kind.toString.toLowerCase}", cls := (if past then "past" else ""),
         div(cls := "when",
           div(cls := "date", relative(t, ms(e.start))),
           div(cls := "time", hours(e)),
         ),
         div(cls := "what",
-          strong(title),
+          title.map(strong(_)),
           pieces.map(tag),
           // Rehearsals are all at the arts center; the card above says so once.
           Option.unless(e.kind == Kind.Rehearsal && e.place == Butte.Gunnison)(
