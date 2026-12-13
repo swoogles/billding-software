@@ -122,6 +122,36 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
+    test("everyone reads a piece's cues; only grant holders and admins save them") {
+      ZIO.scoped(routes.flatMap { r =>
+        val path = s"/api/music/${Butte.Uprising}"
+        val marked = CueSheet(List(Cue("c2", "Chevron", 60.3), Cue("c1", " Intro ", 0.8)), bpm = 128, firstBeat = 0.334)
+        for
+          fresh   <- call(r, Method.GET, path, None)
+          dancer  <- call(r, Method.PUT, path, ana, marked.toJson)
+          anon    <- call(r, Method.PUT, path, None, marked.toJson)
+          saved   <- call(r, Method.PUT, path, bill, marked.toJson, granted = true)
+          seen    <- call(r, Method.GET, path, ana)
+          leader  <- call(r, Method.GET, path, bill, admin = true)
+          bad     <- call(r, Method.PUT, path, bill, marked.copy(bpm = 0).toJson, admin = true)
+          nowhere <- call(r, Method.GET, "/api/music/ballet", ana)
+          other   <- call(r, Method.GET, s"/api/music/${Butte.Disco}", ana)
+        yield
+          val read = seen._2.fromJson[MusicSheet].toOption.get
+          assertTrue(
+            fresh._2.fromJson[MusicSheet].toOption.get == MusicSheet(Butte.Uprising, CueSheet.defaultFor(Butte.Uprising), canEdit = false),
+            dancer._1 == Status.Forbidden,
+            anon._1 == Status.Unauthorized,
+            saved._1 == Status.Ok,
+            read.sheet.cues.map(_.name) == List("Intro", "Chevron"),
+            !read.canEdit,
+            leader._2.fromJson[MusicSheet].toOption.get.canEdit,
+            bad._1 == Status.BadRequest,
+            nowhere._1 == Status.NotFound,
+            other._2.fromJson[MusicSheet].toOption.get.sheet.cues.isEmpty,
+          )
+      })
+    } @@ withDb,
     test("leaders must choose a piece when posting or editing a to-do") {
       ZIO.scoped(routes.flatMap { r =>
         val form = TodoForm("  Bring knee pads ", Some(Butte.Disco))

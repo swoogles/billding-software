@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Button, Field, Text, Undo}
+import com.billding.platform.client.{Button, Field, Http, Text, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -10,19 +10,29 @@ import scala.concurrent.{Future, Promise}
 import scala.scalajs.js
 import scala.util.{Failure, Success, Try}
 
-/** Rehearsal music, run from one phone: big cue buttons that jump to a key spot (with a lead-in)
-  * and play. The song stays on this phone (IndexedDB) and so do the cues (localStorage); nothing
-  * is uploaded. Pause/play and previous/next cue also work from the lock screen and speaker buttons.
+/** Rehearsal music: big cue buttons that jump to a key spot (with a lead-in) and play.
+  *
+  * Each piece's cues are shared (CueSheets): the leaders mark them, every dancer reads them, and a
+  * copy stays on the phone for the studio. The song is each dancer's own: they choose the file once
+  * per piece and it stays on their phone (IndexedDB); nothing is uploaded. Pause/play and
+  * previous/next cue also work from the lock screen and speaker buttons.
   */
 private[dance] object Music:
-  private val StoreKey = "dance.music"
+  private val PieceKey = "dance.music.piece"
+  private val LeadKey  = "dance.music.lead"
+  private def sheetKey(piece: String) = s"dance.music.sheet.$piece"
 
   private enum Song:
     case Loading, Missing
     case Ready(name: String)
     case Failed(message: String)
 
-  private val setup    = Var(stored())
+  private def stored(key: String): Option[String] = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
+  private def store(key: String, value: String): Unit = Try(dom.window.localStorage.setItem(key, value)): Unit
+
+  private val piece    = Var(stored(PieceKey).filter(id => Butte.piece(id).isDefined).getOrElse(Butte.pieces.head.id))
+  private val music    = Var(Option.empty[MusicSheet])
+  private val lead     = Var(stored(LeadKey).flatMap(_.toIntOption).getOrElse(LeadIn.Default))
   private val song     = Var(Song.Loading)
   private val position = Var(0.0)
   private val duration = Var(0.0)
@@ -31,14 +41,40 @@ private[dance] object Music:
   private val editing  = Var(false)
   private val problem  = Var(Option.empty[String])
 
-  private def stored(): MusicSetup =
-    Try(Option(dom.window.localStorage.getItem(StoreKey))).toOption.flatten
-      .flatMap(_.fromJson[MusicSetup].toOption).getOrElse(MusicSetup())
+  private val sheet: Signal[CueSheet] = music.signal.map(_.fold(CueSheet())(_.sheet))
+  private val canEdit: Signal[Boolean] = music.signal.map(_.exists(_.canEdit)).distinct
+  private def sheetNow: CueSheet = music.now().fold(CueSheet())(_.sheet)
 
-  private def update(f: MusicSetup => MusicSetup): Unit =
-    val next = f(setup.now())
-    setup.set(next)
-    Try(dom.window.localStorage.setItem(StoreKey, next.toJson)): Unit
+  // --- the piece's cues ----------------------------------------------------------------------
+
+  /** The phone's copy first (works offline), then the server's. */
+  private def loadCues(id: String): Unit =
+    music.set(stored(sheetKey(id)).flatMap(_.fromJson[MusicSheet].toOption).map(_.copy(canEdit = false)))
+    Http.get[MusicSheet](s"/api/music/$id").foreach {
+      case Right(m) if piece.now() == id =>
+        music.set(Some(m)); store(sheetKey(id), m.toJson)
+        if !m.canEdit then editing.set(false)
+      case Right(_) => ()
+      case Left(e)  => if music.now().isEmpty then problem.set(Some(s"Couldn't load the cues: $e"))
+    }
+
+  private var saveTimer = Option.empty[Int]
+
+  /** A leader's change: show it now, keep it on the phone, and save it shortly after the last change. */
+  private def change(f: CueSheet => CueSheet): Unit = music.now().filter(_.canEdit).foreach { m =>
+    val next = m.copy(sheet = f(m.sheet))
+    music.set(Some(next))
+    store(sheetKey(next.piece), next.toJson)
+    saveTimer.foreach(dom.window.clearTimeout)
+    saveTimer = Some(dom.window.setTimeout(() => save(next.piece), 700))
+  }
+
+  private def save(id: String): Unit = music.now().filter(_.piece == id).foreach { m =>
+    Http.put[MusicSheet](s"/api/music/$id", m.sheet.toJson).foreach {
+      case Right(_) => problem.set(None)
+      case Left(e)  => problem.set(Some(s"Cues not saved: $e"))
+    }
+  }
 
   // --- the player ----------------------------------------------------------------------------
 
@@ -69,19 +105,38 @@ private[dance] object Music:
   private def title(name: String): String =
     name.replaceAll("\\.[A-Za-z0-9]{2,4}$", "").replaceAll("[-_]+", " ").trim.capitalize
 
-  /** Load the song once, the first time the player opens. */
-  private lazy val started: Unit =
-    SongStore.persist()
-    LockScreen.handlers()
-    SongStore.load().onComplete {
+  private def open(id: String): Unit =
+    audio.pause()
+    objectUrl.foreach(dom.URL.revokeObjectURL)
+    objectUrl = None
+    audio.removeAttribute("src")
+    position.set(0); duration.set(0); tapped.set(None); problem.set(None)
+    song.set(Song.Loading)
+    loadCues(id)
+    SongStore.load(id).onComplete {
+      case _ if piece.now() != id      => ()
       case Success(Some((name, blob))) => use(name, blob)
       case Success(None)               => song.set(Song.Missing)
       case Failure(e)                  => song.set(Song.Failed(s"Couldn't open the saved song (${e.getMessage}). Choose it again."))
     }
 
+  private def switchTo(id: String): Unit =
+    if id != piece.now() then
+      piece.set(id)
+      store(PieceKey, id)
+      editing.set(false)
+      open(id)
+
+  /** Set up once, the first time the player opens. */
+  private lazy val started: Unit =
+    SongStore.persist()
+    LockScreen.handlers()
+    open(piece.now())
+
   private def choose(file: dom.File): Unit =
+    val id = piece.now()
     use(file.name, file)
-    SongStore.save(file).onComplete {
+    SongStore.save(id, file).onComplete {
       case Success(_) => problem.set(None)
       case Failure(e) => problem.set(Some(s"Playing, but this phone wouldn't keep the song (${e.getMessage}). You'll need to choose it again next time."))
     }
@@ -102,107 +157,122 @@ private[dance] object Music:
   /** Tap a cue: go to its lead-in and play. Tapping it again starts it over. */
   private def jump(c: Cue): Unit =
     tapped.set(Some(c))
-    seek(setup.now().startFor(c))
+    seek(sheetNow.startFor(c, lead.now()))
     play()
 
-  private def active: Option[Cue] = setup.now().active(audio.currentTime, tapped.now())
+  private def jumpTo(id: String): Unit = sheetNow.cues.find(_.id == id).foreach(jump)
+
+  private def active: Option[Cue] = sheetNow.active(audio.currentTime, tapped.now(), lead.now())
 
   private def mark(): Unit =
-    val s = setup.now()
-    val at = s.snap(audio.currentTime)
+    val s = sheetNow
     val id = s"${js.Date.now().toLong}-${(math.random() * 1e6).toInt}"
-    update(_.withCue(Cue(id, s"Cue ${s.cues.size + 1}", at)))
+    change(_.withCue(Cue(id, s"Cue ${s.cues.size + 1}", s.snap(audio.currentTime))))
 
   private def remove(c: Cue): Unit =
-    update(_.without(c.id))
-    Undo.offer(s"Removed ${c.name}")(update(_.withCue(c)))
+    change(_.without(c.id))
+    Undo.offer(s"Removed ${c.name}")(change(_.withCue(c)))
 
   // --- the page ------------------------------------------------------------------------------
 
-  def view(close: () => Unit): HtmlElement =
+  /** `pieces` are the ones this person can choose between; `close` leaves the player. */
+  def view(pieces: Signal[List[Piece]], close: () => Unit): HtmlElement =
     started
     val activeId: Signal[Option[String]] =
-      position.signal.combineWith(setup.signal, tapped.signal).map((t, s, tp) => s.active(t, tp).map(_.id)).distinct
-    val ready: Signal[Boolean] = song.signal.map { case Song.Ready(_) => true; case _ => false }.distinct
+      position.signal.combineWith(sheet, tapped.signal, lead.signal).map((t, s, tp, l) => s.active(t, tp, l).map(_.id)).distinct
 
     div(
       cls := "music",
+      // Someone who isn't in the remembered piece starts on one of theirs.
+      pieces --> (ps => if ps.nonEmpty && !ps.exists(_.id == piece.now()) then switchTo(ps.head.id)),
       div(
         cls := "music-head",
         Button.quiet("‹ Back", onClick --> (_ => close())),
-        span(cls := "music-title", child.text <-- song.signal.map {
-          case Song.Ready(name) => title(name)
-          case _                => "Rehearsal music"
-        }),
-        child <-- ready.map(r =>
-          if r then Button.quiet(child.text <-- editing.signal.map(if _ then "Done" else "Edit cues"), onClick --> (_ => editing.update(!_)))
-          else span()
-        ),
+        span(cls := "music-title", child.text <-- piece.signal.map(id => Butte.piece(id).fold("Rehearsal music")(_.name))),
+        child <-- canEdit.combineWith(song.signal).map {
+          case (true, Song.Ready(_)) =>
+            Button.quiet(child.text <-- editing.signal.map(if _ then "Done" else "Edit cues"), onClick --> (_ => editing.update(!_)))
+          case _ => span(cls := "music-head-spacer")
+        },
       ),
+      child.maybe <-- pieces.map(ps => Option.when(ps.size > 1)(
+        div(
+          cls := "music-pieces", role := "tablist",
+          ps.map(p => button(
+            typ := "button", role := "tab", cls := s"chip piece-${p.id}",
+            cls("selected") <-- piece.signal.map(_ == p.id),
+            aria.selected <-- piece.signal.map(_ == p.id),
+            p.name,
+            onClick --> (_ => switchTo(p.id)),
+          )),
+        )
+      )),
       child.maybe <-- problem.signal.map(_.map(m => Text.error(m))),
       child <-- song.signal.map {
         case Song.Loading   => Text.muted("Opening the song…")
         case Song.Missing   => div(cls := "music-empty",
-                                 Text.hint("Choose the song once. It stays on this phone; nothing is uploaded."),
-                                 chooser("Choose the song", primary = true))
+                                 Text.hint("Choose this piece's song once. It stays on this phone; nothing is uploaded."),
+                                 chooser("Choose the song", primary = true),
+                                 cueList(activeId, playable = false))
         case Song.Failed(m) => div(Text.error(m), chooser("Choose the song", primary = true))
         case Song.Ready(_)  => div(
-                                 child <-- editing.signal.map(if _ then editor else cueButtons(activeId)),
+                                 child <-- editing.signal.map(if _ then editor else cueList(activeId, playable = true)),
                                  setupPanel,
                                  playBar(activeId),
                                )
       },
     )
 
-  private def cueButtons(activeId: Signal[Option[String]]): HtmlElement =
+  private def cueList(activeId: Signal[Option[String]], playable: Boolean): HtmlElement =
     div(
       cls := "cues",
-      child.maybe <-- setup.signal.map(s => Option.when(s.cues.isEmpty)(
-        Text.hint("No cues yet. Tap Edit cues, play the song, and tap Mark at each key spot.")
-      )),
-      children <-- setup.signal.map(_.cues).split(_.id)((id, _, cue) =>
+      child.maybe <-- sheet.combineWith(canEdit).map((s, edit) => Option.when(s.cues.isEmpty)(Text.hint(
+        if edit then "No cues yet. Tap Edit cues, play the song, and tap Mark at each key spot."
+        else "No cues yet. The leaders will mark the key spots."
+      ))),
+      children <-- sheet.map(_.cues).split(_.id)((id, _, cue) =>
         button(
           typ := "button",
           cls := "cue",
           cls("active") <-- activeId.map(_.contains(id)),
-          onClick --> (_ => setup.now().cues.find(_.id == id).foreach(jump)),
+          disabled := !playable,
+          onClick --> (_ => jumpTo(id)),
           span(cls := "cue-name", child.text <-- cue.map(_.name)),
-          span(cls := "cue-time", child.text <-- cue.map(c => MusicSetup.clock(c.at))),
+          span(cls := "cue-time", child.text <-- cue.map(c => CueSheet.clock(c.at))),
         )
       ),
     )
 
   private def editor: HtmlElement =
-    def change(id: String)(f: Cue => Cue): Unit =
-      setup.now().cues.find(_.id == id).foreach(c => update(_.withCue(f(c))))
+    def edit(id: String)(f: (CueSheet, Cue) => Cue): Unit =
+      change(s => s.cues.find(_.id == id).fold(s)(c => s.withCue(f(s, c))))
     div(
       cls := "cues editing",
-      Text.hint("Play the song and tap Mark at each key spot. Marks land on the nearest beat; nudge them a count at a time. ▶ plays a cue with its lead-in."),
+      Text.hint("Everyone in the piece sees these cues. Play the song and tap Mark at each key spot. Marks land on the nearest beat; nudge them a count at a time. ▶ plays a cue with its lead-in."),
       Button.primary(cls := "cue-mark", "Mark here", onClick --> (_ => mark())),
-      children <-- setup.signal.map(_.cues).split(_.id)((id, _, cue) =>
+      children <-- sheet.map(_.cues).split(_.id)((id, _, cue) =>
         div(
           cls := "cue-edit",
           input(
-            typ := "text",
-            aria.label := "Cue name",
-            controlled(value <-- cue.map(_.name), onInput.mapToValue --> (v => change(id)(_.copy(name = v)))),
+            typ := "text", aria.label := "Cue name", maxLength := CueSheet.MaxName,
+            controlled(value <-- cue.map(_.name), onInput.mapToValue --> (v => edit(id)((_, c) => c.copy(name = v)))),
           ),
-          Button(cls := "small", aria.label := "One count earlier", "−1", onClick --> (_ => change(id)(setup.now().nudge(_, -1)))),
-          span(cls := "cue-time", child.text <-- cue.map(c => MusicSetup.clock(c.at, fine = true))),
-          Button(cls := "small", aria.label := "One count later", "+1", onClick --> (_ => change(id)(setup.now().nudge(_, 1)))),
-          Button(cls := "small", aria.label := "Play from this cue", "▶", onClick --> (_ => setup.now().cues.find(_.id == id).foreach(jump))),
-          Button.quiet(aria.label := "Remove cue", "✕", onClick --> (_ => setup.now().cues.find(_.id == id).foreach(remove))),
+          Button(cls := "small", aria.label := "One count earlier", "−1", onClick --> (_ => edit(id)(_.nudge(_, -1)))),
+          span(cls := "cue-time", child.text <-- cue.map(c => CueSheet.clock(c.at, fine = true))),
+          Button(cls := "small", aria.label := "One count later", "+1", onClick --> (_ => edit(id)(_.nudge(_, 1)))),
+          Button(cls := "small", aria.label := "Play from this cue", "▶", onClick --> (_ => jumpTo(id))),
+          Button.quiet(aria.label := "Remove cue", "✕", onClick --> (_ => sheetNow.cues.find(_.id == id).foreach(remove))),
         )
       ),
     )
 
-  /** Out of the way: the lead-in, another song, and the beat grid. */
+  /** Out of the way: the lead-in, another copy of the song, and (for leaders) the beat grid. */
   private def setupPanel: HtmlElement =
-    def number(label: String, hint: String, get: MusicSetup => Double, set: (MusicSetup, Double) => MusicSetup, ok: Double => Boolean) =
+    def number(label: String, hint: String, get: CueSheet => Double, set: (CueSheet, Double) => CueSheet, ok: Double => Boolean) =
       Field(label, input(
         typ := "number", stepAttr := "any", inputMode := "decimal",
-        defaultValue := get(setup.now()).toString,
-        onChange.mapToValue --> (v => v.toDoubleOption.filter(ok).foreach(d => update(set(_, d)))),
+        value <-- sheet.map(get(_).toString),
+        onChange.mapToValue --> (v => v.toDoubleOption.filter(ok).foreach(d => change(set(_, d)))),
       ), hint)
 
     htmlTag("details")(
@@ -210,15 +280,17 @@ private[dance] object Music:
       htmlTag("summary")("Setup"),
       Field("Lead-in before a cue", select(
         controlled(
-          value <-- setup.signal.map(_.leadCounts.toString),
-          onChange.mapToValue --> (v => v.toIntOption.foreach(n => update(_.copy(leadCounts = n)))),
+          value <-- lead.signal.map(_.toString),
+          onChange.mapToValue --> (v => v.toIntOption.foreach { n => lead.set(n); store(LeadKey, n.toString) }),
         ),
-        MusicSetup.LeadChoices.map((n, label) => option(value := n.toString, label)),
-      )),
-      Field("Song", chooser("Choose a different song", primary = false), "Your cues stay when you swap songs."),
-      number("Beats per minute", "Marks snap to this beat grid.", _.bpm, (s, d) => s.copy(bpm = d), d => d >= 40 && d <= 250),
-      number("A beat lands at (seconds)", "Any beat works; it lines the grid up.", _.firstBeat, (s, d) => s.copy(firstBeat = d), d => d >= 0 && d < 10),
-      Text.hint("Install this page to your home screen so the phone keeps the song and cues."),
+        LeadIn.Choices.map((n, label) => option(value := n.toString, label)),
+      ), "Just on this phone."),
+      Field("Song", chooser("Choose a different file", primary = false), "Only on this phone; the cues stay the same."),
+      child.maybe <-- canEdit.map(edit => Option.when(edit)(div(
+        number("Beats per minute", "Marks snap to this beat grid.", _.bpm, (s, d) => s.copy(bpm = d), d => d >= 40 && d <= 250),
+        number("A beat lands at (seconds)", "Any beat works; it lines the grid up.", _.firstBeat, (s, d) => s.copy(firstBeat = d), d => d >= 0 && d < 10),
+      ))),
+      Text.hint("Install this page to your home screen so the phone keeps the song."),
     )
 
   private def chooser(label: String, primary: Boolean): HtmlElement =
@@ -236,7 +308,7 @@ private[dance] object Music:
     )
 
   private def playBar(activeId: Signal[Option[String]]): HtmlElement =
-    val eight = () => 8 * setup.now().beat
+    val eight = () => 8 * sheetNow.beat
     div(
       cls := "music-bar",
       child <-- editing.signal.map(e =>
@@ -254,8 +326,8 @@ private[dance] object Music:
         div(
           cls := "music-now",
           span(cls := "music-time", child.text <-- position.signal.combineWith(duration.signal).map((p, d) =>
-            s"${MusicSetup.clock(p)} / ${MusicSetup.clock(d)}")),
-          span(cls := "music-cue", child.text <-- activeId.combineWith(setup.signal).map((id, s) =>
+            s"${CueSheet.clock(p)} / ${CueSheet.clock(d)}")),
+          span(cls := "music-cue", child.text <-- activeId.combineWith(sheet).map((id, s) =>
             id.flatMap(i => s.cues.find(_.id == i)).fold("")(_.name))),
         ),
         child.maybe <-- editing.signal.map(e => Option.when(e)(
@@ -303,18 +375,17 @@ private[dance] object Music:
         Try(session.setActionHandler(action, ((_: js.Any) => f): js.Function1[js.Any, Unit])): Unit
       on("play")(play())
       on("pause")(audio.pause())
-      on("previoustrack")(active.orElse(setup.now().cues.headOption).foreach(jump))
-      on("nexttrack")(setup.now().after(active).foreach(jump))
+      on("previoustrack")(active.orElse(sheetNow.cues.headOption).foreach(jump))
+      on("nexttrack")(sheetNow.after(active).foreach(jump))
 
     def title(name: String): Unit =
       if !js.isUndefined(session) && !js.isUndefined(js.Dynamic.global.MediaMetadata) then
         Try(session.metadata = js.Dynamic.newInstance(js.Dynamic.global.MediaMetadata)(js.Dynamic.literal(title = name, artist = "Move the Butte"))): Unit
 
-  /** The one song, kept in IndexedDB so it survives reloads. */
+  /** One song per piece, kept in IndexedDB so it survives reloads. */
   private object SongStore:
     private val Db = "dance-music"
     private val Store = "songs"
-    private val Key = "current"
 
     private def request[A](r: js.Dynamic): Future[A] =
       val p = Promise[A]()
@@ -332,11 +403,18 @@ private[dance] object Music:
 
     private def store(mode: String): Future[js.Dynamic] = db.map(_.transaction(Store, mode).objectStore(Store))
 
-    def save(file: dom.File): Future[Unit] =
-      store("readwrite").flatMap(s => request[js.Any](s.put(js.Dynamic.literal(name = file.name, blob = file), Key))).map(_ => ())
+    def save(piece: String, file: dom.File): Future[Unit] =
+      store("readwrite").flatMap(s => request[js.Any](s.put(js.Dynamic.literal(name = file.name, blob = file), piece))).map(_ => ())
 
-    def load(): Future[Option[(String, dom.Blob)]] =
-      store("readonly").flatMap(s => request[js.Any](s.get(Key))).map { r =>
+    def load(piece: String): Future[Option[(String, dom.Blob)]] =
+      get(piece).flatMap {
+        // The first version kept one song for Uprising under "current".
+        case None if piece == Butte.Uprising => get("current")
+        case found                           => Future.successful(found)
+      }
+
+    private def get(key: String): Future[Option[(String, dom.Blob)]] =
+      store("readonly").flatMap(s => request[js.Any](s.get(key))).map { r =>
         Option(r).filterNot(js.isUndefined).map { v =>
           val d = v.asInstanceOf[js.Dynamic]
           (d.name.asInstanceOf[String], d.blob.asInstanceOf[dom.Blob])

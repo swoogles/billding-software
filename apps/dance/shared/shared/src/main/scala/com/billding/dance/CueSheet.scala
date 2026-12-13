@@ -1,0 +1,77 @@
+package com.billding.dance
+
+import zio.json.*
+
+/** A key spot in a piece's song, at `at` seconds. */
+final case class Cue(id: String, name: String, at: Double) derives JsonCodec
+
+/** A piece's rehearsal cues, which the leaders mark, and its song's beat grid (any beat at
+  * `firstBeat`, `bpm` beats a minute) that marks snap to and nudges move along. Each dancer
+  * keeps the song itself on their own phone; only this sheet is shared.
+  */
+final case class CueSheet(cues: List[Cue] = Nil, bpm: Double = 120.0, firstBeat: Double = 0.0) derives JsonCodec:
+  def beat: Double = 60.0 / bpm
+
+  /** The beat nearest `t`. */
+  def snap(t: Double): Double = math.max(0, firstBeat + math.round((t - firstBeat) / beat) * beat)
+
+  def nudge(c: Cue, counts: Int): Cue = c.copy(at = math.max(0, c.at + counts * beat))
+
+  /** Where playback starts for a cue: `leadCounts` beats before it. */
+  def startFor(c: Cue, leadCounts: Int): Double = math.max(0, c.at - leadCounts * beat)
+
+  /** The last cue reached at `t`. */
+  def current(t: Double): Option[Cue] = cues.filter(_.at <= t + 0.05).maxByOption(_.at)
+
+  /** The cue to highlight: the one just tapped while its lead-in plays, otherwise the last one reached. */
+  def active(t: Double, tapped: Option[Cue], leadCounts: Int): Option[Cue] =
+    tapped.flatMap(c => cues.find(_.id == c.id))
+      .filter(c => t < c.at + 0.05 && t >= startFor(c, leadCounts) - 0.5)
+      .orElse(current(t))
+
+  /** The cue after `c`, or the first one when nothing is active. */
+  def after(c: Option[Cue]): Option[Cue] = cues.filter(x => c.forall(_.at < x.at)).minByOption(_.at)
+
+  def withCue(c: Cue): CueSheet = copy(cues = (c :: cues.filterNot(_.id == c.id)).sortBy(_.at))
+  def without(id: String): CueSheet = copy(cues = cues.filterNot(_.id == id))
+
+object CueSheet:
+  val MaxCues = 200
+  val MaxName = 60
+
+  /** Before anyone has marked a piece: Uprising's official cut has a measured grid
+    * (dance-formations/audio/beats.json); other songs start at a plain 120.
+    */
+  def defaultFor(piece: String): CueSheet =
+    if piece == Butte.Uprising then CueSheet(bpm = 128.0, firstBeat = 0.334) else CueSheet()
+
+  /** Trimmed names (a blank one reads "Cue"), in song order. */
+  def clean(s: CueSheet): CueSheet =
+    s.copy(cues = s.cues.map(c => c.copy(name = Option(c.name.trim).filter(_.nonEmpty).getOrElse("Cue"))).sortBy(_.at))
+
+  /** Why this sheet can't be saved, if it can't. */
+  def problems(s: CueSheet): List[String] =
+    List(
+      Option.when(!(s.bpm >= 40 && s.bpm <= 250))("beats per minute must be between 40 and 250"),
+      Option.when(!(s.firstBeat >= 0 && s.firstBeat < 10))("the first beat must be within the first 10 seconds"),
+      Option.when(s.cues.size > MaxCues)(s"at most $MaxCues cues"),
+      Option.when(s.cues.exists(c => !(c.at >= 0 && c.at <= 3600)))("a cue is outside the song"),
+      Option.when(s.cues.exists(_.name.length > MaxName))(s"a cue name is at most $MaxName characters"),
+      Option.when(s.cues.exists(c => c.id.isEmpty || c.id.length > 64))("a cue has a bad id"),
+      Option.when(s.cues.map(_.id).distinct.size != s.cues.size)("two cues share an id"),
+    ).flatten
+
+  /** 0:00 style; tenths too when `fine`. */
+  def clock(t: Double, fine: Boolean = false): String =
+    val s = math.max(0, t)
+    val whole = s.toInt
+    val base = f"${whole / 60}:${whole % 60}%02d"
+    if fine then s"$base.${((s - whole) * 10).toInt}" else base
+
+/** A piece's cue sheet, and whether the person asking may change it. */
+final case class MusicSheet(piece: String, sheet: CueSheet, canEdit: Boolean) derives JsonCodec
+
+/** The lead-in choices, in beats. */
+object LeadIn:
+  val Default = 8
+  val Choices: List[(Int, String)] = List(0 -> "None", 4 -> "Half an eight", 8 -> "One eight", 16 -> "Two eights")

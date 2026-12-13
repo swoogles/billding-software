@@ -12,9 +12,9 @@ import scala.scalajs.js
 import scala.scalajs.js.Thenable.Implicits.*
 import scala.util.Try
 
-/** Move the Butte, in three tabs: Home (the countdown, what's next, to-dos, links), Videos
-  * and Schedule. The Pieces sheet filters all three on this device. Settings saves which
-  * pieces you perform in. The schedule comes from Butte (shared code).
+/** Move the Butte, in three tabs: Home (the countdown, what's next, to-dos, links), Practice
+  * (the rehearsal music player or the videos) and Schedule. The Pieces sheet filters all three
+  * on this device. Settings saves which pieces you perform in. The schedule comes from Butte (shared code).
   */
 object Main:
 
@@ -142,6 +142,22 @@ object Main:
         )),
       )
 
+    private val practiceOpen = Var(false)
+
+    /** Practice: the music player (cues to jump to) or the leaders' videos. */
+    private def practiceSheet: HtmlElement =
+      def choice(icon: String, title: String, detail: String, part: Part) =
+        button(
+          typ := "button", cls := "practice-choice",
+          span(cls := "practice-icon", icon),
+          span(strong(title), span(cls := "hint", detail)),
+          onClick --> (_ => { practiceOpen.set(false); tabs.go(part) }),
+        )
+      Sheet("Practice", practiceOpen.signal, () => practiceOpen.set(false),
+        choice("🎵", "Music", "Jump to key spots in the song", Part.Music),
+        choice("🎬", "Videos", "The leaders' teaching videos", Part.Videos),
+      )
+
     /** A piece's name in its own color, the same everywhere on the page. */
     private def tag(p: Piece): HtmlElement = span(cls := s"pill piece-tag piece-${p.id}", p.name)
 
@@ -156,10 +172,6 @@ object Main:
             ),
           )
         },
-      ),
-      Settings.section("Rehearsal music",
-        Text.hint("Jump to key spots in the song from your phone. The song stays on this phone."),
-        Actions(Button("Open the music player", onClick --> (_ => { settings.close(); tabs.go(Part.Music) }))),
       ),
       Settings.section("Account",
         child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
@@ -197,7 +209,7 @@ object Main:
           child <-- tabs.signal.map {
             case Part.Home     => home
             case Part.Videos   => videos
-            case Part.Music    => Music.view(() => tabs.go(Part.Home))
+            case Part.Music    => Music.view(available, () => tabs.go(Part.Home))
             case Part.Schedule => div(
               child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
               child.maybe <-- shown.map(ids => CalendarFeed.forPieces(ids).map(subscription)),
@@ -212,13 +224,14 @@ object Main:
         ),
         BottomTabs(
           BottomTabs.Tab("Home", "🏠", tabs.is(Part.Home), () => tabs.go(Part.Home)),
-          BottomTabs.Tab("Videos", "🎬", tabs.is(Part.Videos), () => tabs.go(Part.Videos)),
+          BottomTabs.Tab("Practice", "🎧", tabs.signal.map(t => t == Part.Videos || t == Part.Music), () => practiceOpen.set(true)),
           BottomTabs.Action("Create", "+", () => openCreate()),
           BottomTabs.Tab("Pieces", "🎭", Val(false), () => piecesOpen.set(true)),
           BottomTabs.Tab("Schedule", "📅", tabs.is(Part.Schedule), () => tabs.go(Part.Schedule)),
         ),
         createSheet,
         pieceSelector,
+        practiceSheet,
         calendarSheet,
       )
 
