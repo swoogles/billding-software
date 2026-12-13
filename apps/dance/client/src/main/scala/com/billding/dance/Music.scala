@@ -32,7 +32,11 @@ private[dance] object Music:
   private def stored(key: String): Option[String] = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
   private def store(key: String, value: String): Unit = Try(dom.window.localStorage.setItem(key, value)): Unit
 
-  private val piece    = Var(stored(PieceKey).filter(id => Butte.piece(id).isDefined).getOrElse(Butte.pieces.head.id))
+  /** A shared link names its piece (`/?piece=uprising#music`); otherwise the one used last. */
+  private val linked: Option[String] =
+    Try(Option(new dom.URLSearchParams(dom.window.location.search).get("piece"))).toOption.flatten.filter(id => Butte.piece(id).isDefined)
+  linked.foreach(store(PieceKey, _))
+  private val piece    = Var(linked.orElse(stored(PieceKey)).filter(id => Butte.piece(id).isDefined).getOrElse(Butte.pieces.head.id))
   private val music    = Var(Option.empty[MusicSheet])
   private val lead     = Var(stored(LeadKey).flatMap(_.toIntOption).getOrElse(LeadIn.Default))
   private val song     = Var(Song.Loading)
