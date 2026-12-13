@@ -31,6 +31,8 @@
 .card.next h3 { margin: 0.15rem 0; }
 .card.next p { margin: 0.1rem 0; }
 .card.next .calendar-link { min-height: var(--tap); font-weight: 600; }
+.subscription .subscribe { width: 100%; color: var(--accent); }
+.subscription .create-choices { margin: 1rem 0 0.75rem; }
 
 .month h3 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 1rem 0 0.3rem; }
 .events { list-style: none; padding: 0; margin: 0; }

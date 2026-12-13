@@ -9,6 +9,7 @@ import zio.json.*
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.Future
 import scala.scalajs.js
+import scala.scalajs.js.Thenable.Implicits.*
 import scala.util.Try
 
 /** Move the Butte, in three tabs: Home (the countdown, what's next, to-dos, links), Videos
@@ -192,6 +193,7 @@ object Main:
             case Part.Videos   => videos
             case Part.Schedule => div(
               child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
+              child.maybe <-- shown.map(ids => CalendarFeed.forPieces(ids).map(subscription)),
               schedule,
               Text.muted(cls := "footer",
                 s"Updated ${long(Butte.updated)}. News lands in the WhatsApp group first; this page is the tidy version. ",
@@ -314,6 +316,31 @@ object Main:
             Text.hint("This saves one date. Check the app for schedule changes."),
           )
         }),
+      )
+
+    /** Subscribe once to the pieces shown on Schedule. Later changes to the filter are local. */
+    private def subscription(feed: CalendarFeed): HtmlElement =
+      val open = Var(false)
+      val copied = Var(false)
+      val title = "Subscribe to my schedule"
+      val url = dom.window.location.origin + feed.path
+      def copyLink(): Unit =
+        Try(dom.window.navigator.clipboard.writeText(url).toFuture).fold(Future.failed, identity).onComplete {
+          case scala.util.Success(_) => copied.set(true)
+          case scala.util.Failure(_) => dom.window.prompt("Copy this calendar link", url): Unit
+        }
+      div(cls := "subscription",
+        Button(title, cls := "subscribe", onClick --> (_ => { copied.set(false); open.set(true) })),
+        Sheet(title, open.signal, () => open.set(false),
+          strong(feed.label),
+          Text.hint("Includes rehearsals, showings and show calls. Changes appear when your calendar refreshes."),
+          div(cls := "create-choices",
+            Button.link(s"webcal://${dom.window.location.host}${feed.path}", "Open Apple Calendar"),
+            Button(aria.live := "polite", child.text <-- copied.signal.map(if _ then "Link copied" else "Copy calendar link"),
+              onClick --> (_ => copyLink())),
+          ),
+          Text.hint("For Google Calendar, add the link on a computer under Other calendars → From URL."),
+        ),
       )
 
     // --- the schedule ----------------------------------------------------------------------
