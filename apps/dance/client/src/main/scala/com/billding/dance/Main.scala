@@ -157,6 +157,10 @@ object Main:
           )
         },
       ),
+      Settings.section("Rehearsal music",
+        Text.hint("Jump to key spots in the song from your phone. The song stays on this phone."),
+        Actions(Button("Open the music player", onClick --> (_ => { settings.close(); tabs.go(Part.Music) }))),
+      ),
       Settings.section("Account",
         child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
           Text.hint("Sign in to keep your pieces and to-dos on all your devices.")
@@ -174,12 +178,14 @@ object Main:
     // --- the tabs --------------------------------------------------------------------------
 
     private enum Part:
-      case Home, Videos, Schedule
+      case Home, Videos, Schedule, Music
     private val tabs = HashTabs(Part.values.toList, _.toString.toLowerCase)
 
     def view: HtmlElement =
       load()
       div(
+        // The music player takes the whole screen: no bar or tabs to mis-tap at rehearsal.
+        cls("music-open") <-- tabs.is(Part.Music),
         AppBar.compact("Move the Butte", settings),
         onMountUnmountCallbackWithState(
           _ => dom.window.setInterval(() => now.set(js.Date.now()), 30 * 1000),
@@ -191,6 +197,7 @@ object Main:
           child <-- tabs.signal.map {
             case Part.Home     => home
             case Part.Videos   => videos
+            case Part.Music    => Music.view(() => tabs.go(Part.Home))
             case Part.Schedule => div(
               child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
               child.maybe <-- shown.map(ids => CalendarFeed.forPieces(ids).map(subscription)),
