@@ -41,7 +41,9 @@
 .piece-roller-disco { --piece: var(--disco); }
 .pill.piece-tag { color: var(--piece, var(--accent)); border-color: var(--piece, var(--accent)); background: transparent; }
 
-/* Settings: each piece's name in its color. */
+/* Each piece keeps its color in Settings and the quick selector. */
+.piece-toggle { margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--line); }
+.piece-toggle .settings-toggle-text > span:first-child { color: var(--piece, var(--fg)); font-weight: 700; }
 .check-table-row[class*='piece-'] .check-table-name strong { color: var(--piece, var(--fg)); }
 
 .videos { display: grid; gap: 1rem; }

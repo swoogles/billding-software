@@ -11,9 +11,9 @@ import scala.concurrent.Future
 import scala.scalajs.js
 import scala.util.Try
 
-/** Move the Butte, in four tabs: Home (the countdown, what's next, to-dos), Videos, Links
-  * and Schedule. Settings (the gear) says which pieces you're in and which the page shows. The
-  * schedule is Butte (shared code); only your picks are saved, to the server and on the device.
+/** Move the Butte, in three tabs: Home (the countdown, what's next, to-dos, links), Videos
+  * and Schedule. The Pieces sheet filters all three on this device. Settings saves which
+  * pieces you perform in. The schedule comes from Butte (shared code).
   */
 object Main:
 
@@ -100,8 +100,10 @@ object Main:
         .getOrElse(Map.empty[String, Boolean])
     )
     private def switch(f: Map[String, Boolean] => Map[String, Boolean]): Unit =
-      switched.update(f)
-      Try(dom.window.localStorage.setItem(ShowingKey, switched.now().toJson)): Unit
+      // Laminar can defer the signal update until the click handler returns.
+      val next = f(switched.now())
+      switched.set(next)
+      Try(dom.window.localStorage.setItem(ShowingKey, next.toJson)): Unit
 
     private lazy val canEdit: Signal[Boolean] = videoList.signal.map(_.flatMap(_.toOption).exists(_.canEdit)).distinct
 
@@ -119,6 +121,23 @@ object Main:
       change(p => p.copy(pieces = if on then p.pieces + id else p.pieces - id))
       switch(_ - id)
 
+    private def showPiece(id: String, on: Boolean): Unit = switch(_ + (id -> on))
+
+    private val piecesOpen = Var(false)
+
+    private def pieceSelector: HtmlElement =
+      Sheet("Pieces to show", piecesOpen.signal, () => piecesOpen.set(false),
+        Text.hint("Choose what you see on this device. Your performing pieces stay the same."),
+        Butte.pieces.map { piece =>
+          Settings.toggle(piece.name, shown.map(_(piece.id)), on => showPiece(piece.id, on), piece.when)
+            .amend(cls := s"piece-toggle piece-${piece.id}")
+        },
+        child.maybe <-- shown.map(ids => Option.when(ids.isEmpty)(
+          Text.hint("Only items for everyone are visible.")
+        )),
+        Actions(Button.primary("Done", onClick --> (_ => piecesOpen.set(false)))),
+      )
+
     /** A piece's name in its own color, the same everywhere on the page. */
     private def tag(p: Piece): HtmlElement = span(cls := s"pill piece-tag piece-${p.id}", p.name)
 
@@ -132,7 +151,7 @@ object Main:
               if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}",
               List(
                 Settings.Cell(chosen.map(_(piece.id)), on => perform(piece.id, on)),
-                Settings.Cell(shown.map(_(piece.id)), on => switch(_ + (piece.id -> on))),
+                Settings.Cell(shown.map(_(piece.id)), on => showPiece(piece.id, on)),
               ),
               cls := s"piece-${piece.id}",
             )
@@ -148,7 +167,7 @@ object Main:
     // --- the tabs --------------------------------------------------------------------------
 
     private enum Part:
-      case Home, Videos, Links, Schedule
+      case Home, Videos, Schedule
     private val tabs = HashTabs(Part.values.toList, _.toString.toLowerCase)
 
     def view: HtmlElement =
@@ -165,7 +184,6 @@ object Main:
           child <-- tabs.signal.map {
             case Part.Home     => home
             case Part.Videos   => videos
-            case Part.Links    => links
             case Part.Schedule => div(
               child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
               schedule,
@@ -178,10 +196,11 @@ object Main:
           BottomTabs.Tab("Home", "🏠", tabs.is(Part.Home), () => tabs.go(Part.Home)),
           BottomTabs.Tab("Videos", "🎬", tabs.is(Part.Videos), () => tabs.go(Part.Videos)),
           BottomTabs.Action("Create", "+", () => openCreate()),
-          BottomTabs.Tab("Links", "🔗", tabs.is(Part.Links), () => tabs.go(Part.Links)),
+          BottomTabs.Tab("Pieces", "🎭", Val(false), () => piecesOpen.set(true)),
           BottomTabs.Tab("Schedule", "📅", tabs.is(Part.Schedule), () => tabs.go(Part.Schedule)),
         ),
         createSheet,
+        pieceSelector,
       )
 
     private def home: HtmlElement =
@@ -194,6 +213,7 @@ object Main:
         },
         child <-- now.signal.combineWith(shown).map((t, sh) => nextUp(t, sh)),
         todos,
+        links,
       )
 
     /** Before someone has said which pieces they're in. */
@@ -265,12 +285,14 @@ object Main:
     private def schedule: HtmlElement =
       div(
         h2("Schedule"),
-        child <-- now.signal.combineWith(chosen, shown, showPast.signal).map { (t, c, sh, past) =>
+        child.maybe <-- prefs.map(p => Option.when(p.exists(!_.chosen))(
+          Button.quiet("Pick your pieces", onClick --> (_ => settings.open()))
+        )),
+        child <-- now.signal.combineWith(shown, showPast.signal).map { (t, sh, past) =>
           val mine = Butte.events.filter(_.involves(sh))
           val (done, coming) = mine.partition(e => ms(e.end) <= t)
           val listed = if past then mine else coming
           div(
-            if c.isEmpty then Text.hint("Showing every piece's rehearsals. ", button(typ := "button", cls := "text-button", "Pick your pieces", onClick --> (_ => settings.open())), " to see only yours.") else emptyNode,
             listed.groupBy(e => month(ms(e.start))).toList.sortBy((_, es) => es.head.start).map { (m, es) =>
               div(cls := "month",
                 h3(m),
@@ -628,7 +650,7 @@ object Main:
 
     private def links: HtmlElement =
       div(
-        h2("Links"),
+        h2(idAttr := "links", "Links"),
         ul(cls := "links",
           children <-- shown.map(c => Butte.links.filter(_.piece.forall(c)).map { l =>
             li(a(href := l.url, target := "_blank", rel := "noopener", l.title),
