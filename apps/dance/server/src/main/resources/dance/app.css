@@ -19,10 +19,13 @@
 .card.pick-prompt { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .card.pick-prompt .actions { margin-bottom: 0; }
 
-.pieces { margin-top: 0.8rem; }
-.card.piece { display: flex; gap: 0.9rem; align-items: center; }
-.card.piece .count { font-size: 2.2rem; font-weight: 800; min-width: 2.6rem; text-align: center; color: var(--piece, var(--accent)); }
-.card.piece p { margin: 0.1rem 0 0; font-size: 0.88rem; }
+.card.pieces { margin-top: 0.8rem; }
+.card.pieces h3 { margin: 0 0 0.2rem; }
+.pieces .piece { display: flex; gap: 0.8rem; align-items: center; padding: 0.45rem 0; border-top: 1px solid var(--line); }
+.pieces .piece:first-of-type { border-top: 0; }
+.pieces .count { font-size: 1.9rem; font-weight: 800; min-width: 2.2rem; text-align: center; color: var(--piece, var(--accent)); }
+.pieces .piece p { margin: 0; font-size: 0.88rem; }
+.pieces .venue { margin: 0.4rem 0 0; font-size: 0.88rem; }
 
 .card.next .eyebrow { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
 .card.next h3 { margin: 0.15rem 0; }

@@ -257,24 +257,24 @@ object Main:
 
     // --- rehearsals left, per piece --------------------------------------------------------
 
-    private def pieceCards(t: Double, c: Set[String]): HtmlElement =
+    /** One card: a row per piece, and where they all rehearse once, not on every date. */
+    private def pieceCards(t: Double, c: Set[String]): Node =
       val milestone = Butte.events.find(e => e.kind != Kind.Rehearsal && ms(e.start) > t)
-      div(cls := "pieces",
-        Butte.pieces.filter(p => c(p.id)).map { piece =>
+      val pieces = Butte.pieces.filter(p => c(p.id))
+      if pieces.isEmpty then emptyNode
+      else Card(cls := "pieces",
+        h3("Rehearsals left"),
+        pieces.map { piece =>
           val left = Butte.events.filter(e => e.kind == Kind.Rehearsal && e.pieces(piece.id) && ms(e.end) > t)
-          val before = milestone.map(m => left.count(e => ms(e.start) < ms(m.start)))
-          div(cls := s"card piece piece-${piece.id}",
+          val before = milestone.filter(_ => left.nonEmpty).map(m =>
+            s" · ${left.count(e => ms(e.start) < ms(m.start))} before the ${m.title.toLowerCase}")
+          div(cls := s"piece piece-${piece.id}",
             div(cls := "count", left.size.toString),
-            div(
-              strong(s"${piece.name}: rehearsal${if left.size == 1 then "" else "s"} left"),
-              (before, milestone) match
-                case (Some(b), Some(m)) if left.nonEmpty =>
-                  Text.muted(s"$b before the ${m.title.toLowerCase} (${day(ms(m.start))})")
-                case _ => emptyNode,
-              Text.muted(s"${piece.when} · ${Butte.Gunnison.name}"),
-            ),
+            div(strong(piece.name), Text.muted(piece.when + before.getOrElse(""))),
           )
         },
+        Text.muted(cls := "venue", "All at ",
+          a(href := Butte.Gunnison.mapUrl, target := "_blank", rel := "noopener", s"${Butte.Gunnison.name}, ${Butte.Gunnison.town}")),
       )
 
     // --- what's next -----------------------------------------------------------------------
@@ -357,7 +357,9 @@ object Main:
         div(cls := "what",
           strong(title),
           pieces.map(tag),
-          div(a(href := e.place.mapUrl, target := "_blank", rel := "noopener", cls := "place", e.place.name)),
+          // Rehearsals are all at the arts center; the card above says so once.
+          Option.unless(e.kind == Kind.Rehearsal && e.place == Butte.Gunnison)(
+            div(a(href := e.place.mapUrl, target := "_blank", rel := "noopener", cls := "place", e.place.name))),
           Option.when(e.note.nonEmpty)(div(cls := "detail", e.note)),
         ),
       )
