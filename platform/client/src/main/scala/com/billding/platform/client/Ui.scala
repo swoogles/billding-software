@@ -37,6 +37,10 @@ object AppBar:
   def visitors(name: String, signedIn: Signal[Boolean], extra: Modifier[HtmlElement]*): HtmlElement =
     bar(wordmark(name), Val(true), signedIn, signInOffered = true, extra)
 
+  /** For apps that put All apps and account links in their Settings sheet. */
+  def compact(name: String, settings: Settings): HtmlElement =
+    frame(wordmark(name), Val(true), Seq(settings))
+
   private def wordmark(name: String): HtmlElement = a(href := "/", cls := "wordmark", icon, s" $name")
 
   private def bar(wordmark: HtmlElement, canUpdate: Signal[Boolean], signedIn: Boolean, extra: Seq[Modifier[HtmlElement]]): HtmlElement =
@@ -44,6 +48,18 @@ object AppBar:
 
   private def bar(
     wordmark: HtmlElement, canUpdate: Signal[Boolean], signedIn: Signal[Boolean], signInOffered: Boolean, extra: Seq[Modifier[HtmlElement]],
+  ): HtmlElement =
+    frame(wordmark, canUpdate, extra,
+      AllApps.link(cls := "link"),
+      child <-- signedIn.map {
+        case true                   => SignOut.link(cls := "link", "Sign out")
+        case false if signInOffered => a(href := SignIn.href, cls := "link", "Sign in")
+        case false                  => emptyNode
+      },
+    )
+
+  private def frame(
+    wordmark: HtmlElement, canUpdate: Signal[Boolean], extra: Seq[Modifier[HtmlElement]], links: Modifier[HtmlElement]*,
   ): HtmlElement =
     // An app's Settings goes first, right after its name; everything else it adds comes later.
     val settings = extra.collect { case s: Settings => s }
@@ -56,12 +72,7 @@ object AppBar:
         ShareApp.button,
         Pwa.Offline.updateButton(canUpdate),
         extra.filterNot(_.isInstanceOf[Settings]),
-        AllApps.link(cls := "link"),
-        child <-- signedIn.map {
-          case true                  => SignOut.link(cls := "link", "Sign out")
-          case false if signInOffered => a(href := SignIn.href, cls := "link", "Sign in")
-          case false                 => emptyNode
-        },
+        links,
       ),
     )
 

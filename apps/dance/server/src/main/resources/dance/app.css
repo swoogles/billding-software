@@ -4,6 +4,10 @@
   :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3; }
 }
 
+/* Share is the last icon in the compact bar. Keep its confirmation on screen. */
+.bar .bar-links { gap: 1rem; }
+.bar .share-app-copied { left: auto; right: 0; transform: none; }
+
 .butte h2:where(:not(.todos h2)) { margin: 1.6rem 0 0.5rem; font-size: 1.15rem; }
 
 .hero { text-align: center; padding: 1.4rem 1rem 1.2rem; margin: 0.5rem 0 0.8rem; border-radius: 18px;

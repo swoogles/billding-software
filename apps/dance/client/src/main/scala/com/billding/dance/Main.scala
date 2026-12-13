@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, Sheet, SignIn, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AllApps, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -157,9 +157,17 @@ object Main:
           )
         },
         Actions(Button.primary("Done", onClick --> (_ => settings.close()))),
-        child <-- saved.signedIn.map(in =>
-          if in then emptyNode
-          else Text.hint("Your picks are saved on this device. ", a(href := SignIn.href, "Sign in"), " to keep them on all your devices.")
+      ),
+      Settings.section("Account",
+        child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
+          Text.hint("Sign in to keep your pieces and to-dos on all your devices.")
+        )),
+        Actions(
+          child <-- saved.signedIn.combineWith(tabs.signal).map { (in, _) =>
+            if in then SignOut.link(cls := "button", "Sign out")
+            else Button.link(SignIn.href, "Sign in")
+          },
+          AllApps.link(cls := "button"),
         ),
       ),
     )
@@ -173,7 +181,7 @@ object Main:
     def view: HtmlElement =
       load()
       div(
-        AppBar.visitors("Move the Butte", saved.signedIn, settings),
+        AppBar.compact("Move the Butte", settings),
         onMountUnmountCallbackWithState(
           _ => dom.window.setInterval(() => now.set(js.Date.now()), 30 * 1000),
           (_, handle) => handle.foreach(dom.window.clearInterval),
