@@ -94,9 +94,8 @@ object Main:
     private val chosen: Signal[Set[String]] = prefs.map(_.map(_.pieces).getOrElse(Set.empty)).distinct
 
     // --- which pieces the page shows -------------------------------------------------------
-    // Performing (saved) says what you're in. Showing narrows the view, on this device only: a
-    // piece shows if you're in it (every piece, before you pick, and for leaders) unless you've
-    // switched it here. Changing Performing forgets the switch, so a new piece shows up shown.
+    // Settings saves which pieces you dance in. The Pieces sheet overrides what's visible
+    // on this device. Changing a piece in Settings resets that piece's override.
 
     private val ShowingKey = "dance.showing"
     private val OldHiddenKey = "dance.hidden-pieces"
@@ -128,15 +127,13 @@ object Main:
       saved.update(p => p.copy(pieces = if on then p.pieces + id else p.pieces - id, chosen = true))
       switch(_ - id)
 
-    private def showPiece(id: String, on: Boolean): Unit = switch(_ + (id -> on))
-
     private val piecesOpen = Var(false)
 
     private def pieceSelector: HtmlElement =
       Sheet("Pieces to show", piecesOpen.signal, () => piecesOpen.set(false),
         Text.hint("Choose what you see on this device. Your performing pieces stay the same."),
         Butte.pieces.map { piece =>
-          Settings.toggle(piece.name, shown.map(_(piece.id)), on => showPiece(piece.id, on), piece.when)
+          Settings.toggle(piece.name, shown.map(_(piece.id)), on => switch(_ + (piece.id -> on)), piece.when)
             .amend(cls := s"piece-toggle piece-${piece.id}")
         },
         child.maybe <-- shown.map(ids => Option.when(ids.isEmpty)(
@@ -149,21 +146,17 @@ object Main:
     private def tag(p: Piece): HtmlElement = span(cls := s"pill piece-tag piece-${p.id}", p.name)
 
     private lazy val settings: Settings = Settings()(
-      Settings.section("Your pieces",
-        Text.hint("Performing is saved to you. Showing is just this device: which pieces' dates, videos and to-dos you see."),
-        Settings.checkTable(
-          List("Performing", "Showing"),
-          Butte.pieces.map(piece =>
-            Settings.Row(piece.name,
-              if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}",
-              List(
-                Settings.Cell(chosen.map(_(piece.id)), on => perform(piece.id, on)),
-                Settings.Cell(shown.map(_(piece.id)), on => showPiece(piece.id, on)),
-              ),
-              cls := s"piece-${piece.id}",
-            )
-          ),
-        ),
+      Settings.section("Which pieces are you in?",
+        Butte.pieces.map { piece =>
+          label(cls := s"check my-piece piece-${piece.id}",
+            input(typ := "checkbox", checked <-- chosen.map(_(piece.id)), onClick.mapToChecked --> (on => perform(piece.id, on))),
+            span(
+              strong(piece.name),
+              span(cls := "hint", if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}"),
+            ),
+          )
+        },
+        Actions(Button.primary("Done", onClick --> (_ => settings.close()))),
         child <-- saved.signedIn.map(in =>
           if in then emptyNode
           else Text.hint("Your picks are saved on this device. ", a(href := SignIn.href, "Sign in"), " to keep them on all your devices.")
