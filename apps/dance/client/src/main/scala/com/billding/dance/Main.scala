@@ -542,6 +542,9 @@ object Main:
             () => if start.id.isEmpty then closeCreate() else editing.set(None),
           ),
         ),
+        // Removing lives here rather than under every video; Undo brings it back.
+        start.id.flatMap(id => videoList.now().flatMap(_.toOption).flatMap(_.videos.find(_.id == id))).map(v =>
+          div(cls := "video-actions", Button.quiet("Remove video", cls := "remove-video", onClick --> (_ => { editing.set(None); remove(v) })))),
       )
 
     /** The thumbnail and title share a tap target. Only the player needs the full width. */
@@ -583,10 +586,7 @@ object Main:
         },
         Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
         if canEdit then
-          div(cls := "video-actions",
-            Button.quiet("Edit", onClick --> (_ => startEditing(v))),
-            Button.quiet("Remove", onClick --> (_ => remove(v))),
-          )
+          div(cls := "video-actions", Button.quiet("Edit", aria.label := s"Edit $name", onClick --> (_ => startEditing(v))))
         else emptyNode,
       )
 

@@ -75,6 +75,7 @@ label.my-piece input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; acc
 .video strong { margin-right: 0.35rem; }
 .video-description { margin: 0.35rem 0 0; white-space: pre-line; }
 .video-actions { display: flex; gap: 1rem; margin-top: 0.25rem; }
+.remove-video { color: var(--danger); }
 .video-form textarea { width: 100%; }
 
 .todo { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0; border-top: 1px solid var(--line); min-height: var(--tap); }
