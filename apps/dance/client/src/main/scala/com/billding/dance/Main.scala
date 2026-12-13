@@ -566,34 +566,50 @@ object Main:
         onChange.mapToValue --> onPick,
       )
 
+    /** Keep the disclosure mounted while its rows change, including when a leader edits one. */
+    private def todoGroup(title: String, rows: Signal[List[(Boolean, HtmlElement)]]): HtmlElement =
+      val groups = rows.map(_.partition(_._1))
+      val completed = groups.map(_._1.map(_._2))
+      sectionTag(
+        hidden <-- rows.map(_.isEmpty),
+        h2(title),
+        children <-- groups.map(_._2.map(_._2)),
+        child.maybe <-- completed.map(_.nonEmpty).distinct.map { any =>
+          Option.when(any)(detailsTag(cls := "completed",
+            summaryTag(child.text <-- completed.map(items => s"Completed (${items.size})")),
+            children <-- completed,
+          ))
+        },
+      )
+
     private def todos: HtmlElement =
       div(
         cls := "todos",
         todoNotice.view,
-        children <-- prefs.combineWith(shown, todoList.signal, todoDraft.signal).map { (p, c, list, draft) =>
+        todoGroup("From your leaders", prefs.combineWith(shown, todoList.signal, todoDraft.signal).map { (p, c, list, draft) =>
           val done    = p.map(_.done).getOrElse(Set.empty)
           val posted  = list.flatMap(_.toOption)
           val edit    = posted.exists(_.canEdit)
           val leaders = posted.toList.flatMap(_.todos).filter(_.piece.forall(c)).map { t =>
-            if draft.exists(_.id.contains(t.id)) then todoForm(draft.get)
-            else
-              todoRow(t.text, done(t.id), t.piece,
+            val row = draft.filter(_.id.contains(t.id)) match
+              case Some(d) => todoForm(d)
+              case None => todoRow(t.text, done(t.id), t.piece,
                 on => change(p => p.copy(done = if on then p.done + t.id else p.done - t.id)),
                 Option.when(edit)(() => removePosted(t)),
                 Option.when(edit)(() => todoDraft.set(Some(TodoDraft(Some(t.id), t.text, t.piece.getOrElse(""))))))
+            done(t.id) -> row
           }
-          val failed = list.collect { case Left(err) => Text.error(s"Couldn't load the leaders' to-dos: $err") }
-          val heading = Option.when(leaders.nonEmpty || failed.nonEmpty)(h2("From your leaders"))
-          heading.toList ++ failed.toList ++ leaders
-        },
-        children <-- prefs.combineWith(shown).map { (p, c) =>
+          val failed = list.collect { case Left(err) => false -> Text.error(s"Couldn't load the leaders' to-dos: $err") }
+          failed.toList ++ leaders
+        }),
+        todoGroup("Only for me", prefs.combineWith(shown).map { (p, c) =>
           val own = p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c))
-          Option.when(own.nonEmpty)(h2("Only for me")).toList ++ own.map { t =>
-            todoRow(t.text, t.done, t.piece,
+          own.map { t =>
+            t.done -> todoRow(t.text, t.done, t.piece,
               on => change(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
               Some(() => removeOwn(t)), None)
           }
-        },
+        }),
       )
 
     /** Posting or editing one of the leaders' to-dos. */
