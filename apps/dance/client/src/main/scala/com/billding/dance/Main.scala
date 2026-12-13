@@ -64,6 +64,15 @@ object Main:
 
     def long(key: String): String = day(ms(key + "T12:00:00-07:00")) + ", " + key.take(4)
 
+    /** Show times cover the call, not the performance. Keep the day's last show on the
+      * countdown through the evening, even after its call has left Next up.
+      */
+    def countdownShow(now: Double): Option[Event] =
+      val shows = Butte.events.filter(_.kind == Kind.Show)
+      val key   = dayKey(now)
+      val today = shows.filter(_.start.startsWith(key))
+      today.find(e => ms(e.end) > now).orElse(today.lastOption).orElse(shows.find(e => ms(e.start) > now))
+
   import When.*
 
   // ------------------------------------------------------------------------------------------
@@ -227,13 +236,13 @@ object Main:
     // --- the countdown ---------------------------------------------------------------------
 
     private def countdown(t: Double): HtmlElement =
-      Butte.events.find(e => e.kind == Kind.Show && ms(e.end) > t) match
+      countdownShow(t) match
         case None =>
           div(cls := "hero", div(cls := "big", "That's a wrap"), div(cls := "sub", "Thanks for dancing."))
         case Some(show) =>
           val n = daysFrom(t, ms(show.start))
           val big = n match
-            case 0 => "Tonight"
+            case 0 => if show.id == "matinee" then "Today" else "Tonight"
             case 1 => "Tomorrow"
             case _ => s"$n days"
           val what = if show.id == Butte.opening.id then "until opening night" else s"until the ${show.title.toLowerCase}"
