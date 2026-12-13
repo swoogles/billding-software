@@ -194,7 +194,10 @@ object Main:
               child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
               schedule,
               Text.muted(cls := "footer",
-                s"Updated ${long(Butte.updated)}. News lands in the WhatsApp group first; this page is the tidy version."),
+                s"Updated ${long(Butte.updated)}. News lands in the WhatsApp group first; this page is the tidy version. ",
+                children <-- shown.map(c => Butte.links.filter(_.piece.forall(c)).map(l =>
+                  span(a(href := l.url, target := "_blank", rel := "noopener", l.title), " "))),
+              ),
             )
           },
         ),
@@ -220,7 +223,6 @@ object Main:
         },
         child <-- now.signal.combineWith(shown).map((t, sh) => nextUp(t, sh)),
         todos,
-        links,
       )
 
     /** Before someone has said which pieces they're in. */
@@ -714,15 +716,3 @@ object Main:
         remove.map(r => button(typ := "button", cls := "text-button remove", aria.label := s"Remove $text", "×", onClick --> (_ => r()))),
       )
 
-    // --- links -----------------------------------------------------------------------------
-
-    private def links: HtmlElement =
-      div(
-        h2(idAttr := "links", "Links"),
-        ul(cls := "links",
-          children <-- shown.map(c => Butte.links.filter(_.piece.forall(c)).map { l =>
-            li(a(href := l.url, target := "_blank", rel := "noopener", l.title),
-              Option.when(l.note.nonEmpty)(span(cls := "muted", s" — ${l.note}")))
-          }),
-        ),
-      )
