@@ -32,4 +32,8 @@ object DanceApp extends HostedApp:
   val Schema = "dance"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    context.database(Schema).flatMap(Api.routes)
+    for
+      ds <- context.database(Schema)
+      routes <- Api.routes(ds)
+      google <- GoogleSubscriptions.start(context, ds)
+    yield google ++ routes

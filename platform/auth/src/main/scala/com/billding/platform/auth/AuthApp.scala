@@ -43,10 +43,17 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         |DistributedDiscussion and family apps) with one account.</p>
         |<p><strong>What sign-in keeps:</strong> your verified email address; when you sign in with
         |Google or GitHub, that account's id, and your GitHub username; when you last signed in; and
-        |which apps you've been given access to. Google is asked only for your email address, GitHub
+        |which apps you've been given access to. For sign-in Google is asked only for your email address, GitHub
         |only for your email addresses and public profile.</p>
         |<p><strong>What the apps keep:</strong> what you put into them, such as OpenSpaces topics and
         |votes, or DistributedDiscussion recordings, which only that discussion's participants can hear.</p>
+        |<p><strong>Move the Butte calendar:</strong> If you choose Subscribe with Google, we use calendar-list
+        |access to check and show the selected schedule in your Google Calendar. We don't read your personal
+        |events or keep your calendar list or access token. You can remove the calendar in Google Calendar
+        |and revoke access in your Google Account.</p>
+        |<p>Organizers can separately publish the public schedule to Google. We store the calendar IDs and
+        |an encrypted refresh token to update app-created calendars. Sharing permission is used only
+        |when an organizer chooses to publish.</p>
         |<p>Nothing is sold, shared with anyone else, or used for advertising. Sign-in uses cookies only
         |to keep you signed in. To have your data deleted, email bill@billdingsoftware.com.</p>""".stripMargin,
     )

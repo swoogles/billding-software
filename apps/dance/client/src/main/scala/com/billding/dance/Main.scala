@@ -322,8 +322,11 @@ object Main:
     private def subscription(feed: CalendarFeed): HtmlElement =
       val open = Var(false)
       val copied = Var(false)
+      val google = Var(false)
+      val googlePath = "/api/calendar/google"
       val title = "Subscribe to my schedule"
       val url = dom.window.location.origin + feed.path
+      Http.get[Set[String]](googlePath).foreach(result => google.set(result.exists(_(feed.file))))
       def copyLink(): Unit =
         Try(dom.window.navigator.clipboard.writeText(url).toFuture).fold(Future.failed, identity).onComplete {
           case scala.util.Success(_) => copied.set(true)
@@ -335,11 +338,18 @@ object Main:
           strong(feed.label),
           Text.hint("Includes rehearsals, showings and show calls. Changes appear when your calendar refreshes."),
           div(cls := "create-choices",
+            child.maybe <-- google.signal.map(enabled => Option.when(enabled)(
+              form(htmlAttr("method", StringAsIsCodec) := "post", htmlAttr("action", StringAsIsCodec) := s"$googlePath/${feed.file}",
+                button(typ := "submit", cls := "button", "Subscribe with Google")),
+            )),
             Button.link(s"webcal://${dom.window.location.host}${feed.path}", "Open Apple Calendar"),
             Button(aria.live := "polite", child.text <-- copied.signal.map(if _ then "Link copied" else "Copy calendar link"),
               onClick --> (_ => copyLink())),
           ),
-          Text.hint("For Google Calendar, add the link on a computer under Other calendars → From URL."),
+          Text.hint(child.text <-- google.signal.map {
+            case true => "Google will ask to manage your calendar list. We only add this schedule."
+            case false => "For Google Calendar, add the link on a computer under Other calendars → From URL."
+          }),
         ),
       )
 
