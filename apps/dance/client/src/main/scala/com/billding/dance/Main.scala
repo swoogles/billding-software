@@ -521,26 +521,33 @@ object Main:
         ),
       )
 
-    /** A thumbnail until tapped, so the page doesn't load every player at once. */
+    /** The thumbnail and title share a tap target. Only the player needs the full width. */
     private def video(v: Video, canEdit: Boolean): HtmlElement =
       val playing = Var(false)
+      def caption: HtmlElement =
+        span(cls := "video-caption", strong(v.title), Butte.piece(v.piece).map(tag))
       div(cls := "video",
         child <-- playing.signal.map {
           case false =>
-            button(typ := "button", cls := "thumb", aria.label := s"Play ${v.title}",
-              img(src := s"https://i.ytimg.com/vi/${v.youtube}/hqdefault.jpg", alt := ""),
-              span(cls := "play", "▶"),
+            button(typ := "button", cls := "video-preview",
+              aria.label := s"Play ${v.title}" + Butte.piece(v.piece).fold("")(p => s" (${p.name})"),
+              span(cls := "thumb",
+                img(src := s"https://i.ytimg.com/vi/${v.youtube}/hqdefault.jpg", alt := ""),
+                span(cls := "play", aria.hidden := true, "▶"),
+              ),
+              caption,
               onClick --> (_ => playing.set(true)))
           case true =>
-            iframe(
-              src := s"https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&start=${v.startSeconds}",
-              title := v.title,
-              allow := "autoplay; encrypted-media; picture-in-picture; fullscreen",
-              allowFullscreen := true,
+            div(
+              iframe(
+                src := s"https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&start=${v.startSeconds}",
+                title := v.title,
+                allow := "autoplay; encrypted-media; picture-in-picture; fullscreen",
+                allowFullscreen := true,
+              ),
+              caption,
             )
         },
-        strong(v.title),
-        Butte.piece(v.piece).map(tag),
         Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
         if canEdit then
           div(cls := "video-actions",
