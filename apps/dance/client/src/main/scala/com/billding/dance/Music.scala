@@ -367,9 +367,40 @@ private[dance] object Music:
       child.maybe <-- canEdit.map(edit => Option.when(edit)(div(
         Field("Song", uploader("Upload a new version", primary = false),
           "Everyone's phone picks it up the next time they open this piece. Check the cues still line up."),
-        number("Beats per minute", "Marks snap to this beat grid.", _.bpm, (s, d) => s.copy(bpm = d), d => d >= 40 && d <= 250),
+        number("Beats per minute", "Marks snap to this beat grid; lead-ins and nudges count along it.", _.bpm, (s, d) => s.copy(bpm = d), d => d >= 40 && d <= 250),
         number("A beat lands at (seconds)", "Any beat works; it lines the grid up.", _.firstBeat, (s, d) => s.copy(firstBeat = d), d => d >= 0 && d < 10),
+        tempoChanges,
       ))),
+    )
+
+  /** For a medley: from each change on, the song counts at its own tempo. */
+  private def tempoChanges: HtmlElement =
+    def set(i: Int)(f: (Tempo, Double) => Tempo, ok: Double => Boolean)(v: String): Unit =
+      v.toDoubleOption.filter(ok).foreach(d => change(s => s.copy(tempos = s.tempos.updated(i, f(s.tempos(i), d)).sortBy(_.from))))
+    def box(label: String, get: Tempo => Double, tempo: Signal[Tempo], onSet: String => Unit) =
+      htmlTag("label")(cls := "tempo-field", span(cls := "hint", label), input(
+        typ := "number", stepAttr := "any", inputMode := "decimal",
+        value <-- tempo.map(get(_).toString), onChange.mapToValue --> onSet,
+      ))
+    div(
+      cls := "tempo-changes",
+      h4("Tempo changes"),
+      Text.hint("For a medley: from each change on, counts follow its tempo."),
+      children <-- sheet.map(_.tempos.indices.toList).split(identity)((i, _, _) =>
+        val tempo = sheet.map(_.tempos.lift(i)).changes.collect { case Some(t) => t }.toSignal(sheetNow.tempos(i))
+        div(
+          cls := "tempo-row",
+          Button.quiet(cls := "cue-remove", aria.label := "Remove tempo change", "✕",
+            onClick --> (_ => change(s => s.copy(tempos = s.tempos.patch(i, Nil, 1))))),
+          box("From (s)", _.from, tempo, set(i)((t, d) => t.copy(from = d), d => d > 0 && d <= 3600)),
+          box("BPM", _.bpm, tempo, set(i)((t, d) => t.copy(bpm = d), d => d >= 40 && d <= 250)),
+          box("A beat at (s)", _.beatAt, tempo, set(i)((t, d) => t.copy(beatAt = d), d => d >= 0 && d <= 3600)),
+        )
+      ),
+      Button("Tempo changes here", onClick --> { _ =>
+        val t = math.max(0.1, math.round(audio.currentTime * 10) / 10.0)
+        change(s => s.withTempo(Tempo(t, s.tempoAt(t).bpm, t)))
+      }),
     )
 
   /** For leaders: pick the song file and upload it. */
@@ -390,7 +421,6 @@ private[dance] object Music:
     )
 
   private def playBar(activeId: Signal[Option[String]]): HtmlElement =
-    val eight = () => 8 * sheetNow.beat
     div(
       cls := "music-bar",
       child <-- editing.signal.map(e =>
@@ -413,7 +443,7 @@ private[dance] object Music:
             id.flatMap(i => s.cues.find(_.id == i)).fold("")(_.name))),
         ),
         child.maybe <-- editing.signal.map(e => Option.when(e)(
-          Button(cls := "small", aria.label := "Back one eight", "−8", onClick --> (_ => seek(audio.currentTime - eight())))
+          Button(cls := "small", aria.label := "Back one eight", "−8", onClick --> (_ => seek(sheetNow.countFrom(audio.currentTime, -8))))
         )),
         button(
           typ := "button", cls := "music-play",
@@ -421,7 +451,7 @@ private[dance] object Music:
           onClick --> (_ => toggle()),
         ),
         child.maybe <-- editing.signal.map(e => Option.when(e)(
-          Button(cls := "small", aria.label := "Forward one eight", "+8", onClick --> (_ => seek(audio.currentTime + eight())))
+          Button(cls := "small", aria.label := "Forward one eight", "+8", onClick --> (_ => seek(sheetNow.countFrom(audio.currentTime, 8))))
         )),
       ),
     )

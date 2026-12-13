@@ -5,20 +5,44 @@ import zio.json.*
 /** A key spot in a piece's song, at `at` seconds. */
 final case class Cue(id: String, name: String, at: Double) derives JsonCodec
 
-/** A piece's rehearsal cues, which the leaders mark, and its song's beat grid (any beat at
-  * `firstBeat`, `bpm` beats a minute) that marks snap to and nudges move along. Each dancer
-  * keeps the song itself on their own phone; only this sheet is shared.
+/** From `from` seconds on, the song runs at `bpm` with a beat landing at `beatAt` (any one of its
+  * beats): a medley changes tempo between its songs.
   */
-final case class CueSheet(cues: List[Cue] = Nil, bpm: Double = 120.0, firstBeat: Double = 0.0) derives JsonCodec:
+final case class Tempo(from: Double, bpm: Double, beatAt: Double) derives JsonCodec:
   def beat: Double = 60.0 / bpm
 
-  /** The beat nearest `t`. */
-  def snap(t: Double): Double = math.max(0, firstBeat + math.round((t - firstBeat) / beat) * beat)
+/** A piece's rehearsal cues, which the leaders mark, and its song's beat grid that marks snap to
+  * and nudges and lead-ins count along: from the start, any beat at `firstBeat` and `bpm` beats a
+  * minute; then each of `tempos` takes over from its `from`.
+  */
+final case class CueSheet(cues: List[Cue] = Nil, bpm: Double = 120.0, firstBeat: Double = 0.0, tempos: List[Tempo] = Nil)
+    derives JsonCodec:
+  /** The tempo in force at `t`. */
+  def tempoAt(t: Double): Tempo =
+    tempos.filter(_.from <= t + 1e-6).maxByOption(_.from).getOrElse(Tempo(0, bpm, firstBeat))
 
-  def nudge(c: Cue, counts: Int): Cue = c.copy(at = math.max(0, c.at + counts * beat))
+  /** One beat at the start of the song. */
+  def beat: Double = 60.0 / bpm
+
+  /** One count's length at `t`. */
+  def beatAt(t: Double): Double = tempoAt(t).beat
+
+  /** The beat nearest `t`, on the grid of the tempo there. */
+  def snap(t: Double): Double =
+    val g = tempoAt(t)
+    math.max(0, g.beatAt + math.round((t - g.beatAt) / g.beat) * g.beat)
+
+  /** `counts` beats on from `t` (back when negative), each the length the song has there. */
+  def countFrom(t: Double, counts: Int): Double =
+    val step = if counts < 0 then -1 else 1
+    (0 until counts.abs).foldLeft(t)((at, _) => math.max(0, at + step * beatAt(if step < 0 then at - 1e-3 else at)))
+
+  def nudge(c: Cue, counts: Int): Cue = c.copy(at = countFrom(c.at, counts))
 
   /** Where playback starts for a cue: `leadCounts` beats before it. */
-  def startFor(c: Cue, leadCounts: Int): Double = math.max(0, c.at - leadCounts * beat)
+  def startFor(c: Cue, leadCounts: Int): Double = countFrom(c.at, -leadCounts)
+
+  def withTempo(t: Tempo): CueSheet = copy(tempos = (t :: tempos.filterNot(_.from == t.from)).sortBy(_.from))
 
   /** The last cue reached at `t`. */
   def current(t: Double): Option[Cue] = cues.filter(_.at <= t + 0.05).maxByOption(_.at)
@@ -38,6 +62,7 @@ final case class CueSheet(cues: List[Cue] = Nil, bpm: Double = 120.0, firstBeat:
 object CueSheet:
   val MaxCues = 200
   val MaxName = 60
+  val MaxTempos = 50
 
   /** Before anyone has marked a piece: Uprising's official cut has a measured grid
     * (dance-formations/audio/beats.json); other songs start at a plain 120.
@@ -47,13 +72,19 @@ object CueSheet:
 
   /** Trimmed names (a blank one reads "Cue"), in song order. */
   def clean(s: CueSheet): CueSheet =
-    s.copy(cues = s.cues.map(c => c.copy(name = Option(c.name.trim).filter(_.nonEmpty).getOrElse("Cue"))).sortBy(_.at))
+    s.copy(
+      cues = s.cues.map(c => c.copy(name = Option(c.name.trim).filter(_.nonEmpty).getOrElse("Cue"))).sortBy(_.at),
+      tempos = s.tempos.sortBy(_.from),
+    )
 
   /** Why this sheet can't be saved, if it can't. */
   def problems(s: CueSheet): List[String] =
     List(
       Option.when(!(s.bpm >= 40 && s.bpm <= 250))("beats per minute must be between 40 and 250"),
       Option.when(!(s.firstBeat >= 0 && s.firstBeat < 10))("the first beat must be within the first 10 seconds"),
+      Option.when(s.tempos.size > MaxTempos)(s"at most $MaxTempos tempo changes"),
+      Option.when(s.tempos.exists(t => !(t.bpm >= 40 && t.bpm <= 250)))("a tempo change's beats per minute must be between 40 and 250"),
+      Option.when(s.tempos.exists(t => !(t.from > 0 && t.from <= 3600 && t.beatAt >= 0 && t.beatAt <= 3600)))("a tempo change is outside the song"),
       Option.when(s.cues.size > MaxCues)(s"at most $MaxCues cues"),
       Option.when(s.cues.exists(c => !(c.at >= 0 && c.at <= 3600)))("a cue is outside the song"),
       Option.when(s.cues.exists(_.name.length > MaxName))(s"a cue name is at most $MaxName characters"),
