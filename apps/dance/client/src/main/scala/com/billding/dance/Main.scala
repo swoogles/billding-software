@@ -550,31 +550,38 @@ object Main:
     /** The thumbnail and title share a tap target. Only the player needs the full width. */
     private def video(v: Video, canEdit: Boolean): HtmlElement =
       val playing = Var(false)
+      val resume = Playback.resume(v)
+      val start = resume.getOrElse(v.startSeconds)
       val name = v.title + Butte.piece(v.piece).fold("")(p => s" (${p.name})")
-      def caption: HtmlElement =
-        span(cls := "video-caption", strong(v.title), Butte.piece(v.piece).map(tag))
+      def caption(at: Option[Int]): HtmlElement =
+        span(cls := "video-caption", strong(v.title), Butte.piece(v.piece).map(tag),
+          at.map(t => small(cls := "muted", Playback.label(t))))
       def withShare(content: HtmlElement): HtmlElement =
         div(cls := "video-heading", content, ShareApp.link(s"Share video: $name", name, YouTube.watchUrl(v)))
       div(cls := "video",
         child <-- playing.signal.map {
           case false =>
             withShare(button(typ := "button", cls := "video-preview",
-              aria.label := s"Play $name",
+              aria.label := resume.fold(s"Play $name")(t => s"${Playback.label(t)} – $name"),
               span(cls := "thumb",
                 img(src := s"https://i.ytimg.com/vi/${v.youtube}/hqdefault.jpg", alt := ""),
                 span(cls := "play", aria.hidden := true, "▶"),
               ),
-              caption,
+              caption(resume),
               onClick --> (_ => playing.set(true))))
           case true =>
             div(
               iframe(
-                src := s"https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&start=${v.startSeconds}",
+                src := s"https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&start=$start&enablejsapi=1&origin=${js.URIUtils.encodeURIComponent(dom.window.location.origin)}",
+                onMountUnmountCallbackWithState(
+                  ctx => Playback.track(v, ctx.thisNode.ref),
+                  (_, cleanup) => cleanup.foreach(_()),
+                ),
                 title := v.title,
                 allow := "autoplay; encrypted-media; picture-in-picture; fullscreen",
                 allowFullscreen := true,
               ),
-              withShare(caption),
+              withShare(caption(None)),
             )
         },
         Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
