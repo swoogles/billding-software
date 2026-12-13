@@ -209,6 +209,7 @@ object Main:
         ),
         createSheet,
         pieceSelector,
+        calendarSheet,
       )
 
     private def home: HtmlElement =
@@ -289,7 +290,31 @@ object Main:
             p(s"${day(ms(e.start))} · ${hours(e)}"),
             a(href := e.place.mapUrl, target := "_blank", rel := "noopener", s"${e.place.name}, ${e.place.town}"),
             Option.when(e.note.nonEmpty)(Text.muted(e.note)),
+            Option.unless(on)(div(Button.quiet("Add to calendar", cls := "calendar-link", onClick --> (_ => calendarEvent.set(Some(e)))))),
           )
+
+    private val calendarEvent = Var(Option.empty[Event])
+
+    private def calendarSheet: HtmlElement =
+      Sheet("Add to calendar", calendarEvent.signal.map(_.nonEmpty), () => calendarEvent.set(None),
+        child.maybe <-- calendarEvent.signal.map(_.map { e =>
+          val entry = CalendarEntry(e)
+          val query = List(
+            "text" -> entry.title, "dates" -> s"${entry.start}/${entry.end}",
+            "location" -> entry.location, "details" -> entry.notes,
+          ).map((key, value) => s"$key=${js.URIUtils.encodeURIComponent(value)}").mkString("&")
+          div(
+            strong(e.title),
+            Text.hint(s"${day(ms(e.start))} · ${hours(e)}"),
+            Actions(
+              Button.link(s"https://calendar.google.com/calendar/render?action=TEMPLATE&$query", "Google Calendar",
+                target := "_blank", rel := "noopener noreferrer"),
+              Button.link(s"/calendar/${e.id}.ics", "Apple Calendar or other"),
+            ),
+            Text.hint("This saves one date. Check the app for schedule changes."),
+          )
+        }),
+      )
 
     // --- the schedule ----------------------------------------------------------------------
 

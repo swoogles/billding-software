@@ -16,6 +16,7 @@ object Api:
   def routes(ds: DataSource): Task[Routes[Any, Response]] =
     UserDocs.open(ds, table = "people").map(docs =>
       Routes(Method.GET / "" -> handler(DanceApp.web.page))
+        ++ CalendarFile.routes
         ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
         ++ Videos.routes(Videos(ds))
         ++ Todos.routes(Todos(ds))
