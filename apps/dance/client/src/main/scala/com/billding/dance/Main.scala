@@ -707,12 +707,16 @@ object Main:
     private def todoRow(
       text: String, done: Boolean, piece: Option[String], toggle: Boolean => Unit, remove: Option[() => Unit], edit: Option[() => Unit],
     ): HtmlElement =
+      val box = input(typ := "checkbox", checked := done, onClick.mapToChecked --> toggle)
+      def words: List[HtmlElement] = span(text) :: piece.flatMap(Butte.piece).map(tag).toList
       div(cls := "todo", cls := (if done then "done" else ""),
-        label(
-          input(typ := "checkbox", checked := done, onClick.mapToChecked --> toggle),
-          span(cls := "todo-text", span(text), piece.flatMap(Butte.piece).map(tag)),
-        ),
-        edit.map(e => button(typ := "button", cls := "text-button edit", aria.label := s"Edit $text", "Edit", onClick --> (_ => e()))),
+        edit match
+          // Leaders tap the words to edit; only the box ticks it off.
+          case Some(e) => List(
+            label(cls := "tick", box, aria.label := s"Done: $text"),
+            button(typ := "button", cls := "todo-text editable", aria.label := s"Edit $text", words, onClick --> (_ => e())),
+          )
+          case None => List(label(box, span(cls := "todo-text", words))),
         remove.map(r => button(typ := "button", cls := "text-button remove", aria.label := s"Remove $text", "×", onClick --> (_ => r()))),
       )
 
