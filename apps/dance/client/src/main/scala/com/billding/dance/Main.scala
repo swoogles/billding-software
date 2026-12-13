@@ -318,9 +318,6 @@ object Main:
 
     private def schedule: HtmlElement =
       div(
-        child.maybe <-- prefs.map(p => Option.when(p.exists(_.needsPiecePrompt))(
-          Button.quiet("Pick your pieces", onClick --> (_ => settings.open()))
-        )),
         child <-- now.signal.combineWith(shown, showPast.signal).map { (t, sh, past) =>
           val mine = Butte.events.filter(_.involves(sh))
           val (done, coming) = mine.partition(e => ms(e.end) <= t)
