@@ -62,9 +62,7 @@
 .todo .remove { font-size: 1.3rem; min-width: var(--tap); }
 .todo-text { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.45rem; }
 .todo .edit { font-size: 0.85rem; }
-.add-todo { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
-.add-todo input { flex: 1 1 100%; min-width: 0; }
-.add-todo .piece-picker { flex: 1; min-width: 0; }
+.create-choices { display: grid; gap: 0.6rem; }
 .todo-form { margin-top: 0.8rem; }
 
 .links { padding-left: 1.1rem; }

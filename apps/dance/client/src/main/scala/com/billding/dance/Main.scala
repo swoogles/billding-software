@@ -1,16 +1,17 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, SignIn, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, Sheet, SignIn, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
+import scala.concurrent.Future
 import scala.scalajs.js
 import scala.util.Try
 
-/** Move the Butte, in three tabs: Home (the countdown, what's next, to-dos), Videos (and links)
+/** Move the Butte, in four tabs: Home (the countdown, what's next, to-dos), Videos, Links
   * and Schedule. Settings (the gear) says which pieces you're in and which the page shows. The
   * schedule is Butte (shared code); only your picks are saved, to the server and on the device.
   */
@@ -75,8 +76,6 @@ object Main:
     private val now      = Var(js.Date.now())
     private val prefs    = saved.signal
     private val showPast = Var(false)
-    private val newTodo  = Var("")
-    private val newPiece = Var("") // "" for no piece
 
     private def load(): Unit =
       saved.load()
@@ -149,7 +148,7 @@ object Main:
     // --- the tabs --------------------------------------------------------------------------
 
     private enum Part:
-      case Home, Videos, Schedule
+      case Home, Videos, Links, Schedule
     private val tabs = HashTabs(Part.values.toList, _.toString.toLowerCase)
 
     def view: HtmlElement =
@@ -165,7 +164,8 @@ object Main:
           notice.view,
           child <-- tabs.signal.map {
             case Part.Home     => home
-            case Part.Videos   => div(videos, links)
+            case Part.Videos   => videos
+            case Part.Links    => links
             case Part.Schedule => div(
               child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
               schedule,
@@ -177,8 +177,11 @@ object Main:
         BottomTabs(
           BottomTabs.Tab("Home", "🏠", tabs.is(Part.Home), () => tabs.go(Part.Home)),
           BottomTabs.Tab("Videos", "🎬", tabs.is(Part.Videos), () => tabs.go(Part.Videos)),
+          BottomTabs.Action("Create", "+", () => openCreate()),
+          BottomTabs.Tab("Links", "🔗", tabs.is(Part.Links), () => tabs.go(Part.Links)),
           BottomTabs.Tab("Schedule", "📅", tabs.is(Part.Schedule), () => tabs.go(Part.Schedule)),
         ),
+        createSheet,
       )
 
     private def home: HtmlElement =
@@ -297,6 +300,99 @@ object Main:
         ),
       )
 
+    // --- create ---------------------------------------------------------------------------
+
+    private enum Create:
+      case Choose, Personal, ForDancers, Video
+
+    private val creating = Var(Option.empty[Create])
+
+    private def openCreate(): Unit =
+      val leader = todoList.now().flatMap(_.toOption).exists(_.canEdit) ||
+        videoList.now().flatMap(_.toOption).exists(_.canEdit)
+      creating.set(Some(if leader then Create.Choose else Create.Personal))
+
+    private def closeCreate(): Unit =
+      creating.set(None)
+
+    private def added(part: Part): Unit =
+      closeCreate()
+      tabs.go(part)
+
+    private def createSheet: HtmlElement =
+      Sheet("Create", creating.signal.map(_.nonEmpty), () => closeCreate(),
+        child <-- creating.signal.map {
+          case None => emptyNode
+          case Some(Create.Choose) =>
+            def choice(label: String, kind: Create) = Button(label, onClick --> (_ => creating.set(Some(kind))))
+            div(cls := "create-choices",
+              choice("To-do for me", Create.Personal),
+              child.maybe <-- todoList.signal.map(list =>
+                Option.when(list.flatMap(_.toOption).exists(_.canEdit))(choice("Post a to-do for dancers", Create.ForDancers))),
+              child.maybe <-- canEdit.map(edit => Option.when(edit)(choice("Add a video", Create.Video))),
+            )
+          case Some(Create.Personal) => personalForm
+          case Some(Create.ForDancers) => todoForm(TodoDraft(None, "", ""))
+          case Some(Create.Video) =>
+            div(child <-- shown.map { ids =>
+              val piece = Butte.pieces.find(p => ids(p.id)).getOrElse(Butte.pieces.head)
+              videoForm(Draft(None, piece.id, "", "", ""))
+            })
+        },
+      )
+
+    /** A request belongs to its own form. If the user dismisses it while saving, refresh
+      * the list but leave any new form and the current tab alone.
+      */
+    private final class Submission:
+      private val busy = Var(false)
+      private val errors = Notice()
+      private var mounted = true
+
+      def send[A](request: => Future[Either[String, A]])(refresh: => Unit)(finish: => Unit): Unit =
+        if !busy.now() then
+          busy.set(true)
+          errors.clear()
+          request.foreach { result =>
+            busy.set(false)
+            result match
+              case Left(err) => if mounted then errors.fail(err) else notice.fail(err)
+              case Right(_) =>
+                if mounted then finish
+                refresh
+          }
+
+      def controls(label: String, cancel: () => Unit): HtmlElement =
+        div(
+          onUnmountCallback(_ => mounted = false),
+          errors.view,
+          Actions(
+            button(typ := "submit", cls := "button primary", disabled <-- busy.signal,
+              child.text <-- busy.signal.map(if _ then "Saving…" else label)),
+            Button("Cancel", onClick --> (_ => cancel()), disabled <-- busy.signal),
+          ),
+        )
+
+    private def personalForm: HtmlElement =
+      val text  = Var("")
+      val piece = Var("")
+      def add(): Unit =
+        val value = text.now().trim
+        if value.nonEmpty then
+          val id = s"${js.Date.now().toLong}-${(math.random() * 1e6).toInt}"
+          change(p => p.copy(own = p.own :+ OwnTodo(id, value, piece = pieceOf(piece.now()))))
+          added(Part.Home)
+      form(cls := "add-todo",
+        onSubmit.preventDefault --> (_ => add()),
+        Field("To-do for me", input(typ := "text", required := true, maxLength := Prefs.MaxText,
+          placeholder := "Buy knee pads", onInput.mapToValue --> text.writer)),
+        child <-- available.map(ps => Field("Piece", piecePicker("No piece", ps, piece.now(), piece.set))),
+        Actions(
+          button(typ := "submit", cls := "button primary", "Add", disabled <-- text.signal.map(_.trim.isEmpty)),
+          Button("Cancel", onClick --> (_ => closeCreate())),
+        ),
+      )
+
     // --- videos ----------------------------------------------------------------------------
 
     private val allow           = htmlAttr("allow", StringAsIsCodec)
@@ -317,17 +413,12 @@ object Main:
       div(
         h2("Videos"),
         videoNotice.view,
-        child <-- videoList.signal.combineWith(chosen, shown, editing.signal).map {
-          case (None, _, _, _)                    => Text.muted("Loading videos…")
-          case (Some(Left(err)), _, _, _)         => Text.error(s"Couldn't load the videos: $err")
-          case (Some(Right(list)), c, sh, draft) =>
+        child <-- videoList.signal.combineWith(shown, editing.signal).map {
+          case (None, _, _)                    => Text.muted("Loading videos…")
+          case (Some(Left(err)), _, _)         => Text.error(s"Couldn't load the videos: $err")
+          case (Some(Right(list)), sh, draft) =>
             val listed = list.videos.filter(v => sh(v.piece))
             div(
-              if list.canEdit then
-                draft match
-                  case Some(d) if d.id.isEmpty => videoForm(d)
-                  case _ => Actions(Button.primary("Add a video", onClick --> (_ => startAdding(sh))))
-              else emptyNode,
               if listed.isEmpty then Text.muted(
                 if list.videos.isEmpty then "No videos yet. The leaders' teaching videos will show up here for the pieces you pick."
                 else "No videos for the pieces showing.")
@@ -340,23 +431,9 @@ object Main:
         },
       )
 
-    private def startAdding(c: Set[String]): Unit =
-      val piece = Butte.pieces.find(p => c(p.id)).getOrElse(Butte.pieces.head).id
-      videoNotice.clear()
-      editing.set(Some(Draft(None, piece, "", "", "")))
-
     private def startEditing(v: Video): Unit =
       videoNotice.clear()
       editing.set(Some(Draft(Some(v.id), v.piece, YouTube.watchUrl(v), v.title, v.description)))
-
-    private def save(d: Draft): Unit =
-      val sent = d.id match
-        case None     => Http.post[Video]("/api/videos", d.form.toJson)
-        case Some(id) => Http.put[Video](s"/api/videos/$id", d.form.toJson)
-      sent.foreach {
-        case Left(err) => videoNotice.fail(err)
-        case Right(_)  => videoNotice.clear(); editing.set(None); loadVideos()
-      }
 
     /** Gone at once, for everyone; Undo puts it back where it was. */
     private def remove(v: Video): Unit =
@@ -372,11 +449,21 @@ object Main:
     /** Adding or editing one video. */
     private def videoForm(start: Draft): HtmlElement =
       val draft = Var(start)
+      val submission = new Submission
+      def save(): Unit =
+        val d = draft.now()
+        submission.send(d.id match
+          case None     => Http.post[Video]("/api/videos", d.form.toJson)
+          case Some(id) => Http.put[Video](s"/api/videos/$id", d.form.toJson)
+        )(loadVideos()) {
+          videoNotice.clear()
+          if d.id.isEmpty then added(Part.Videos) else editing.set(None)
+        }
       def set(f: (Draft, String) => Draft) = Observer[String](s => draft.update(f(_, s)))
       Card(cls := "video-form",
         h3(if start.id.isEmpty then "Add a video" else "Edit video"),
         form(
-          onSubmit.preventDefault --> (_ => save(draft.now())),
+          onSubmit.preventDefault --> (_ => save()),
           Field("Piece", select(
             Butte.pieces.map(p => option(value := p.id, p.name, selected := p.id == start.piece)),
             onChange.mapToValue --> set((d, s) => d.copy(piece = s)),
@@ -392,9 +479,8 @@ object Main:
             textArea(rows := 4, maxLength := Video.MaxDescription, placeholder := "Watch the arms on 5–8; we start facing upstage.",
               defaultValue := start.description, onInput.mapToValue --> set((d, s) => d.copy(description = s))),
             hint = "Optional. Shown under the video."),
-          Actions(
-            button(typ := "submit", cls := "button primary", if start.id.isEmpty then "Add video" else "Save"),
-            Button("Cancel", onClick --> (_ => { videoNotice.clear(); editing.set(None) })),
+          submission.controls(if start.id.isEmpty then "Add video" else "Save",
+            () => if start.id.isEmpty then closeCreate() else editing.set(None),
           ),
         ),
       )
@@ -450,12 +536,6 @@ object Main:
       )
 
     private def todos: HtmlElement =
-      def add(): Unit =
-        val text = newTodo.now().trim
-        if text.nonEmpty then
-          val id = s"${js.Date.now().toLong}-${(math.random() * 1e6).toInt}"
-          change(p => p.copy(own = p.own :+ OwnTodo(id, text.take(Prefs.MaxText), piece = pieceOf(newPiece.now()))))
-          newTodo.set("")
       div(
         cls := "todos",
         todoNotice.view,
@@ -472,47 +552,32 @@ object Main:
                 Option.when(edit)(() => todoDraft.set(Some(TodoDraft(Some(t.id), t.text, t.piece.getOrElse(""))))))
           }
           val failed = list.collect { case Left(err) => Text.error(s"Couldn't load the leaders' to-dos: $err") }
-          val heading = Option.when(leaders.nonEmpty || edit || failed.nonEmpty)(h2("From your leaders"))
+          val heading = Option.when(leaders.nonEmpty || failed.nonEmpty)(h2("From your leaders"))
           heading.toList ++ failed.toList ++ leaders
         },
-        // Leaders post to-dos for everyone in a piece, or the whole show.
-        child <-- todoList.signal.combineWith(todoDraft.signal).map { (list, draft) =>
-          if !list.flatMap(_.toOption).exists(_.canEdit) then emptyNode
-          else draft match
-            case Some(d) if d.id.isEmpty => todoForm(d)
-            case _ =>
-              Actions(Button("Post a to-do for dancers", onClick --> { _ =>
-                todoNotice.clear()
-                todoDraft.set(Some(TodoDraft(None, "", "")))
-              }))
-        },
-        h2("Only for me"),
         children <-- prefs.combineWith(shown).map { (p, c) =>
-          p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c)).map { t =>
+          val own = p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c))
+          Option.when(own.nonEmpty)(h2("Only for me")).toList ++ own.map { t =>
             todoRow(t.text, t.done, t.piece,
               on => change(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
               Some(() => removeOwn(t)), None)
           }
         },
-        form(cls := "add-todo",
-          onSubmit.preventDefault --> (_ => add()),
-          input(typ := "text", placeholder := "Add your own (e.g. buy knee pads)", maxLength := Prefs.MaxText,
-            controlled(value <-- newTodo.signal, onInput.mapToValue --> newTodo.writer)),
-          child <-- available.map(ps => piecePicker("No piece", ps, newPiece.now(), newPiece.set)),
-          button(typ := "submit", cls := "button", "Add"),
-        ),
       )
 
     /** Posting or editing one of the leaders' to-dos. */
     private def todoForm(start: TodoDraft): HtmlElement =
       val draft = Var(start)
+      val submission = new Submission
       def save(): Unit =
         val d    = draft.now()
         val body = TodoForm(d.text, pieceOf(d.piece)).toJson
-        val sent = d.id.fold(Http.post[Todo]("/api/todos", body))(id => Http.put[Todo](s"/api/todos/$id", body))
-        sent.foreach {
-          case Left(err) => todoNotice.fail(err)
-          case Right(_)  => todoNotice.clear(); todoDraft.set(None); loadTodos()
+        submission.send(d.id match
+          case None     => Http.post[Todo]("/api/todos", body)
+          case Some(id) => Http.put[Todo](s"/api/todos/$id", body)
+        )(loadTodos()) {
+          todoNotice.clear()
+          if d.id.isEmpty then added(Part.Home) else todoDraft.set(None)
         }
       Card(cls := "todo-form",
         h3(if start.id.isEmpty then "Post a to-do for dancers" else "Edit to-do"),
@@ -522,9 +587,8 @@ object Main:
             input(typ := "text", required := true, maxLength := Prefs.MaxText, placeholder := "Bring knee pads to Friday's rehearsal",
               defaultValue := start.text, onInput.mapToValue --> (t => draft.update(_.copy(text = t))))),
           Field("For", piecePicker("Everyone", Butte.pieces, start.piece, v => draft.update(_.copy(piece = v)))),
-          Actions(
-            button(typ := "submit", cls := "button primary", if start.id.isEmpty then "Post" else "Save"),
-            Button("Cancel", onClick --> (_ => { todoNotice.clear(); todoDraft.set(None) })),
+          submission.controls(if start.id.isEmpty then "Post" else "Save",
+            () => if start.id.isEmpty then closeCreate() else todoDraft.set(None),
           ),
         ),
       )
