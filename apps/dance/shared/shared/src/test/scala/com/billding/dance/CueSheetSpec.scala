@@ -44,24 +44,6 @@ object CueSheetSpec extends ZIOSpecDefault:
         CueSheet.problems(sheet.withCue(Cue("c", "x" * 61, 2))).nonEmpty,
       )
     },
-    test("a medley's tempo changes: counts, lead-ins and snaps follow the tempo where they land") {
-      // 120 bpm (0.5 s beats) until 10 s, then 60 bpm (1 s beats) from a beat at 10
-      val medley = grid.withTempo(Tempo(10, 60, 10))
-      val late = Cue("c", "Late", 14)
-      assertTrue(
-        medley.snap(12.6) == 13.0, medley.snap(4.8) == 5.0,
-        medley.startFor(late, 4) == 10.0,
-        medley.startFor(late, 6) == 9.0, // the two counts back across the change are half-second ones
-        medley.nudge(late, 1).at == 15.0,
-        medley.nudge(Cue("d", "Early", 9.5), 1).at == 10.0,
-        CueSheet.problems(medley).isEmpty,
-        CueSheet.problems(medley.withTempo(Tempo(20, 300, 20))).nonEmpty,
-      )
-    },
-    test("a sheet saved before tempo changes still reads") {
-      import zio.json.*
-      assertTrue("""{"cues":[],"bpm":100,"firstBeat":0.2}""".fromJson[CueSheet] == Right(CueSheet(bpm = 100, firstBeat = 0.2)))
-    },
     test("times read as minutes and seconds") {
       assertTrue(CueSheet.clock(86.0) == "1:26", CueSheet.clock(5.25, fine = true) == "0:05.2")
     },

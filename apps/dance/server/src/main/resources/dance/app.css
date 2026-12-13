@@ -172,8 +172,3 @@ body:has(.bottom-tabs) .music-open main { padding-bottom: calc(var(--tabs-height
 label.button.disabled { opacity: 0.6; pointer-events: none; }
 .music-head-end { display: flex; align-items: center; justify-content: flex-end; gap: 0.25rem; min-width: 4rem; }
 .cue-edit .cue-remove { margin-left: -0.5rem; padding: 0 0.5rem; }
-.tempo-changes h4 { margin: 1rem 0 0.25rem; }
-.tempo-changes > * + * { margin-top: 0.5rem; }
-.tempo-row { display: flex; align-items: end; gap: 0.4rem; }
-.tempo-field { display: grid; gap: 0.15rem; flex: 1; min-width: 0; }
-.tempo-field input { min-width: 0; }
