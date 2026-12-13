@@ -131,7 +131,7 @@ object Main:
 
     private def pieceSelector: HtmlElement =
       Sheet("Pieces to show", piecesOpen.signal, () => piecesOpen.set(false),
-        Text.hint("Choose what you see on this device. Your performing pieces stay the same."),
+        Text.hint("Only changes this device. The pieces you perform in stay the same."),
         Butte.pieces.map { piece =>
           Settings.toggle(piece.name, shown.map(_(piece.id)), on => switch(_ + (piece.id -> on)), piece.when)
             .amend(cls := s"piece-toggle piece-${piece.id}")
@@ -139,7 +139,6 @@ object Main:
         child.maybe <-- shown.map(ids => Option.when(ids.isEmpty)(
           Text.hint("Only items for everyone are visible.")
         )),
-        Actions(Button.primary("Done", onClick --> (_ => piecesOpen.set(false)))),
       )
 
     /** A piece's name in its own color, the same everywhere on the page. */
@@ -156,7 +155,6 @@ object Main:
             ),
           )
         },
-        Actions(Button.primary("Done", onClick --> (_ => settings.close()))),
       ),
       Settings.section("Account",
         child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
@@ -320,7 +318,6 @@ object Main:
 
     private def schedule: HtmlElement =
       div(
-        h2("Schedule"),
         child.maybe <-- prefs.map(p => Option.when(p.exists(_.needsPiecePrompt))(
           Button.quiet("Pick your pieces", onClick --> (_ => settings.open()))
         )),
@@ -474,8 +471,7 @@ object Main:
     private def loadVideos(): Unit = Http.get[VideoList]("/api/videos").foreach(r => videoList.set(Some(r)))
 
     private def videos: HtmlElement =
-      div(
-        h2("Videos"),
+      div(cls := "videos-tab",
         videoNotice.view,
         child <-- videoList.signal.combineWith(shown, editing.signal).map {
           case (None, _, _)                    => Text.muted("Loading videos…")
