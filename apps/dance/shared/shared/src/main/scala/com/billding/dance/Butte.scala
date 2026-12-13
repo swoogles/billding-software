@@ -117,7 +117,9 @@ final case class OwnTodo(id: String, text: String, done: Boolean = false, piece:
 
 /** What a person has picked: their pieces, the shared to-dos they've done, and their own. */
 final case class Prefs(pieces: Set[String] = Set.empty, done: Set[String] = Set.empty, own: List[OwnTodo] = Nil, chosen: Boolean = false)
-    derives JsonCodec
+    derives JsonCodec:
+  /** Only picking pieces or explicitly skipping dismisses the prompt. Older saves may lack the flag. */
+  def needsPiecePrompt: Boolean = !chosen && pieces.isEmpty
 
 object Prefs:
   val MaxOwn  = 100

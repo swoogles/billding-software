@@ -91,8 +91,6 @@ object Main:
       loadVideos()
       loadTodos()
 
-    private def change(f: Prefs => Prefs): Unit = saved.update(f.andThen(_.copy(chosen = true)))
-
     private val chosen: Signal[Set[String]] = prefs.map(_.map(_.pieces).getOrElse(Set.empty)).distinct
 
     // --- which pieces the page shows -------------------------------------------------------
@@ -127,7 +125,7 @@ object Main:
     }.distinct
 
     private def perform(id: String, on: Boolean): Unit =
-      change(p => p.copy(pieces = if on then p.pieces + id else p.pieces - id))
+      saved.update(p => p.copy(pieces = if on then p.pieces + id else p.pieces - id, chosen = true))
       switch(_ - id)
 
     private def showPiece(id: String, on: Boolean): Unit = switch(_ + (id -> on))
@@ -215,10 +213,10 @@ object Main:
     private def home: HtmlElement =
       div(
         child <-- now.signal.map(countdown),
-        child <-- prefs.map {
-          case None                    => Text.muted("Loading…")
-          case Some(p) if !p.chosen    => pickPrompt
-          case Some(_)                 => emptyNode
+        child <-- prefs.map(_.map(_.needsPiecePrompt)).distinct.map {
+          case None        => Text.muted("Loading…")
+          case Some(true)  => pickPrompt
+          case Some(false) => emptyNode
         },
         child <-- now.signal.combineWith(shown).map((t, sh) => nextUp(t, sh)),
         todos,
@@ -230,7 +228,10 @@ object Main:
       Card(cls := "pick-prompt",
         h3("Which pieces are you in?"),
         Text.muted("Pick yours and the page shows just their dates, videos and to-dos."),
-        Actions(Button.primary("Pick your pieces", onClick --> (_ => settings.open()))),
+        Actions(
+          Button.primary("Pick your pieces", onClick --> (_ => settings.open())),
+          Button("Skip", onClick --> (_ => saved.update(_.copy(chosen = true)))),
+        ),
       )
 
     // --- the countdown ---------------------------------------------------------------------
@@ -294,7 +295,7 @@ object Main:
     private def schedule: HtmlElement =
       div(
         h2("Schedule"),
-        child.maybe <-- prefs.map(p => Option.when(p.exists(!_.chosen))(
+        child.maybe <-- prefs.map(p => Option.when(p.exists(_.needsPiecePrompt))(
           Button.quiet("Pick your pieces", onClick --> (_ => settings.open()))
         )),
         child <-- now.signal.combineWith(shown, showPast.signal).map { (t, sh, past) =>
@@ -416,7 +417,7 @@ object Main:
         val value = text.now().trim
         if value.nonEmpty then
           val id = s"${js.Date.now().toLong}-${(math.random() * 1e6).toInt}"
-          change(p => p.copy(own = p.own :+ OwnTodo(id, value, piece = pieceOf(piece.now()))))
+          saved.update(p => p.copy(own = p.own :+ OwnTodo(id, value, piece = pieceOf(piece.now()))))
           added(Part.Home)
       form(cls := "add-todo",
         onSubmit.preventDefault --> (_ => add()),
@@ -599,7 +600,7 @@ object Main:
             val row = draft.filter(_.id.contains(t.id)) match
               case Some(d) => todoForm(d)
               case None => todoRow(t.text, done(t.id), t.piece,
-                on => change(p => p.copy(done = if on then p.done + t.id else p.done - t.id)),
+                on => saved.update(p => p.copy(done = if on then p.done + t.id else p.done - t.id)),
                 Option.when(edit)(() => removePosted(t)),
                 Option.when(edit)(() => todoDraft.set(Some(TodoDraft(Some(t.id), t.text, t.piece.getOrElse(""))))))
             done(t.id) -> row
@@ -611,7 +612,7 @@ object Main:
           val own = p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c))
           own.map { t =>
             t.done -> todoRow(t.text, t.done, t.piece,
-              on => change(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
+              on => saved.update(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
               Some(() => removeOwn(t)), None)
           }
         }),
@@ -659,8 +660,8 @@ object Main:
     /** Gone at once; Undo puts it back in its place. */
     private def removeOwn(t: OwnTodo): Unit =
       val at = saved.now().own.indexWhere(_.id == t.id)
-      change(p => p.copy(own = p.own.filterNot(_.id == t.id)))
-      Undo.offer("To-do removed")(change(p =>
+      saved.update(p => p.copy(own = p.own.filterNot(_.id == t.id)))
+      Undo.offer("To-do removed")(saved.update(p =>
         if p.own.exists(_.id == t.id) then p else p.copy(own = p.own.patch(at.max(0).min(p.own.size), List(t), 0))
       ))
 

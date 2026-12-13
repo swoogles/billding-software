@@ -37,6 +37,20 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
+    test("saving to-dos keeps the piece prompt until the dancer chooses or skips") {
+      ZIO.scoped(routes.flatMap { r =>
+        val tasks = Prefs(done = Set("posted"), own = List(OwnTodo("1", "Buy skates", piece = Some(Butte.Disco))))
+        for
+          _       <- call(r, Method.PUT, "/api/me", ana, tasks.toJson)
+          before  <- call(r, Method.GET, "/api/me", ana)
+          _       <- call(r, Method.PUT, "/api/me", ana, tasks.copy(chosen = true).toJson)
+          skipped <- call(r, Method.GET, "/api/me", ana)
+        yield assertTrue(
+          before._2.fromJson[Prefs] == Right(tasks),
+          skipped._2.fromJson[Prefs] == Right(tasks.copy(chosen = true)),
+        )
+      })
+    } @@ withDb,
     test("a piece that doesn't exist, garbage, and no sign-in are refused") {
       ZIO.scoped(routes.flatMap { r =>
         for

@@ -22,9 +22,9 @@ object Api:
         ++ DanceApp.web.routes
     )
 
-  /** Own to-dos trimmed, `chosen` set once saved, and no pieces or to-dos that don't exist. */
+  /** Trim personal to-dos and preserve the piece prompt when only the checklist has changed. */
   private def check(in: Prefs): Either[List[String], Prefs] =
-    val clean = in.copy(own = in.own.map(t => t.copy(text = t.text.trim)), chosen = true)
+    val clean = in.copy(own = in.own.map(t => t.copy(text = t.text.trim)), chosen = !in.needsPiecePrompt)
     Prefs.problems(clean) match
       case Nil => Right(clean)
       case ps  => Left(ps)
