@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Button, Field, Http, Text, Undo}
+import com.billding.platform.client.{Button, Field, Http, Sheet, Text, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -40,6 +40,7 @@ private[dance] object Music:
   private val tapped   = Var(Option.empty[Cue])
   private val editing  = Var(false)
   private val problem  = Var(Option.empty[String])
+  private val picking  = Var(false)
 
   private val sheet: Signal[CueSheet] = music.signal.map(_.fold(CueSheet())(_.sheet))
   private val canEdit: Signal[Boolean] = music.signal.map(_.exists(_.canEdit)).distinct
@@ -99,11 +100,9 @@ private[dance] object Music:
     audio.src = url
     audio.load()
     song.set(Song.Ready(name))
-    LockScreen.title(title(name))
+    LockScreen.title(pieceName(piece.now()))
 
-  /** "uprising-official-cut.mp3" reads as "Uprising official cut". */
-  private def title(name: String): String =
-    name.replaceAll("\\.[A-Za-z0-9]{2,4}$", "").replaceAll("[-_]+", " ").trim.capitalize
+  private def pieceName(id: String): String = Butte.piece(id).fold("Rehearsal music")(_.name)
 
   private def open(id: String): Unit =
     audio.pause()
@@ -188,25 +187,33 @@ private[dance] object Music:
       div(
         cls := "music-head",
         Button.quiet("‹ Back", onClick --> (_ => close())),
-        span(cls := "music-title", child.text <-- piece.signal.map(id => Butte.piece(id).fold("Rehearsal music")(_.name))),
+        // The piece's name; with more than one piece to choose from, it opens the list.
+        child <-- pieces.map(_.size > 1).distinct.map(choosing =>
+          if choosing then button(
+            typ := "button", cls := "music-title music-title-pick", aria.hasPopup := true,
+            child.text <-- piece.signal.map(pieceName), span(cls := "music-title-caret", aria.hidden := true, " ▾"),
+            onClick --> (_ => picking.set(true)),
+          )
+          else span(cls := "music-title", child.text <-- piece.signal.map(pieceName))
+        ),
         child <-- canEdit.combineWith(song.signal).map {
           case (true, Song.Ready(_)) =>
             Button.quiet(child.text <-- editing.signal.map(if _ then "Done" else "Edit cues"), onClick --> (_ => editing.update(!_)))
           case _ => span(cls := "music-head-spacer")
         },
       ),
-      child.maybe <-- pieces.map(ps => Option.when(ps.size > 1)(
-        div(
-          cls := "music-pieces", role := "tablist",
-          ps.map(p => button(
-            typ := "button", role := "tab", cls := s"chip piece-${p.id}",
+      Sheet("Which piece?", picking.signal, () => picking.set(false),
+        div(cls := "music-piece-list",
+          children <-- pieces.map(_.map(p => button(
+            typ := "button", cls := s"music-piece piece-${p.id}",
             cls("selected") <-- piece.signal.map(_ == p.id),
-            aria.selected <-- piece.signal.map(_ == p.id),
-            p.name,
-            onClick --> (_ => switchTo(p.id)),
-          )),
-        )
-      )),
+            aria.current <-- piece.signal.map(id => if id == p.id then "true" else "false"),
+            span(cls := "music-piece-name", p.name),
+            span(cls := "hint", p.when),
+            onClick --> (_ => { picking.set(false); switchTo(p.id) }),
+          ))),
+        ),
+      ),
       child.maybe <-- problem.signal.map(_.map(m => Text.error(m))),
       child <-- song.signal.map {
         case Song.Loading   => Text.muted("Opening the song…")
