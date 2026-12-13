@@ -1,28 +1,35 @@
 package com.billding.dance
 
 import com.billding.platform.db.UserDocs
+import com.billding.platform.hosting.SignedInUser
 import zio.*
 import zio.http.*
 
 import javax.sql.DataSource
 
 /** The page, each person's picks (a Prefs document, platform/db's UserDocs, in `people`), and the
-  * teaching videos (Videos), to-dos (Todos) and rehearsal cues (CueSheets) the leaders post.
+  * teaching videos (Videos), to-dos (Todos) and rehearsal cues (CueSheets) each piece's leaders
+  * (Leaders) post.
   * The schedule itself is in the page (Butte), not stored.
   */
 object Api:
   val MaxBody: Int = 64 * 1024
 
   def routes(ds: DataSource): Task[Routes[Any, Response]] =
-    UserDocs.open(ds, table = "people").map(docs =>
-      Routes(Method.GET / "" -> handler(DanceApp.web.page))
+    UserDocs.open(ds, table = "people").map { docs =>
+      val leaders = Leaders(ds)
+      val routes = Routes(Method.GET / "" -> handler(DanceApp.web.page))
         ++ CalendarFile.routes
         ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
-        ++ Videos.routes(Videos(ds))
-        ++ Todos.routes(Todos(ds))
-        ++ CueSheets.routes(CueSheets(ds))
+        ++ Videos.routes(Videos(ds), leaders)
+        ++ Todos.routes(Todos(ds), leaders)
+        ++ CueSheets.routes(CueSheets(ds), leaders)
+        ++ Leaders.routes(leaders)
         ++ DanceApp.web.routes
-    )
+      // Note who signs in, so the admin can pick leaders from a list.
+      routes.transform(_.contramapZIO[Any, Response, Request](r =>
+        SignedInUser.email(r).fold(ZIO.unit)(leaders.seen).as(r)))
+    }
 
   /** Trim personal to-dos and preserve the piece prompt when only the checklist has changed. */
   private def check(in: Prefs): Either[List[String], Prefs] =

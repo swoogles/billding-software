@@ -173,6 +173,7 @@ object Main:
           )
         },
       ),
+      LeaderAdmin.view,
       Settings.section("Account",
         child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
           Text.hint("Sign in to keep your pieces and to-dos on all your devices.")
@@ -452,7 +453,8 @@ object Main:
           case Some(Create.ForDancers) => todoForm(TodoDraft(None, "", ""))
           case Some(Create.Video) =>
             div(child <-- shown.map { ids =>
-              val piece = Butte.pieces.find(p => ids(p.id)).getOrElse(Butte.pieces.head)
+              val mine  = leadPieces(videoList.now().flatMap(_.toOption).map(_.leads), "")
+              val piece = mine.find(p => ids(p.id)).orElse(mine.headOption).getOrElse(Butte.pieces.head)
               videoForm(Draft(None, piece.id, "", "", ""))
             })
         },
@@ -584,7 +586,8 @@ object Main:
         form(
           onSubmit.preventDefault --> (_ => save()),
           Field("Piece", select(
-            Butte.pieces.map(p => option(value := p.id, p.name, selected := p.id == start.piece)),
+            leadPieces(videoList.now().flatMap(_.toOption).map(_.leads), start.piece)
+              .map(p => option(value := p.id, p.name, selected := p.id == start.piece)),
             onChange.mapToValue --> set((d, s) => d.copy(piece = s)),
           )),
           Field("YouTube link",
@@ -652,7 +655,7 @@ object Main:
             )
         },
         Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
-        if list.canEdit then
+        if list.leads(v.piece) then
           div(cls := "video-actions", Button.quiet("Edit", aria.label := s"Edit $name", onClick --> (_ => startEditing(v))))
         else emptyNode,
       )
@@ -669,6 +672,10 @@ object Main:
     private def loadTodos(): Unit = Http.get[TodoList]("/api/todos").foreach(r => todoList.set(Some(r)))
 
     private def pieceOf(value: String): Option[String] = Option(value).filter(_.nonEmpty)
+
+    /** The pieces a leader may post for, plus `keep` (the one an edit starts on). */
+    private def leadPieces(leads: Option[Set[String]], keep: String): List[Piece] =
+      Butte.pieces.filter(p => leads.forall(_(p.id)) || p.id == keep)
 
     /** Personal reminders can have no piece. */
     private def piecePicker(none: String, pieces: List[Piece], start: String, onPick: String => Unit): HtmlElement =
@@ -701,8 +708,10 @@ object Main:
         todoGroup("From your leaders", prefs.combineWith(shown, todoList.signal, todoDraft.signal).map { (p, c, list, draft) =>
           val done    = p.map(_.done).getOrElse(Set.empty)
           val posted  = list.flatMap(_.toOption)
-          val edit    = posted.exists(_.canEdit)
+          val leads   = posted.fold(Set.empty[String])(_.leads)
           val leaders = posted.toList.flatMap(_.todos).filter(_.piece.forall(c)).map { t =>
+            // Their own pieces' to-dos; one for everyone takes leading every piece.
+            val edit = t.piece.fold(leads == PieceLeader.all)(leads)
             val row = draft.filter(_.id.contains(t.id)) match
               case Some(d) => todoForm(d)
               case None => todoRow(t.text, done(t.id), t.piece,
@@ -748,7 +757,7 @@ object Main:
           div(cls := "todo-piece",
             strong("Piece"),
             div(cls := "chips", role := "radiogroup", aria.label := "Piece",
-              Butte.pieces.map(p =>
+              leadPieces(todoList.now().flatMap(_.toOption).map(_.leads), start.piece).map(p =>
                 label(cls := "chip",
                   input(typ := "radio", nameAttr := "piece", value := p.id, required := true,
                     checked := start.piece == p.id, onChange --> (_ => draft.update(_.copy(piece = p.id)))),

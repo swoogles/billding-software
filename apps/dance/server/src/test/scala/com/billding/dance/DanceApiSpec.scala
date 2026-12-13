@@ -76,7 +76,7 @@ object DanceApiSpec extends ZIOSpecDefault:
           }
           _ <- videos.update(clip.copy(title = "Opening counts"))
           _ <- videos.add(clip.copy(id = "today"), "ana@example.com")
-          listed <- videos.all(canEdit = false)
+          listed <- videos.all(leads = Set.empty)
         yield assertTrue(listed.videos.map(_.id) == List("earlier", "today"), listed.recentIds == Set("today"))
       }
     } @@ withDb,
@@ -120,6 +120,52 @@ object DanceApiSpec extends ZIOSpecDefault:
           back._2.fromJson[VideoList].toOption.get.videos.map(_.title) == List("Counts 33–64"),
           twice._1 == Status.NotFound,
         )
+      })
+    } @@ withDb,
+    test("an admin picks piece leaders, who post only for their own pieces") {
+      ZIO.scoped(routes.flatMap { r =>
+        val cara  = Some("cara.leads@gmail.com")   // how she signs in
+        val typed = "Cara.Leads@GOOGLEMAIL.com"     // how the admin typed it
+        val cues  = CueSheet(List(Cue("c1", "Intro", 1.0)))
+        val video = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ", "Opening")
+        for
+          _         <- call(r, Method.GET, "/api/videos", cara)  // she has opened the app
+          notAdmin  <- call(r, Method.GET, "/api/leaders", bill, granted = true)
+          before    <- call(r, Method.PUT, s"/api/music/${Butte.Uprising}", cara, cues.toJson)
+          added     <- call(r, Method.POST, "/api/leaders", bill, LeaderForm(Butte.Uprising, typed).toJson, admin = true)
+          badEmail  <- call(r, Method.POST, "/api/leaders", bill, LeaderForm(Butte.Uprising, "nope").toJson, admin = true)
+          own       <- call(r, Method.PUT, s"/api/music/${Butte.Uprising}", cara, cues.toJson)
+          other     <- call(r, Method.PUT, s"/api/music/${Butte.Disco}", cara, cues.toJson)
+          sheet     <- call(r, Method.GET, s"/api/music/${Butte.Disco}", cara)
+          list      <- call(r, Method.GET, "/api/videos", cara)
+          posted    <- call(r, Method.POST, "/api/videos", cara, video.toJson)
+          elsewhere <- call(r, Method.POST, "/api/videos", cara, video.copy(piece = Butte.Disco).toJson)
+          v          = posted._2.fromJson[Video].toOption.get
+          moved     <- call(r, Method.PUT, s"/api/videos/${v.id}", cara, video.copy(piece = Butte.Disco).toJson)
+          todo      <- call(r, Method.POST, "/api/todos", cara, TodoForm("Black socks", Some(Butte.Uprising)).toJson)
+          todoElse  <- call(r, Method.POST, "/api/todos", cara, TodoForm("Black socks", Some(Butte.Disco)).toJson)
+          removed   <- call(r, Method.POST, "/api/leaders/remove", bill, LeaderForm(Butte.Uprising, typed).toJson, admin = true)
+          after     <- call(r, Method.PUT, s"/api/music/${Butte.Uprising}", cara, cues.toJson)
+        yield
+          val board = added._2.fromJson[LeaderBoard].toOption.get
+          assertTrue(
+            notAdmin._1 == Status.Forbidden,
+            before._1 == Status.Forbidden,
+            board.leaders == List(PieceLeader(Butte.Uprising, "caraleads@gmail.com")),
+            board.people.contains("caraleads@gmail.com"),
+            badEmail._1 == Status.BadRequest,
+            own._1 == Status.Ok,
+            other._1 == Status.Forbidden,
+            !sheet._2.fromJson[MusicSheet].toOption.get.canEdit,
+            list._2.fromJson[VideoList].toOption.get.leads == Set(Butte.Uprising),
+            posted._1 == Status.Ok,
+            elsewhere._1 == Status.Forbidden,
+            moved._1 == Status.Forbidden,
+            todo._1 == Status.Ok,
+            todoElse._1 == Status.Forbidden,
+            removed._2.fromJson[LeaderBoard].toOption.get.leaders.isEmpty,
+            after._1 == Status.Forbidden,
+          )
       })
     } @@ withDb,
     test("everyone reads a piece's cues; only grant holders and admins save them") {

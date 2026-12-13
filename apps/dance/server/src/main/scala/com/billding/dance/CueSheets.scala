@@ -8,7 +8,7 @@ import zio.json.*
 
 import javax.sql.DataSource
 
-/** Each piece's rehearsal cues: everyone reads them, the leaders save them. A piece nobody has
+/** Each piece's rehearsal cues: everyone reads them, the piece's leaders save them. A piece nobody has
   * marked yet reads as its default sheet.
   */
 final class CueSheets(ds: DataSource):
@@ -33,18 +33,19 @@ final class CueSheets(ds: DataSource):
   }
 
 object CueSheets:
-  def routes(sheets: CueSheets): Routes[Any, Response] =
+  def routes(sheets: CueSheets, leaders: Leaders): Routes[Any, Response] =
     def known(piece: String) =
       ZIO.fromOption(Butte.piece(piece)).orElse(refuse(Status.NotFound, s"There's no piece called $piece."))
 
     Routes(
       Method.GET / "api" / "music" / string("piece") -> handler((piece: String, r: Request) =>
-        handle("dance-cues")(known(piece) *> sheets.get(piece).map(s => ok(MusicSheet(piece, s, Leaders.canEdit(r)))))
+        handle("dance-cues")(known(piece) *> sheets.get(piece).zipWith(leaders.pieces(r))((s, leads) => ok(MusicSheet(piece, s, leads(piece)))))
       ),
       Method.PUT / "api" / "music" / string("piece") -> handler((piece: String, r: Request) =>
-        Leaders.only("dance-cues-save", r, "cues") { me =>
+        leaders.only("dance-cues-save", r, "cues") { (me, leads) =>
           for
             _     <- known(piece)
+            _     <- Leaders.need(leads, Some(piece), "cues")
             in    <- body[CueSheet](r, 64 * 1024)
             clean  = CueSheet.clean(in)
             _     <- CueSheet.problems(clean) match

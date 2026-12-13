@@ -155,3 +155,12 @@ label.my-piece input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; acc
 .practice-choice strong { font-size: 1.1rem; }
 .practice-choice .hint { margin: 0; }
 .practice-icon { font-size: 1.6rem; }
+
+/* Settings → Piece leaders (admins). */
+.leader-pieces { display: grid; gap: 0.6rem; }
+.leader-piece { border-left: 3px solid var(--piece, var(--accent)); padding-left: 0.7rem; }
+.leader-piece .hint { margin: 0.15rem 0 0; }
+.leader-list { list-style: none; margin: 0.2rem 0 0; padding: 0; }
+.leader-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; overflow-wrap: anywhere; }
+.leader-add { margin-top: 1rem; }
+.leader-add h4 { margin: 0 0 0.5rem; }

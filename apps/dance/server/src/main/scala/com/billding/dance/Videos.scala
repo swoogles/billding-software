@@ -8,13 +8,13 @@ import zio.http.*
 import java.util.UUID
 import javax.sql.DataSource
 
-/** The teaching videos, in `videos`: anyone can watch; admins and grant holders (the leaders,
-  * granted on the admin page) add, edit and remove them.
+/** The teaching videos, in `videos`: anyone can watch; each piece's leaders (Leaders) add, edit
+  * and remove its videos.
   */
 final class Videos(ds: DataSource):
   private val db = Sql(ds, "dance")
 
-  def all(canEdit: Boolean): Task[VideoList] = db("videos-all") { c =>
+  def all(leads: Set[String]): Task[VideoList] = db("videos-all") { c =>
     val rs = c.createStatement().executeQuery(
       """SELECT id, piece, title, youtube, start_seconds, description, created_at > now() - interval '7 days' AS recent
         |FROM videos WHERE removed_at IS NULL ORDER BY created_at""".stripMargin)
@@ -24,7 +24,15 @@ final class Videos(ds: DataSource):
       if r.getBoolean("recent") then recent += video.id
       video
     }.toList
-    VideoList(videos, canEdit, recent.result())
+    VideoList(videos, leads.nonEmpty, recent.result(), leads)
+  }
+
+  /** The piece a video (removed or not) is for. */
+  def pieceOf(id: String): Task[Option[String]] = db("videos-piece") { c =>
+    val q = c.prepareStatement("SELECT piece FROM videos WHERE id = ?")
+    q.setString(1, id)
+    val rs = q.executeQuery()
+    Option.when(rs.next())(rs.getString(1))
   }
 
   def add(v: Video, by: String): Task[Unit] = db("videos-add") { c =>
@@ -58,38 +66,48 @@ final class Videos(ds: DataSource):
   }
 
 object Videos:
-  def routes(videos: Videos): Routes[Any, Response] =
-    def editor(stage: String, r: Request)(f: String => Task[Response]) = Leaders.only(stage, r, "videos")(f)
+  def routes(videos: Videos, leaders: Leaders): Routes[Any, Response] =
+    def editor(stage: String, r: Request)(f: (String, Set[String]) => Task[Response]) = leaders.only(stage, r, "videos")(f)
 
     def checked(id: String, form: VideoForm) =
       Video.from(id, form) match
         case Right(v)       => ZIO.succeed(v)
         case Left(problems) => refuse(Status.BadRequest, problems.mkString("; ").capitalize)
 
+    /** The video's piece must be one they lead; a video that isn't there is a 404. */
+    def theirs(id: String, leads: Set[String]) =
+      videos.pieceOf(id).flatMap {
+        case None        => refuse(Status.NotFound, "That video is gone.")
+        case Some(piece) => Leaders.need(leads, Some(piece), "videos")
+      }
+
     Routes(
       Method.GET / "api" / "videos" -> handler((r: Request) =>
-        handle("dance-videos")(videos.all(Leaders.canEdit(r)).map(vs => ok(vs)))
+        handle("dance-videos")(leaders.pieces(r).flatMap(videos.all).map(vs => ok(vs)))
       ),
-      Method.POST / "api" / "videos" -> handler((r: Request) => editor("dance-video-add", r) { me =>
+      Method.POST / "api" / "videos" -> handler((r: Request) => editor("dance-video-add", r) { (me, leads) =>
         for
           form <- body[VideoForm](r, 16 * 1024)
           v    <- checked(UUID.randomUUID().toString, form)
+          _    <- Leaders.need(leads, Some(v.piece), "videos")
           _    <- videos.add(v, me)
         yield ok(v)
       }),
-      Method.PUT / "api" / "videos" / string("id") -> handler((id: String, r: Request) => editor("dance-video-edit", r) { _ =>
+      Method.PUT / "api" / "videos" / string("id") -> handler((id: String, r: Request) => editor("dance-video-edit", r) { (_, leads) =>
         for
           form    <- body[VideoForm](r, 16 * 1024)
           v       <- checked(id, form)
+          _       <- theirs(id, leads)
+          _       <- Leaders.need(leads, Some(v.piece), "videos")
           changed <- videos.update(v)
           _       <- refuse(Status.NotFound, "That video is gone.").unless(changed)
         yield ok(v)
       }),
-      Method.DELETE / "api" / "videos" / string("id") -> handler((id: String, r: Request) => editor("dance-video-remove", r) { _ =>
-        videos.remove(id).map(_ => Response.status(Status.NoContent))
+      Method.DELETE / "api" / "videos" / string("id") -> handler((id: String, r: Request) => editor("dance-video-remove", r) { (_, leads) =>
+        theirs(id, leads) *> videos.remove(id).map(_ => Response.status(Status.NoContent))
       }),
       // Undo, right after removing it.
-      Method.POST / "api" / "videos" / string("id") / "restore" -> handler((id: String, r: Request) => editor("dance-video-restore", r) { _ =>
-        videos.restore(id).flatMap(Leaders.gone("video"))
+      Method.POST / "api" / "videos" / string("id") / "restore" -> handler((id: String, r: Request) => editor("dance-video-restore", r) { (_, leads) =>
+        theirs(id, leads) *> videos.restore(id).flatMap(Leaders.gone("video"))
       }),
     )

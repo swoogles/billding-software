@@ -39,8 +39,11 @@ final case class Video(id: String, piece: String, title: String, youtube: String
 /** What the add and edit forms send: the YouTube link as pasted. */
 final case class VideoForm(piece: String, link: String, title: String, description: String = "") derives JsonCodec
 
-/** Every video, and whether the person asking may add, edit and remove them. */
-final case class VideoList(videos: List[Video], canEdit: Boolean, recentIds: Set[String] = Set.empty) derives JsonCodec
+/** Every video, and whether the person asking may add, edit and remove them: `leads` are the
+  * pieces they may post for (all of them for admins and grant holders).
+  */
+final case class VideoList(videos: List[Video], canEdit: Boolean, recentIds: Set[String] = Set.empty, leads: Set[String] = Set.empty)
+    derives JsonCodec
 
 object Video:
   val MaxTitle       = 120
@@ -98,7 +101,7 @@ final case class Todo(id: String, text: String, piece: Option[String] = None) de
 final case class TodoForm(text: String, piece: Option[String] = None) derives JsonCodec
 
 /** The leaders' to-dos, and whether the person asking may add, edit and remove them. */
-final case class TodoList(todos: List[Todo], canEdit: Boolean) derives JsonCodec
+final case class TodoList(todos: List[Todo], canEdit: Boolean, leads: Set[String] = Set.empty) derives JsonCodec
 
 object Todo:
   /** The to-do this form describes (trimmed), or what's wrong with it. */
