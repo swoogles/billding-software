@@ -122,6 +122,42 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
+    test("a piece's leaders upload its song; only signed-in people can fetch it") {
+      ZIO.scoped(routes.flatMap { r =>
+        val path  = s"/api/music/${Butte.Disco}"
+        val bytes = Array.tabulate[Byte](5000)(i => (i % 251).toByte)
+        def put(as: Option[String], body: Array[Byte], name: String = "disco.mp3", kind: String = "audio/mpeg", granted: Boolean = false) =
+          val req = Request(method = Method.PUT, url = URL.decode(s"$path/song").toOption.get, body = Body.fromArray(body))
+            .addHeader("X-File-Name", name).addHeader("Content-Type", kind)
+          val claimed = as.fold(req)(SignedInUser.claim(req, _, None, granted))
+          ZIO.scoped(r.runZIO(claimed).flatMap(res => res.body.asString.map(res.status -> _)))
+        def get(as: Option[String]) =
+          val req = Request.get(URL.decode(s"$path/song").toOption.get)
+          ZIO.scoped(r.runZIO(as.fold(req)(SignedInUser.claim(req, _, None))).flatMap(res => res.body.asArray.map(res.status -> _)))
+        for
+          none     <- get(ana)
+          dancer   <- put(ana, bytes)
+          notSong  <- put(bill, bytes, name = "notes.pdf", kind = "application/pdf", granted = true)
+          tooBig   <- put(bill, Array.fill[Byte](SongInfo.MaxBytes + 1)(1), granted = true)
+          uploaded <- put(bill, bytes, granted = true)
+          sheet    <- call(r, Method.GET, path, None)
+          anon     <- get(None)
+          fetched  <- get(ana)
+        yield
+          val info = uploaded._2.fromJson[SongInfo].toOption.get
+          assertTrue(
+            none._1 == Status.NotFound,
+            dancer._1 == Status.Forbidden,
+            notSong._1 == Status.BadRequest,
+            tooBig._1 == Status.BadRequest,
+            info == SongInfo("disco.mp3", Songs.version(bytes), 5000),
+            sheet._2.fromJson[MusicSheet].toOption.get.song.contains(info),
+            anon._1 == Status.Unauthorized,
+            fetched._1 == Status.Ok,
+            fetched._2.sameElements(bytes),
+          )
+      })
+    } @@ withDb,
     test("an admin picks piece leaders, who post only for their own pieces") {
       ZIO.scoped(routes.flatMap { r =>
         val cara  = Some("cara.leads@gmail.com")   // how she signs in

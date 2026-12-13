@@ -68,8 +68,26 @@ object CueSheet:
     val base = f"${whole / 60}:${whole % 60}%02d"
     if fine then s"$base.${((s - whole) * 10).toInt}" else base
 
-/** A piece's cue sheet, and whether the person asking may change it. */
-final case class MusicSheet(piece: String, sheet: CueSheet, canEdit: Boolean) derives JsonCodec
+/** A piece's song as a leader uploaded it: `version` changes with every new upload. */
+final case class SongInfo(name: String, version: String, size: Int) derives JsonCodec
+
+object SongInfo:
+  /** Under the host's 10 MB request cap: a 4-minute mp3 at 320 kbps is about 9.6 MB. */
+  val MaxBytes: Int = 9_800_000
+  val Extensions: Set[String] = Set("mp3", "m4a", "aac", "wav", "ogg", "oga", "flac")
+
+  /** Why this upload isn't a song we keep, if it isn't. */
+  def problem(name: String, contentType: String, size: Int): Option[String] =
+    val ext = name.split('.').lastOption.map(_.toLowerCase).getOrElse("")
+    if size == 0 then Some("That file is empty.")
+    else if size > MaxBytes then Some("That song is over 9.8 MB. Export it as an mp3 at 192 kbps and try again.")
+    else if !contentType.startsWith("audio/") && !Extensions(ext) then Some("That doesn't look like a song. Upload an mp3.")
+    else None
+
+/** A piece's cue sheet, its song (if a leader has uploaded one), and whether the person asking may
+  * change them.
+  */
+final case class MusicSheet(piece: String, sheet: CueSheet, canEdit: Boolean, song: Option[SongInfo] = None) derives JsonCodec
 
 /** The lead-in choices, in beats. */
 object LeadIn:

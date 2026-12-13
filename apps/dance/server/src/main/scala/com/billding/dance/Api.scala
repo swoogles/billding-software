@@ -23,7 +23,7 @@ object Api:
         ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
         ++ Videos.routes(Videos(ds), leaders)
         ++ Todos.routes(Todos(ds), leaders)
-        ++ CueSheets.routes(CueSheets(ds), leaders)
+        ++ CueSheets.routes(CueSheets(ds), Songs(ds), leaders)
         ++ Leaders.routes(leaders)
         ++ DanceApp.web.routes
       // Note who signs in, so the admin can pick leaders from a list.

@@ -164,3 +164,4 @@ label.my-piece input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; acc
 .leader-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; overflow-wrap: anywhere; }
 .leader-add { margin-top: 1rem; }
 .leader-add h4 { margin: 0 0 0.5rem; }
+label.button.disabled { opacity: 0.6; pointer-events: none; }

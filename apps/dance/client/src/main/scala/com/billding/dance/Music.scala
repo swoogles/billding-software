@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Button, Field, Http, Sheet, Text, Undo}
+import com.billding.platform.client.{Button, Field, Http, Sheet, SignIn, Text, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -12,10 +12,11 @@ import scala.util.{Failure, Success, Try}
 
 /** Rehearsal music: big cue buttons that jump to a key spot (with a lead-in) and play.
   *
-  * Each piece's cues are shared (CueSheets): the leaders mark them, every dancer reads them, and a
-  * copy stays on the phone for the studio. The song is each dancer's own: they choose the file once
-  * per piece and it stays on their phone (IndexedDB); nothing is uploaded. Pause/play and
-  * previous/next cue also work from the lock screen and speaker buttons.
+  * Each piece's cues and song are shared (CueSheets): a leader uploads the song and marks the cues,
+  * and every dancer who is signed in gets both. The app keeps the song in its own storage on the
+  * phone (IndexedDB), fetching it again only when a leader uploads a new cut, so jumps are instant
+  * and it plays offline at the studio. Pause/play and previous/next cue also work from the lock
+  * screen and speaker buttons.
   */
 private[dance] object Music:
   private val PieceKey = "dance.music.piece"
@@ -23,8 +24,9 @@ private[dance] object Music:
   private def sheetKey(piece: String) = s"dance.music.sheet.$piece"
 
   private enum Song:
-    case Loading, Missing
-    case Ready(name: String)
+    /** Missing: no leader has uploaded one. SignedOut: there is one, but only for people signed in. */
+    case Loading, Missing, Fetching, SignedOut
+    case Ready(version: String)
     case Failed(message: String)
 
   private def stored(key: String): Option[String] = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
@@ -41,6 +43,7 @@ private[dance] object Music:
   private val editing  = Var(false)
   private val problem  = Var(Option.empty[String])
   private val picking  = Var(false)
+  private val uploading = Var(false)
 
   private val sheet: Signal[CueSheet] = music.signal.map(_.fold(CueSheet())(_.sheet))
   private val canEdit: Signal[Boolean] = music.signal.map(_.exists(_.canEdit)).distinct
@@ -55,8 +58,11 @@ private[dance] object Music:
       case Right(m) if piece.now() == id =>
         music.set(Some(m)); store(sheetKey(id), m.toJson)
         if !m.canEdit then editing.set(false)
+        sync(id, m.song)
       case Right(_) => ()
-      case Left(e)  => if music.now().isEmpty then problem.set(Some(s"Couldn't load the cues: $e"))
+      case Left(e)  =>
+        if music.now().isEmpty then problem.set(Some(s"Couldn't load the cues: $e"))
+        if song.now() == Song.Loading then song.set(Song.Failed("Couldn't get the song. Check your connection and try again."))
     }
 
   private var saveTimer = Option.empty[Int]
@@ -93,14 +99,68 @@ private[dance] object Music:
 
   private var objectUrl = Option.empty[String]
 
-  private def use(name: String, blob: dom.Blob): Unit =
+  private def use(version: String, blob: dom.Blob): Unit =
     objectUrl.foreach(dom.URL.revokeObjectURL)
     val url = dom.URL.createObjectURL(blob)
     objectUrl = Some(url)
     audio.src = url
     audio.load()
-    song.set(Song.Ready(name))
+    song.set(Song.Ready(version))
     LockScreen.title(pieceName(piece.now()))
+
+  private def have: Option[String] = song.now() match
+    case Song.Ready(v) => Some(v)
+    case _             => None
+
+  /** Bring the phone's copy up to the leaders' latest upload. */
+  private def sync(id: String, latest: Option[SongInfo]): Unit = latest match
+    case None       => if have.isEmpty then song.set(Song.Missing)
+    case Some(info) => if !have.contains(info.version) then fetchSong(id, info)
+
+  /** Download the song into the app's own storage. Only works signed in. */
+  private def fetchSong(id: String, info: SongInfo): Unit =
+    if have.isEmpty then song.set(Song.Fetching)
+    dom.fetch(s"/api/music/$id/song").toFuture.flatMap { r =>
+      if r.status == 401 then Future.successful(Left(Song.SignedOut))
+      else if !r.ok then Future.successful(Left(Song.Failed(s"Couldn't get the song (${r.status}). Try again in a moment.")))
+      else r.blob().toFuture.map(Right(_))
+    }.onComplete {
+      case _ if piece.now() != id => ()
+      case Success(Right(blob)) =>
+        if !playing.now() then use(info.version, blob)
+        SongStore.save(id, info.version, blob).failed.foreach(e =>
+          problem.set(Some(s"This phone wouldn't keep the song (${e.getMessage}); it will download again next time.")))
+      case Success(Left(state)) => if have.isEmpty then song.set(state)
+      case Failure(e)           => if have.isEmpty then song.set(Song.Failed(s"Couldn't get the song: ${e.getMessage}. Check your connection."))
+    }
+
+  /** A leader uploads the piece's song; everyone's phone picks it up next time they open the piece. */
+  private def upload(file: dom.File): Unit =
+    val id = piece.now()
+    SongInfo.problem(file.name, file.`type`, file.size.toInt) match
+      case Some(p) => problem.set(Some(p))
+      case None =>
+        uploading.set(true); problem.set(None)
+        val init = new dom.RequestInit {}
+        init.method = dom.HttpMethod.PUT
+        init.body = file
+        init.headers = js.Dictionary(
+          "X-File-Name" -> js.URIUtils.encodeURIComponent(file.name),
+          "Content-Type" -> Option(file.`type`).filter(_.nonEmpty).getOrElse("audio/mpeg"),
+        )
+        dom.fetch(s"/api/music/$id/song", init).toFuture.flatMap(r =>
+          r.text().toFuture.map(body => if r.ok then body.fromJson[SongInfo] else Left(body.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong (${r.status}).")))
+        ).onComplete { result =>
+          uploading.set(false)
+          result match
+            case Success(Right(info)) =>
+              music.update(_.map(m => if m.piece == id then m.copy(song = Some(info)) else m))
+              music.now().filter(_.piece == id).foreach(m => store(sheetKey(id), m.toJson))
+              SongStore.save(id, info.version, file)
+              if piece.now() == id then use(info.version, file)
+            case Success(Left(e)) => problem.set(Some(s"Song not uploaded: $e"))
+            case Failure(e)       => problem.set(Some(s"Song not uploaded: ${e.getMessage}"))
+        }
 
   private def pieceName(id: String): String = Butte.piece(id).fold("Rehearsal music")(_.name)
 
@@ -112,11 +172,12 @@ private[dance] object Music:
     position.set(0); duration.set(0); tapped.set(None); problem.set(None)
     song.set(Song.Loading)
     loadCues(id)
+    // The phone's copy plays at once; the server's sheet says whether a newer upload is waiting.
     SongStore.load(id).onComplete {
-      case _ if piece.now() != id      => ()
-      case Success(Some((name, blob))) => use(name, blob)
-      case Success(None)               => song.set(Song.Missing)
-      case Failure(e)                  => song.set(Song.Failed(s"Couldn't open the saved song (${e.getMessage}). Choose it again."))
+      case Success(Some((version, blob))) if piece.now() == id && have.isEmpty =>
+        use(version, blob)
+        music.now().filter(_.piece == id).foreach(m => sync(id, m.song))
+      case _ => ()
     }
 
   private def switchTo(id: String): Unit =
@@ -131,14 +192,6 @@ private[dance] object Music:
     SongStore.persist()
     LockScreen.handlers()
     open(piece.now())
-
-  private def choose(file: dom.File): Unit =
-    val id = piece.now()
-    use(file.name, file)
-    SongStore.save(id, file).onComplete {
-      case Success(_) => problem.set(None)
-      case Failure(e) => problem.set(Some(s"Playing, but this phone wouldn't keep the song (${e.getMessage}). You'll need to choose it again next time."))
-    }
 
   private def play(): Unit =
     val p = audio.asInstanceOf[js.Dynamic].play()
@@ -217,11 +270,20 @@ private[dance] object Music:
       child.maybe <-- problem.signal.map(_.map(m => Text.error(m))),
       child <-- song.signal.map {
         case Song.Loading   => Text.muted("Opening the song…")
-        case Song.Missing   => div(cls := "music-empty",
-                                 Text.hint("Choose this piece's song once. It stays on this phone; nothing is uploaded."),
-                                 chooser("Choose the song", primary = true),
+        case Song.Fetching  => div(Text.muted("Getting the song… This happens once; after that it plays offline."),
                                  cueList(activeId, playable = false))
-        case Song.Failed(m) => div(Text.error(m), chooser("Choose the song", primary = true))
+        case Song.Missing   => div(cls := "music-empty",
+                                 child <-- canEdit.map(edit =>
+                                   if edit then div(cls := "music-empty",
+                                     Text.hint("Upload this piece's song. Only people signed in to Move the Butte can play it, and it never shows up in their files."),
+                                     uploader("Upload the song", primary = true))
+                                   else Text.hint("A leader hasn't added this piece's song yet.")),
+                                 cueList(activeId, playable = false))
+        case Song.SignedOut => div(cls := "music-empty",
+                                 Text.hint("Sign in to play the music."),
+                                 Button.link(SignIn.href, "Sign in"),
+                                 cueList(activeId, playable = false))
+        case Song.Failed(m) => div(Text.error(m), Button("Try again", onClick --> (_ => open(piece.now()))))
         case Song.Ready(_)  => div(
                                  child <-- editing.signal.map(if _ then editor else cueList(activeId, playable = true)),
                                  setupPanel,
@@ -292,23 +354,26 @@ private[dance] object Music:
         ),
         LeadIn.Choices.map((n, label) => option(value := n.toString, label)),
       ), "Just on this phone."),
-      Field("Song", chooser("Choose a different file", primary = false), "Only on this phone; the cues stay the same."),
       child.maybe <-- canEdit.map(edit => Option.when(edit)(div(
+        Field("Song", uploader("Upload a new version", primary = false),
+          "Everyone's phone picks it up the next time they open this piece. Check the cues still line up."),
         number("Beats per minute", "Marks snap to this beat grid.", _.bpm, (s, d) => s.copy(bpm = d), d => d >= 40 && d <= 250),
         number("A beat lands at (seconds)", "Any beat works; it lines the grid up.", _.firstBeat, (s, d) => s.copy(firstBeat = d), d => d >= 0 && d < 10),
       ))),
-      Text.hint("Install this page to your home screen so the phone keeps the song."),
     )
 
-  private def chooser(label: String, primary: Boolean): HtmlElement =
+  /** For leaders: pick the song file and upload it. */
+  private def uploader(label: String, primary: Boolean): HtmlElement =
     htmlTag("label")(
       cls := (if primary then "button primary" else "button"),
-      label,
+      cls("disabled") <-- uploading.signal,
+      child.text <-- uploading.signal.map(if _ then "Uploading…" else label),
       input(
         typ := "file", accept := "audio/*,.mp3,.m4a", cls := "visually-hidden",
+        disabled <-- uploading.signal,
         inContext(el => onChange --> { _ =>
           val files = el.ref.files
-          if files != null && files.length > 0 then choose(files(0))
+          if files != null && files.length > 0 then upload(files(0))
           el.ref.value = ""
         }),
       ),
@@ -410,21 +475,16 @@ private[dance] object Music:
 
     private def store(mode: String): Future[js.Dynamic] = db.map(_.transaction(Store, mode).objectStore(Store))
 
-    def save(piece: String, file: dom.File): Future[Unit] =
-      store("readwrite").flatMap(s => request[js.Any](s.put(js.Dynamic.literal(name = file.name, blob = file), piece))).map(_ => ())
+    def save(piece: String, version: String, blob: dom.Blob): Future[Unit] =
+      store("readwrite").flatMap(s => request[js.Any](s.put(js.Dynamic.literal(version = version, blob = blob), piece))).map(_ => ())
 
+    /** The version and the song. Songs a dancer chose themselves, before leaders uploaded them,
+      * have no version and are ignored.
+      */
     def load(piece: String): Future[Option[(String, dom.Blob)]] =
-      get(piece).flatMap {
-        // The first version kept one song for Uprising under "current".
-        case None if piece == Butte.Uprising => get("current")
-        case found                           => Future.successful(found)
-      }
-
-    private def get(key: String): Future[Option[(String, dom.Blob)]] =
-      store("readonly").flatMap(s => request[js.Any](s.get(key))).map { r =>
-        Option(r).filterNot(js.isUndefined).map { v =>
-          val d = v.asInstanceOf[js.Dynamic]
-          (d.name.asInstanceOf[String], d.blob.asInstanceOf[dom.Blob])
+      store("readonly").flatMap(s => request[js.Any](s.get(piece))).map { r =>
+        Option(r).filterNot(js.isUndefined).map(_.asInstanceOf[js.Dynamic]).filterNot(d => js.isUndefined(d.version)).map { d =>
+          (d.version.asInstanceOf[String], d.blob.asInstanceOf[dom.Blob])
         }
       }
 
