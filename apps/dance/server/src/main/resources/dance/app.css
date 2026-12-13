@@ -103,8 +103,12 @@ label.my-piece input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; acc
 .footer { margin-top: 2rem; font-size: 0.85rem; text-align: center; }
 
 /* Rehearsal music (Music.scala): one screen, big cue buttons, play bar at the bottom. */
-.music-open .bar, .music-open .bottom-tabs { display: none; }
-.music-open main { padding-bottom: calc(9rem + var(--safe-bottom)); }
+/* The player keeps the bottom tabs; its own header stands in for the top bar. The play bar sits
+   just above the tabs (--tabs-height, measured from platform.css's .bottom-tabs). */
+.music-open { --tabs-height: calc(4.1rem + var(--safe-bottom)); }
+.music-open .bar { display: none; }
+.music-open main { padding-bottom: calc(var(--tabs-height) + 8.5rem); }
+.music-open .music-bar { bottom: var(--tabs-height); padding-bottom: 1.5rem; } /* clears the raised + button */
 .music-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
 .music-title { flex: 1; min-width: 0; text-align: center; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-empty { display: grid; gap: 0.75rem; justify-items: start; }
