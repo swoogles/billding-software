@@ -44,6 +44,30 @@ object CueSheetSpec extends ZIOSpecDefault:
         CueSheet.problems(sheet.withCue(Cue("c", "x" * 61, 2))).nonEmpty,
       )
     },
+    test("an uploaded song's tempo and beats are measured from it") {
+      // 30 s of clicks at 100 BPM (a beat every 0.6 s), the first at 0.3 s, over a little noise
+      val rate = 8000
+      val rnd = new scala.util.Random(1)
+      val samples = Array.tabulate(30 * rate) { i =>
+        val sinceBeat = ((i.toDouble / rate - 0.3) % 0.6 + 0.6) % 0.6
+        val click = if i >= 0.3 * rate && sinceBeat < 0.02 then 0.8 * math.sin(i * 0.9) else 0.0
+        (click + 0.01 * rnd.nextGaussian()).toFloat
+      }
+      val grid = Beats.find(samples, rate)
+      assertTrue(
+        grid.exists(g => math.abs(g.bpm - 100) < 0.6),
+        grid.exists(g => math.abs(g.firstBeat - 0.3) < 0.03),
+        Beats.find(Array.fill(rate)(0f), rate).isEmpty,
+      )
+    },
+    test("the lead-in is the piece's, from the choices; sheets saved without one get an eight") {
+      import zio.json.*
+      assertTrue(
+        """{"cues":[],"bpm":100,"firstBeat":0.2}""".fromJson[CueSheet].map(_.leadIn) == Right(LeadIn.Default),
+        CueSheet.problems(sheet.copy(leadIn = 4)).isEmpty,
+        CueSheet.problems(sheet.copy(leadIn = 5)).nonEmpty,
+      )
+    },
     test("times read as minutes and seconds") {
       assertTrue(CueSheet.clock(86.0) == "1:26", CueSheet.clock(5.25, fine = true) == "0:05.2")
     },

@@ -20,7 +20,6 @@ import scala.util.{Failure, Success, Try}
   */
 private[dance] object Music:
   private val PieceKey = "dance.music.piece"
-  private val LeadKey  = "dance.music.lead"
   private def sheetKey(piece: String) = s"dance.music.sheet.$piece"
 
   private enum Song:
@@ -38,7 +37,6 @@ private[dance] object Music:
   linked.foreach(store(PieceKey, _))
   private val piece    = Var(linked.orElse(stored(PieceKey)).filter(id => Butte.piece(id).isDefined).getOrElse(Butte.pieces.head.id))
   private val music    = Var(Option.empty[MusicSheet])
-  private val lead     = Var(stored(LeadKey).flatMap(_.toIntOption).getOrElse(LeadIn.Default))
   private val song     = Var(Song.Loading)
   private val position = Var(0.0)
   private val duration = Var(0.0)
@@ -48,6 +46,7 @@ private[dance] object Music:
   private val problem  = Var(Option.empty[String])
   private val picking  = Var(false)
   private val uploading = Var(false)
+  private val measuring = Var(false)
 
   private val sheet: Signal[CueSheet] = music.signal.map(_.fold(CueSheet())(_.sheet))
   private val canEdit: Signal[Boolean] = music.signal.map(_.exists(_.canEdit)).distinct
@@ -161,10 +160,22 @@ private[dance] object Music:
               music.update(_.map(m => if m.piece == id then m.copy(song = Some(info)) else m))
               music.now().filter(_.piece == id).foreach(m => store(sheetKey(id), m.toJson))
               SongStore.save(id, info.version, file)
+              measure(id, file)
               if piece.now() == id then use(info.version, file)
             case Success(Left(e)) => problem.set(Some(s"Song not uploaded: $e"))
             case Failure(e)       => problem.set(Some(s"Song not uploaded: ${e.getMessage}"))
         }
+
+  /** The song's tempo and beats, measured on this phone (it already has the file) for everyone. */
+  private def measure(id: String, file: dom.File): Unit =
+    measuring.set(true)
+    TempoFinder.grid(file).onComplete { result =>
+      measuring.set(false)
+      result match
+        case Success(Some(g)) if piece.now() == id => change(_.copy(bpm = g.bpm, firstBeat = g.firstBeat))
+        case Success(_)                            => ()
+        case Failure(e) => problem.set(Some(s"Couldn't measure the song's tempo: ${e.getMessage}"))
+    }
 
   private def shareUrl: String = s"${dom.window.location.origin}/?piece=${piece.now()}#music"
 
@@ -215,12 +226,12 @@ private[dance] object Music:
   /** Tap a cue: go to its lead-in and play. Tapping it again starts it over. */
   private def jump(c: Cue): Unit =
     tapped.set(Some(c))
-    seek(sheetNow.startFor(c, lead.now()))
+    seek(sheetNow.startFor(c, sheetNow.leadIn))
     play()
 
   private def jumpTo(id: String): Unit = sheetNow.cues.find(_.id == id).foreach(jump)
 
-  private def active: Option[Cue] = sheetNow.active(audio.currentTime, tapped.now(), lead.now())
+  private def active: Option[Cue] = sheetNow.active(audio.currentTime, tapped.now(), sheetNow.leadIn)
 
   private def mark(): Unit =
     val s = sheetNow
@@ -237,7 +248,7 @@ private[dance] object Music:
   def view(pieces: Signal[List[Piece]], close: () => Unit): HtmlElement =
     started
     val activeId: Signal[Option[String]] =
-      position.signal.combineWith(sheet, tapped.signal, lead.signal).map((t, s, tp, l) => s.active(t, tp, l).map(_.id)).distinct
+      position.signal.combineWith(sheet, tapped.signal).map((t, s, tp) => s.active(t, tp, s.leadIn).map(_.id)).distinct
 
     div(
       cls := "music",
@@ -296,7 +307,6 @@ private[dance] object Music:
         case Song.Failed(m) => div(Text.error(m), Button("Try again", onClick --> (_ => open(piece.now()))))
         case Song.Ready(_)  => div(
                                  child <-- editing.signal.map(if _ then editor else cueList(activeId, playable = true)),
-                                 setupPanel,
                                  playBar(activeId),
                                )
       },
@@ -343,33 +353,20 @@ private[dance] object Music:
           Button(cls := "small", aria.label := "Play from this cue", "▶", onClick --> (_ => jumpTo(id))),
         )
       ),
-    )
-
-  /** Out of the way: the lead-in, another copy of the song, and (for leaders) the beat grid. */
-  private def setupPanel: HtmlElement =
-    def number(label: String, hint: String, get: CueSheet => Double, set: (CueSheet, Double) => CueSheet, ok: Double => Boolean) =
-      Field(label, input(
-        typ := "number", stepAttr := "any", inputMode := "decimal",
-        value <-- sheet.map(get(_).toString),
-        onChange.mapToValue --> (v => v.toDoubleOption.filter(ok).foreach(d => change(set(_, d)))),
-      ), hint)
-
-    htmlTag("details")(
-      cls := "music-setup",
-      htmlTag("summary")("Setup"),
-      Field("Lead-in before a cue", select(
-        controlled(
-          value <-- lead.signal.map(_.toString),
-          onChange.mapToValue --> (v => v.toIntOption.foreach { n => lead.set(n); store(LeadKey, n.toString) }),
-        ),
-        LeadIn.Choices.map((n, label) => option(value := n.toString, label)),
-      ), "Just on this phone."),
-      child.maybe <-- canEdit.map(edit => Option.when(edit)(div(
+      div(
+        cls := "music-settings",
+        Field("Lead-in before a cue", select(
+          controlled(
+            value <-- sheet.map(_.leadIn.toString),
+            onChange.mapToValue --> (v => v.toIntOption.foreach(n => change(_.copy(leadIn = n)))),
+          ),
+          LeadIn.Choices.map((n, label) => option(value := n.toString, label)),
+        ), "Everyone in the piece gets this lead-in."),
         Field("Song", uploader("Upload a new version", primary = false),
-          "Everyone's phone picks it up the next time they open this piece. Check the cues still line up."),
-        number("Beats per minute", "Marks snap to this beat grid.", _.bpm, (s, d) => s.copy(bpm = d), d => d >= 40 && d <= 250),
-        number("A beat lands at (seconds)", "Any beat works; it lines the grid up.", _.firstBeat, (s, d) => s.copy(firstBeat = d), d => d >= 0 && d < 10),
-      ))),
+          "Everyone's phone picks it up the next time they open this piece."),
+        Text.hint(child.text <-- measuring.signal.combineWith(sheet).map((m, s) =>
+          if m then "Measuring the song's tempo…" else f"Tempo: ${s.bpm}%.0f BPM, measured from the song.")),
+      ),
     )
 
   /** For leaders: pick the song file and upload it. */
@@ -502,3 +499,23 @@ private[dance] object Music:
     def persist(): Unit =
       val storage = dom.window.navigator.asInstanceOf[js.Dynamic].storage
       if !js.isUndefined(storage) && !js.isUndefined(storage.persist) then Try(storage.persist()): Unit
+
+/** Decodes a song in the browser (down to mono at 8 kHz, plenty for finding beats) and measures it. */
+private object TempoFinder:
+  private val Rate = 8000
+
+  def grid(file: dom.File): Future[Option[Beats.Grid]] =
+    val ctx = js.Dynamic.newInstance(js.Dynamic.global.OfflineAudioContext)(1, 1, Rate)
+    for
+      bytes   <- file.asInstanceOf[js.Dynamic].arrayBuffer().asInstanceOf[js.Promise[js.Any]].toFuture
+      decoded <- ctx.decodeAudioData(bytes).asInstanceOf[js.Promise[js.Dynamic]].toFuture
+    yield
+      val channels = decoded.numberOfChannels.asInstanceOf[Int]
+      val length   = decoded.length.asInstanceOf[Int]
+      val mono     = new Array[Float](length)
+      (0 until channels).foreach { c =>
+        val data = decoded.getChannelData(c).asInstanceOf[js.typedarray.Float32Array]
+        var i = 0
+        while i < length do { mono(i) += data(i) / channels; i += 1 }
+      }
+      Beats.find(mono, decoded.sampleRate.asInstanceOf[Double].toInt)

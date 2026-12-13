@@ -5,11 +5,12 @@ import zio.json.*
 /** A key spot in a piece's song, at `at` seconds. */
 final case class Cue(id: String, name: String, at: Double) derives JsonCodec
 
-/** A piece's rehearsal cues, which the leaders mark, and its song's beat grid (any beat at
-  * `firstBeat`, `bpm` beats a minute) that marks snap to and nudges move along. Each dancer
-  * keeps the song itself on their own phone; only this sheet is shared.
+/** A piece's rehearsal cues, which the leaders mark; its song's beat grid (any beat at
+  * `firstBeat`, `bpm` beats a minute), measured from the song when it's uploaded, that marks snap
+  * to and nudges move along; and the lead-in, in beats, everyone in the piece gets before a cue.
   */
-final case class CueSheet(cues: List[Cue] = Nil, bpm: Double = 120.0, firstBeat: Double = 0.0) derives JsonCodec:
+final case class CueSheet(cues: List[Cue] = Nil, bpm: Double = 120.0, firstBeat: Double = 0.0, leadIn: Int = LeadIn.Default)
+    derives JsonCodec:
   def beat: Double = 60.0 / bpm
 
   /** The beat nearest `t`. */
@@ -54,6 +55,7 @@ object CueSheet:
     List(
       Option.when(!(s.bpm >= 40 && s.bpm <= 250))("beats per minute must be between 40 and 250"),
       Option.when(!(s.firstBeat >= 0 && s.firstBeat < 10))("the first beat must be within the first 10 seconds"),
+      Option.when(!LeadIn.Choices.exists(_._1 == s.leadIn))("that lead-in isn't one of the choices"),
       Option.when(s.cues.size > MaxCues)(s"at most $MaxCues cues"),
       Option.when(s.cues.exists(c => !(c.at >= 0 && c.at <= 3600)))("a cue is outside the song"),
       Option.when(s.cues.exists(_.name.length > MaxName))(s"a cue name is at most $MaxName characters"),
