@@ -8,8 +8,8 @@ import zio.http.*
 import java.util.UUID
 import javax.sql.DataSource
 
-/** The leaders' to-dos, in `todos`, for one piece or everyone: anyone can see them (and tick them
-  * off in their own Prefs); leaders add, edit and remove them.
+/** Leaders post to-dos for one piece. Older rows can still have a null piece.
+  * Dancers tick them off in their own Prefs.
   */
 final class Todos(ds: DataSource):
   private val db = Sql(ds, "dance")

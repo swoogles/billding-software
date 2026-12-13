@@ -91,7 +91,7 @@ object YouTube:
 
 final case class Link(title: String, url: String, note: String = "", piece: Option[String] = None) derives JsonCodec
 
-/** Something to buy, bring or do, for one piece or everyone. */
+/** Leaders post for a piece. Older posts may have no piece. */
 final case class Todo(id: String, text: String, piece: Option[String] = None) derives JsonCodec
 
 /** What the leaders' to-do form sends. */
@@ -107,7 +107,7 @@ object Todo:
     List(
       Option.when(text.isEmpty)("a to-do needs some words"),
       Option.when(text.length > Prefs.MaxText)(s"a to-do is at most ${Prefs.MaxText} characters"),
-      Option.when(f.piece.exists(Butte.piece(_).isEmpty))("there's no such piece"),
+      Option.when(f.piece.flatMap(Butte.piece).isEmpty)("choose a piece"),
     ).flatten match
       case Nil      => Right(Todo(id, text, f.piece))
       case problems => Left(problems)

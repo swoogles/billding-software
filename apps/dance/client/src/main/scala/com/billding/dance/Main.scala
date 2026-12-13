@@ -613,7 +613,7 @@ object Main:
 
     private def pieceOf(value: String): Option[String] = Option(value).filter(_.nonEmpty)
 
-    /** A piece picker: "" is `none` (no piece, or everyone). */
+    /** Personal reminders can have no piece. */
     private def piecePicker(none: String, pieces: List[Piece], start: String, onPick: String => Unit): HtmlElement =
       select(cls := "piece-picker", aria.label := "Piece",
         option(value := "", none, selected := start.isEmpty),
@@ -688,7 +688,17 @@ object Main:
           Field("To-do",
             input(typ := "text", required := true, maxLength := Prefs.MaxText, placeholder := "Bring knee pads to Friday's rehearsal",
               defaultValue := start.text, onInput.mapToValue --> (t => draft.update(_.copy(text = t))))),
-          Field("For", piecePicker("Everyone", Butte.pieces, start.piece, v => draft.update(_.copy(piece = v)))),
+          div(cls := "todo-piece",
+            strong("Piece"),
+            div(cls := "chips", role := "radiogroup", aria.label := "Piece",
+              Butte.pieces.map(p =>
+                label(cls := "chip",
+                  input(typ := "radio", nameAttr := "piece", value := p.id, required := true,
+                    checked := start.piece == p.id, onChange --> (_ => draft.update(_.copy(piece = p.id)))),
+                  p.name,
+                )),
+            ),
+          ),
           submission.controls(if start.id.isEmpty then "Post" else "Save",
             () => if start.id.isEmpty then closeCreate() else todoDraft.set(None),
           ),
@@ -701,7 +711,7 @@ object Main:
         case Left(err) => todoNotice.fail(err)
         case Right(_) =>
           todoNotice.clear(); loadTodos()
-          Undo.offer("To-do removed for everyone") {
+          Undo.offer("To-do removed") {
             Http.act(s"/api/todos/${t.id}/restore").foreach(r => { todoNotice.report(r); loadTodos() })
           }
       }

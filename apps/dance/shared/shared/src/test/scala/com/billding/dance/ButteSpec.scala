@@ -67,6 +67,10 @@ object ButteSpec extends ZIOSpecDefault:
         Prefs.problems(fine.copy(own = List(OwnTodo("a", "Skates", piece = Some(Butte.Disco))))).isEmpty,
         Prefs.problems(fine.copy(own = List(OwnTodo("a", "Tutu", piece = Some("ballet"))))).nonEmpty,
         Todo.from("t", TodoForm("  Bring knee pads ", Some(Butte.Disco))) == Right(Todo("t", "Bring knee pads", Some(Butte.Disco))),
+        Todo.from("t", TodoForm("Bring knee pads")).isLeft,
+        Todo.from("t", TodoForm("Bring knee pads", Some(""))).isLeft,
+        Todo.from("t", TodoForm("Bring knee pads", Some("unknown"))).isLeft,
+        """{"id":"old","text":"Bring knee pads"}""".fromJson[Todo] == Right(Todo("old", "Bring knee pads")),
         Todo.from("t", TodoForm(" ", Some("ballet"))).left.toOption.get.size == 2,
         """{"pieces":["uprising"]}""".fromJson[Prefs] == Right(Prefs(Set(Butte.Uprising))),
       )
