@@ -14,12 +14,17 @@ import javax.sql.DataSource
 final class Videos(ds: DataSource):
   private val db = Sql(ds, "dance")
 
-  def all: Task[List[Video]] = db("videos-all") { c =>
+  def all(canEdit: Boolean): Task[VideoList] = db("videos-all") { c =>
     val rs = c.createStatement().executeQuery(
-      "SELECT id, piece, title, youtube, start_seconds, description FROM videos WHERE removed_at IS NULL ORDER BY created_at")
-    Iterator.continually(rs).takeWhile(_.next()).map(r =>
-      Video(r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getInt(5), r.getString(6))
-    ).toList
+      """SELECT id, piece, title, youtube, start_seconds, description, created_at > now() - interval '7 days' AS recent
+        |FROM videos WHERE removed_at IS NULL ORDER BY created_at""".stripMargin)
+    val recent = Set.newBuilder[String]
+    val videos = Iterator.continually(rs).takeWhile(_.next()).map { r =>
+      val video = Video(r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getInt(5), r.getString(6))
+      if r.getBoolean("recent") then recent += video.id
+      video
+    }.toList
+    VideoList(videos, canEdit, recent.result())
   }
 
   def add(v: Video, by: String): Task[Unit] = db("videos-add") { c =>
@@ -63,7 +68,7 @@ object Videos:
 
     Routes(
       Method.GET / "api" / "videos" -> handler((r: Request) =>
-        handle("dance-videos")(videos.all.map(vs => ok(VideoList(vs, Leaders.canEdit(r)))))
+        handle("dance-videos")(videos.all(Leaders.canEdit(r)).map(vs => ok(vs)))
       ),
       Method.POST / "api" / "videos" -> handler((r: Request) => editor("dance-video-add", r) { me =>
         for

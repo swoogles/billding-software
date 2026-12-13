@@ -463,6 +463,9 @@ object Main:
     private val editing      = Var(Option.empty[Draft])
     private val videoNotice  = Notice()
 
+    private val OpenedVideosKey = "dance.openedVideos"
+    private var openedVideos = stored(OpenedVideosKey).flatMap(_.fromJson[Set[String]].toOption).getOrElse(Set.empty)
+
     /** The add or edit form as it stands: `id` is None for a new video. */
     private case class Draft(id: Option[String], piece: String, link: String, title: String, description: String):
       def form: VideoForm = VideoForm(piece, link, title, description)
@@ -484,7 +487,7 @@ object Main:
               else div(cls := "videos", listed.map(v =>
                 draft match
                   case Some(d) if d.id.contains(v.id) => videoForm(d)
-                  case _                              => video(v, list.canEdit)
+                  case _                              => video(v, list)
               )),
             )
         },
@@ -548,27 +551,34 @@ object Main:
       )
 
     /** The thumbnail and title share a tap target. Only the player needs the full width. */
-    private def video(v: Video, canEdit: Boolean): HtmlElement =
+    private def video(v: Video, list: VideoList): HtmlElement =
       val playing = Var(false)
       val resume = Playback.resume(v)
+      val isNew = list.recentIds(v.id) && !openedVideos(v.id) && resume.isEmpty
       val start = resume.getOrElse(v.startSeconds)
       val name = v.title + Butte.piece(v.piece).fold("")(p => s" (${p.name})")
-      def caption(at: Option[Int]): HtmlElement =
-        span(cls := "video-caption", strong(v.title), Butte.piece(v.piece).map(tag),
-          at.map(t => small(cls := "muted", Playback.label(t))))
+      def play(): Unit =
+        if list.recentIds(v.id) then
+          openedVideos = openedVideos.intersect(list.recentIds) + v.id
+          Try(dom.window.localStorage.setItem(OpenedVideosKey, openedVideos.toJson))
+        playing.set(true)
+      def caption(preview: Boolean): HtmlElement =
+        span(cls := "video-caption", strong(v.title),
+          span(Butte.piece(v.piece).map(tag), Option.when(preview && isNew)(small(cls := "video-new", "New"))),
+          resume.filter(_ => preview).map(t => small(cls := "muted", Playback.label(t))))
       def withShare(content: HtmlElement): HtmlElement =
         div(cls := "video-heading", content, ShareApp.link(s"Share video: $name", name, YouTube.watchUrl(v)))
       div(cls := "video",
         child <-- playing.signal.map {
           case false =>
             withShare(button(typ := "button", cls := "video-preview",
-              aria.label := resume.fold(s"Play $name")(t => s"${Playback.label(t)} – $name"),
+              aria.label := resume.fold(if isNew then s"Play new video: $name" else s"Play $name")(t => s"${Playback.label(t)} – $name"),
               span(cls := "thumb",
                 img(src := s"https://i.ytimg.com/vi/${v.youtube}/hqdefault.jpg", alt := ""),
                 span(cls := "play", aria.hidden := true, "▶"),
               ),
-              caption(resume),
-              onClick --> (_ => playing.set(true))))
+              caption(preview = true),
+              onClick --> (_ => play())))
           case true =>
             div(
               iframe(
@@ -581,11 +591,11 @@ object Main:
                 allow := "autoplay; encrypted-media; picture-in-picture; fullscreen",
                 allowFullscreen := true,
               ),
-              withShare(caption(None)),
+              withShare(caption(preview = false)),
             )
         },
         Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
-        if canEdit then
+        if list.canEdit then
           div(cls := "video-actions", Button.quiet("Edit", aria.label := s"Edit $name", onClick --> (_ => startEditing(v))))
         else emptyNode,
       )

@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.db.{Sql, TestDatabase}
 import com.billding.platform.hosting.{Access, SignedInUser}
 import zio.*
 import zio.http.*
@@ -64,6 +64,22 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
+    test("a title edit doesn't make a week-old video new again") {
+      ZIO.scoped {
+        for
+          ds <- TestDatabase.pool(DanceApp.Schema)
+          videos = Videos(ds)
+          clip = Video("earlier", Butte.Uprising, "Opening", "example0001")
+          _ <- videos.add(clip, "ana@example.com")
+          _ <- Sql(ds, "dance")("age-clip") { c =>
+            c.createStatement().executeUpdate("UPDATE videos SET created_at = now() - interval '7 days' WHERE id = 'earlier'")
+          }
+          _ <- videos.update(clip.copy(title = "Opening counts"))
+          _ <- videos.add(clip.copy(id = "today"), "ana@example.com")
+          listed <- videos.all(canEdit = false)
+        yield assertTrue(listed.videos.map(_.id) == List("earlier", "today"), listed.recentIds == Set("today"))
+      }
+    } @@ withDb,
     test("anyone can watch; only grant holders and admins add, edit, remove and restore videos") {
       ZIO.scoped(routes.flatMap { r =>
         val form = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=75", " Counts 1–32 ", "Watch the arms")
@@ -91,14 +107,14 @@ object DanceApiSpec extends ZIOSpecDefault:
           dancer._1 == Status.Forbidden,
           added._1 == Status.Ok,
           v == Video(v.id, Butte.Uprising, "Counts 1–32", "dQw4w9WgXcQ", 75, "Watch the arms"),
-          seen._2.fromJson[VideoList] == Right(VideoList(List(v), canEdit = false)),
+          seen._2.fromJson[VideoList] == Right(VideoList(List(v), canEdit = false, recentIds = Set(v.id))),
           leader._2.fromJson[VideoList].toOption.get.canEdit,
           edited._1 == Status.Ok, edited._2.fromJson[Video].toOption.get.title == "Counts 33–64",
           badLink._1 == Status.BadRequest, badLink._2.contains("YouTube"),
           gone._1 == Status.NotFound,
           noDel._1 == Status.Forbidden,
           deleted._1 == Status.NoContent,
-          after._2.fromJson[VideoList].toOption.get.videos.isEmpty,
+          after._2.fromJson[VideoList] == Right(VideoList(Nil, canEdit = false)),
           noUndo._1 == Status.Forbidden,
           undone._1 == Status.NoContent,
           back._2.fromJson[VideoList].toOption.get.videos.map(_.title) == List("Counts 33–64"),

@@ -40,7 +40,7 @@ final case class Video(id: String, piece: String, title: String, youtube: String
 final case class VideoForm(piece: String, link: String, title: String, description: String = "") derives JsonCodec
 
 /** Every video, and whether the person asking may add, edit and remove them. */
-final case class VideoList(videos: List[Video], canEdit: Boolean) derives JsonCodec
+final case class VideoList(videos: List[Video], canEdit: Boolean, recentIds: Set[String] = Set.empty) derives JsonCodec
 
 object Video:
   val MaxTitle       = 120
