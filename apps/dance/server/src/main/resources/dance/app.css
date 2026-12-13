@@ -1,7 +1,7 @@
 /* Move the Butte: a purple accent over the shared tokens, plus the countdown, chips and schedule. */
-:root { --accent: #6a35d9; --uprising: #7a3ff2; --disco: #e0457b; --must: #b3261e; }
+:root { --accent: #6a35d9; --uprising: #7a3ff2; --disco: #e0457b; }
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3; --must: #f2b8b5; }
+  :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3; }
 }
 
 .butte h2:where(:not(.todos h2)) { margin: 1.6rem 0 0.5rem; font-size: 1.15rem; }
@@ -35,7 +35,6 @@
 .event .detail { color: var(--muted); font-size: 0.88rem; margin-top: 0.1rem; }
 .event.show .what strong, .event.dress .what strong { color: var(--accent); }
 .event.past { opacity: 0.5; }
-.pill.must { color: var(--must); border-color: var(--must); background: transparent; }
 /* Each piece's color, on its tags and in Settings. */
 .piece-uprising { --piece: var(--uprising); }
 .piece-roller-disco { --piece: var(--disco); }

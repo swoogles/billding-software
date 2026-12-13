@@ -330,7 +330,6 @@ object Main:
         ),
         div(cls := "what",
           strong(title),
-          if e.mandatory then span(cls := "pill must", "Mandatory") else emptyNode,
           pieces.map(tag),
           div(a(href := e.place.mapUrl, target := "_blank", rel := "noopener", cls := "place", e.place.name)),
           Option.when(e.note.nonEmpty)(div(cls := "detail", e.note)),
