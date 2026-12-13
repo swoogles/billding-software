@@ -4,7 +4,7 @@
   :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3; --must: #f2b8b5; }
 }
 
-.butte h2 { margin: 1.6rem 0 0.5rem; font-size: 1.15rem; }
+.butte h2:where(:not(.todos h2)) { margin: 1.6rem 0 0.5rem; font-size: 1.15rem; }
 
 .hero { text-align: center; padding: 1.4rem 1rem 1.2rem; margin: 0.5rem 0 0.8rem; border-radius: 18px;
   background: linear-gradient(135deg, #6a35d9, #e0457b); color: #fff; }

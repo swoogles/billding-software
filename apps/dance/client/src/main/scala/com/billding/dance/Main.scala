@@ -457,7 +457,7 @@ object Main:
           change(p => p.copy(own = p.own :+ OwnTodo(id, text.take(Prefs.MaxText), piece = pieceOf(newPiece.now()))))
           newTodo.set("")
       div(
-        h2("To buy, bring or do"),
+        cls := "todos",
         todoNotice.view,
         children <-- prefs.combineWith(shown, todoList.signal, todoDraft.signal).map { (p, c, list, draft) =>
           val done    = p.map(_.done).getOrElse(Set.empty)
@@ -471,21 +471,10 @@ object Main:
                 Option.when(edit)(() => removePosted(t)),
                 Option.when(edit)(() => todoDraft.set(Some(TodoDraft(Some(t.id), t.text, t.piece.getOrElse(""))))))
           }
-          val own = p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c)).map { t =>
-            todoRow(t.text, t.done, t.piece,
-              on => change(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
-              Some(() => removeOwn(t)), None)
-          }
           val failed = list.collect { case Left(err) => Text.error(s"Couldn't load the leaders' to-dos: $err") }
-          failed.toList ++ leaders ++ own
+          val heading = Option.when(leaders.nonEmpty || edit || failed.nonEmpty)(h2("From your leaders"))
+          heading.toList ++ failed.toList ++ leaders
         },
-        form(cls := "add-todo",
-          onSubmit.preventDefault --> (_ => add()),
-          input(typ := "text", placeholder := "Add your own (e.g. buy knee pads)", maxLength := Prefs.MaxText,
-            controlled(value <-- newTodo.signal, onInput.mapToValue --> newTodo.writer)),
-          child <-- available.map(ps => piecePicker("No piece", ps, newPiece.now(), newPiece.set)),
-          button(typ := "submit", cls := "button", "Add"),
-        ),
         // Leaders post to-dos for everyone in a piece, or the whole show.
         child <-- todoList.signal.combineWith(todoDraft.signal).map { (list, draft) =>
           if !list.flatMap(_.toOption).exists(_.canEdit) then emptyNode
@@ -497,6 +486,21 @@ object Main:
                 todoDraft.set(Some(TodoDraft(None, "", "")))
               }))
         },
+        h2("Only for me"),
+        children <-- prefs.combineWith(shown).map { (p, c) =>
+          p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c)).map { t =>
+            todoRow(t.text, t.done, t.piece,
+              on => change(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
+              Some(() => removeOwn(t)), None)
+          }
+        },
+        form(cls := "add-todo",
+          onSubmit.preventDefault --> (_ => add()),
+          input(typ := "text", placeholder := "Add your own (e.g. buy knee pads)", maxLength := Prefs.MaxText,
+            controlled(value <-- newTodo.signal, onInput.mapToValue --> newTodo.writer)),
+          child <-- available.map(ps => piecePicker("No piece", ps, newPiece.now(), newPiece.set)),
+          button(typ := "submit", cls := "button", "Add"),
+        ),
       )
 
     /** Posting or editing one of the leaders' to-dos. */
