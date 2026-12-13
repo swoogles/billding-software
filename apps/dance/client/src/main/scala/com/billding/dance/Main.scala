@@ -317,15 +317,20 @@ object Main:
       )
 
     private def eventRow(t: Double, e: Event, past: Boolean): HtmlElement =
+      val pieces = e.pieces.toList.flatMap(Butte.piece)
+      // The tag already names the piece. Keep custom titles and the full title on Home.
+      val title = pieces match
+        case piece :: Nil if e.title == s"${piece.name} rehearsal" => "Rehearsal"
+        case _ => e.title
       li(cls := s"event ${e.kind.toString.toLowerCase}", cls := (if past then "past" else ""),
         div(cls := "when",
           div(cls := "date", relative(t, ms(e.start))),
           div(cls := "time", hours(e)),
         ),
         div(cls := "what",
-          strong(e.title),
+          strong(title),
           if e.mandatory then span(cls := "pill must", "Mandatory") else emptyNode,
-          e.pieces.toList.flatMap(Butte.piece).map(tag),
+          pieces.map(tag),
           div(a(href := e.place.mapUrl, target := "_blank", rel := "noopener", cls := "place", e.place.name)),
           Option.when(e.note.nonEmpty)(div(cls := "detail", e.note)),
         ),
