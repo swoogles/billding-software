@@ -119,6 +119,16 @@ object Main:
       if edit || c.isEmpty then Butte.pieces else Butte.pieces.filter(p => c(p.id))
     }
 
+    /** The music player's pieces: the ones you dance in or lead, plus one a link opened. Empty
+      * until your pieces and leads have loaded, so the player doesn't hop pieces meanwhile.
+      */
+    private lazy val practicePieces: Signal[List[Piece]] = prefs.combineWith(videoList.signal).map {
+      case (Some(p), Some(list)) =>
+        val mine = p.pieces ++ list.toOption.fold(Set.empty[String])(_.leads) ++ Music.linked
+        if mine.isEmpty then Butte.pieces else Butte.pieces.filter(x => mine(x.id))
+      case _ => Nil
+    }
+
     /** The pieces whose dates, videos, to-dos and links the page shows. */
     private lazy val shown: Signal[Set[String]] = chosen.combineWith(canEdit, switched.signal).map { (c, edit, sw) =>
       Butte.pieces.map(_.id).filter(id => sw.getOrElse(id, edit || c.isEmpty || c(id))).toSet
@@ -210,7 +220,7 @@ object Main:
           child <-- tabs.signal.map {
             case Part.Home     => home
             case Part.Videos   => videos
-            case Part.Music    => Music.view(available, () => tabs.go(Part.Home))
+            case Part.Music    => Music.view(practicePieces, () => tabs.go(Part.Home))
             case Part.Schedule => div(
               child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
               child.maybe <-- shown.map(ids => CalendarFeed.forPieces(ids).map(subscription)),

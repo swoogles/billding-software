@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Button, Field, Http, Sheet, SignIn, Text, Undo}
+import com.billding.platform.client.{ShareApp, Button, Field, Http, Sheet, SignIn, Text, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -33,7 +33,7 @@ private[dance] object Music:
   private def store(key: String, value: String): Unit = Try(dom.window.localStorage.setItem(key, value)): Unit
 
   /** A shared link names its piece (`/?piece=uprising#music`); otherwise the one used last. */
-  private val linked: Option[String] =
+  val linked: Option[String] =
     Try(Option(new dom.URLSearchParams(dom.window.location.search).get("piece"))).toOption.flatten.filter(id => Butte.piece(id).isDefined)
   linked.foreach(store(PieceKey, _))
   private val piece    = Var(linked.orElse(stored(PieceKey)).filter(id => Butte.piece(id).isDefined).getOrElse(Butte.pieces.head.id))
@@ -166,6 +166,8 @@ private[dance] object Music:
             case Failure(e)       => problem.set(Some(s"Song not uploaded: ${e.getMessage}"))
         }
 
+  private def shareUrl: String = s"${dom.window.location.origin}/?piece=${piece.now()}#music"
+
   private def pieceName(id: String): String = Butte.piece(id).fold("Rehearsal music")(_.name)
 
   private def open(id: String): Unit =
@@ -253,11 +255,15 @@ private[dance] object Music:
           )
           else span(cls := "music-title", child.text <-- piece.signal.map(pieceName))
         ),
-        child <-- canEdit.combineWith(song.signal).map {
-          case (true, Song.Ready(_)) =>
-            Button.quiet(child.text <-- editing.signal.map(if _ then "Done" else "Edit cues"), onClick --> (_ => editing.update(!_)))
-          case _ => span(cls := "music-head-spacer")
-        },
+        span(cls := "music-head-end",
+          // Shares this piece's player, so a leader can send it straight to the group.
+          ShareApp.link("Share a link to this music", s"${pieceName(piece.now())} music", shareUrl),
+          child <-- canEdit.combineWith(song.signal).map {
+            case (true, Song.Ready(_)) =>
+              Button.quiet(child.text <-- editing.signal.map(if _ then "Done" else "Edit cues"), onClick --> (_ => editing.update(!_)))
+            case _ => emptyNode
+          },
+        ),
       ),
       Sheet("Which piece?", picking.signal, () => picking.set(false),
         div(cls := "music-piece-list",
@@ -321,11 +327,12 @@ private[dance] object Music:
       change(s => s.cues.find(_.id == id).fold(s)(c => s.withCue(f(s, c))))
     div(
       cls := "cues editing",
-      Text.hint("Everyone in the piece sees these cues. Play the song and tap Mark at each key spot. Marks land on the nearest beat; nudge them a count at a time. ▶ plays a cue with its lead-in."),
       Button.primary(cls := "cue-mark", "Mark here", onClick --> (_ => mark())),
       children <-- sheet.map(_.cues).split(_.id)((id, _, cue) =>
         div(
           cls := "cue-edit",
+          // Far from ▶ on the right, so it isn't hit by accident.
+          Button.quiet(cls := "cue-remove", aria.label := "Remove cue", "✕", onClick --> (_ => sheetNow.cues.find(_.id == id).foreach(remove))),
           input(
             typ := "text", aria.label := "Cue name", maxLength := CueSheet.MaxName,
             controlled(value <-- cue.map(_.name), onInput.mapToValue --> (v => edit(id)((_, c) => c.copy(name = v)))),
@@ -334,7 +341,6 @@ private[dance] object Music:
           span(cls := "cue-time", child.text <-- cue.map(c => CueSheet.clock(c.at, fine = true))),
           Button(cls := "small", aria.label := "One count later", "+1", onClick --> (_ => edit(id)(_.nudge(_, 1)))),
           Button(cls := "small", aria.label := "Play from this cue", "▶", onClick --> (_ => jumpTo(id))),
-          Button.quiet(aria.label := "Remove cue", "✕", onClick --> (_ => sheetNow.cues.find(_.id == id).foreach(remove))),
         )
       ),
     )

@@ -170,3 +170,5 @@ body:has(.bottom-tabs) .music-open main { padding-bottom: calc(var(--tabs-height
 .leader-add { margin-top: 1rem; }
 .leader-add h4 { margin: 0 0 0.5rem; }
 label.button.disabled { opacity: 0.6; pointer-events: none; }
+.music-head-end { display: flex; align-items: center; justify-content: flex-end; gap: 0.25rem; min-width: 4rem; }
+.cue-edit .cue-remove { margin-left: -0.5rem; padding: 0 0.5rem; }
