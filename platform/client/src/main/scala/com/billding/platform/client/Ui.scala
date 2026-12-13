@@ -101,27 +101,25 @@ object SignIn:
     val here = dom.window.location.pathname + dom.window.location.search + dom.window.location.hash
     "/auth/signin?return=" + js.URIUtils.encodeURIComponent(here)
 
-/** The app bar's Share button: a link to this app (its home page, which is what someone you send
-  * it to wants), through the phone's share sheet, or copied where there's none.
-  */
+/** Share a link through the phone's share sheet, or copy it where there's none. */
 object ShareApp:
-  private val copied = Var(false)
-
   def button: HtmlElement =
+    link("Share a link to this app", dom.document.title, dom.window.location.origin + "/")
+
+  def link(label: String, shareTitle: => String, url: => String): HtmlElement =
+    val copied = Var(false)
     val bt = com.raquo.laminar.api.L.button
     bt(
       tpe := "button",
       cls := "bar-icon share-app",
-      title := "Share a link to this app",
-      aria.label := "Share a link to this app",
+      title := label,
+      aria.label := label,
       Svg.share,
       child.maybe <-- copied.signal.map(Option.when(_)(span(cls := "share-app-copied", role := "status", "Link copied"))),
-      onClick --> (_ => share()),
+      onClick --> (_ => share(shareTitle, url, copied)),
     )
 
-  private def share(): Unit =
-    val url   = dom.window.location.origin + "/"
-    val title = dom.document.title
+  private def share(title: String, url: String, copied: Var[Boolean]): Unit =
     val nav   = dom.window.navigator.asInstanceOf[js.Dynamic]
     if !js.isUndefined(nav.share) then
       // Cancelling the share sheet rejects the promise: nothing to report.

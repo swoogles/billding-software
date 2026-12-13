@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Actions, AllApps, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AllApps, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -550,19 +550,22 @@ object Main:
     /** The thumbnail and title share a tap target. Only the player needs the full width. */
     private def video(v: Video, canEdit: Boolean): HtmlElement =
       val playing = Var(false)
+      val name = v.title + Butte.piece(v.piece).fold("")(p => s" (${p.name})")
       def caption: HtmlElement =
         span(cls := "video-caption", strong(v.title), Butte.piece(v.piece).map(tag))
+      def withShare(content: HtmlElement): HtmlElement =
+        div(cls := "video-heading", content, ShareApp.link(s"Share video: $name", name, YouTube.watchUrl(v)))
       div(cls := "video",
         child <-- playing.signal.map {
           case false =>
-            button(typ := "button", cls := "video-preview",
-              aria.label := s"Play ${v.title}" + Butte.piece(v.piece).fold("")(p => s" (${p.name})"),
+            withShare(button(typ := "button", cls := "video-preview",
+              aria.label := s"Play $name",
               span(cls := "thumb",
                 img(src := s"https://i.ytimg.com/vi/${v.youtube}/hqdefault.jpg", alt := ""),
                 span(cls := "play", aria.hidden := true, "▶"),
               ),
               caption,
-              onClick --> (_ => playing.set(true)))
+              onClick --> (_ => playing.set(true))))
           case true =>
             div(
               iframe(
@@ -571,7 +574,7 @@ object Main:
                 allow := "autoplay; encrypted-media; picture-in-picture; fullscreen",
                 allowFullscreen := true,
               ),
-              caption,
+              withShare(caption),
             )
         },
         Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
