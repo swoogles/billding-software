@@ -1,9 +1,30 @@
 package com.billding.sayings
 
+import com.billding.platform.db.TestDatabase
+import com.billding.platform.hosting.{AppTool, SignedInUser}
+import zio.*
 import zio.test.*
 
 object SayingsSpec extends ZIOSpecDefault:
   def spec = suite("Sayings")(
+    test("agent attribution comes from the authenticated member, independently of the child") {
+      ZIO.scoped {
+        val bill = "billfrasure@gmail.com"
+        for
+          ds <- TestDatabase.pool("sayings")
+          store = SayingsStore(ds, java.nio.file.Path.of("."))
+          families = FamilyStore(ds)
+          family <- families.create("Example", List("Sam" -> None), bill)
+          routes = Api(store, families, "https://example.org").routes
+          ctx = AppTool.Context("https://example.org", req => ZIO.scoped(
+            routes.runZIO(SignedInUser.claim(req, bill, None)).flatMap(_.body.asString).mapError(_.getMessage)))
+          result <- SayingsTools.all.head.run(ctx, Map("text" -> "Clouds!", "speaker" -> "Sam"))
+          entries <- store.all(family)
+        yield assertTrue(result.contains("Bill"), entries.size == 1, entries.head.authorEmail == bill,
+          entries.head.authorName == "Bill", entries.head.childId.nonEmpty, entries.head.text == "Clouds!",
+          Api.nameFrom("bill@billdingsoftware.com") == "Bill", Api.nameFrom("amy@example.org") == "Amy")
+      }
+    } @@ (if TestDatabase.available then TestAspect.identity else TestAspect.ignore),
     test("production needs SAYINGS_DIR on the volume; locally it has a default") {
       assertTrue(
         SayingsApp.dataDir(Map.empty, isLocal = false).left.exists(_.startsWith("SAYINGS_DIR is not set")),

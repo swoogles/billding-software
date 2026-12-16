@@ -4,21 +4,18 @@ import zio.json._
 
 enum Location(
   val name: String,
-  val altName: String = "",
-  val gpsCoordinates: Option[GpsCoordinates] = None) {
+  val altName: String = "") {
 
   case FourWayUphill
       extends Location(
         "4-way",
         "(To Mountain)",
-        Some(GpsCoordinates(38.870355, -106.980905)),
       )
 
   case MountaineerSquare
       extends Location(
         "Mountaineer Square",
         "(CBMR)",
-        Some(GpsCoordinates(38.900902, -106.966650)),
       )
 
   case FourwayGunnison
@@ -69,6 +66,9 @@ enum Location(
   case Riverbend extends Location("Riverbend", "(Flag Stop)")
 
   case RecCenter extends Location("Rec Center")
+
+  // Legacy map links have no direction. Directional lookups use RtaStops directly.
+  def gpsCoordinates: Option[GpsCoordinates] = Some(RtaStops.point(this, southbound = this == FourwayGunnison).gps)
 
   val elementName: String =
     name

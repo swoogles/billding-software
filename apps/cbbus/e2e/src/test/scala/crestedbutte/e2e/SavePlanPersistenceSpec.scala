@@ -15,6 +15,24 @@ object SavePlanPersistenceSpec extends ZIOSpecDefault:
   private val TripName = "E2E Regression Trip"
 
   def spec = suite("save + persistence")(
+    test("a server-encoded trip becomes the current draft and survives a reload without the link") {
+      import crestedbutte.{Location, Plan, RTA, UrlEncoding}
+      val leg = RTA.Northbound.fullSchedule.routeWithTimes.legs.head
+        .segmentFrom(Location.RecCenter, Location.MountaineerSquare).get
+      val encoded = UrlEncoding.encode(Plan(List(leg)))
+      withApp { (page, baseUrl) =>
+        page.navigate(s"$baseUrl$FrozenTimeUrl&plan=$encoded")
+        def hasTrip = pollUntil(page) {
+          val text = page.locator(PlannedSegment).allTextContents().toString
+          text.contains("Rec Center") && text.contains("Mountaineer Square")
+        }
+        val imported = hasTrip
+        val consumed = !page.url().contains("plan=")
+        page.reload()
+        val restored = hasTrip
+        assertTrue(imported, consumed, restored)
+      }
+    },
     test("tapping the unsaved trip name saves it (one-tap save)") {
       withApp { (page, baseUrl) =>
         loadSelector(page, baseUrl)

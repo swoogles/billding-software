@@ -123,12 +123,20 @@ final class McpAuthorization(
         }
       case _ => ZIO.succeed(Web.page("Can't sign in", "<p>The sign-in request is missing its client or return address.</p>", Status.BadRequest))
 
+  // Bind consent to named actions. Existing tokens and future actions never inherit write access.
+  private def actions(app: String) =
+    List("sayings_add_saying" -> "Add family sayings", "help_record_check_in" -> "Save private Help check-ins")
+      .filter((key, _) => app == Launcher.Name || key.startsWith(app + "_"))
+
   private def consent(request: String, pending: McpConsentRequest): Response =
     val access =
       if pending.app == Launcher.Name then
         "This connection can list your apps and read data across the apps you can access, including future grants. " +
-          "This may include private check-ins, family records and personal documents. It cannot use app write tools."
+          "This may include private check-ins, family records and personal documents."
       else "This connection can only reach this one app."
+    val choices = actions(pending.app).map { (key, label) =>
+      s"""<p><label><input type="checkbox" name="$key" value="yes" style="width:auto"> $label (optional)</label></p>"""
+    }.mkString
     val returnHost = scala.util.Try(java.net.URI(pending.redirectUri).getHost).toOption.flatMap(Option(_)).getOrElse(pending.redirectUri)
     Web.page(
       s"Allow ${pending.clientName}?",
@@ -137,6 +145,7 @@ final class McpAuthorization(
          |<p class="muted">$access It will return to <code>${Web.escape(returnHost)}</code>.</p>
          |<form method="post" action="/oauth/authorize">
          |  <input type="hidden" name="request" value="${Web.escape(request)}">
+         |  $choices
          |  <button type="submit" name="decision" value="approve">Allow</button>
          |  <button type="submit" name="decision" value="deny">Cancel</button>
          |</form>""".stripMargin,
@@ -161,6 +170,7 @@ final class McpAuthorization(
                 val code = core.signer.sign(Purpose.McpCode, McpCode(
                   pending.email, pending.clientId, pending.redirectUri, pending.codeChallenge, pending.resource, pending.scope,
                   t + CodeSeconds, Signer.randomNonce(),
+                  Some(actions(pending.app).map(_._1).filter(key => field(key).contains("yes")).toSet),
                 ))
                 ZIO.logInfo("MCP client approved") @@ ZIOAspect.annotated("app", pending.app) @@ ZIOAspect.annotated("client_id", pending.clientId) as
                   Web.seeOther(Web.withQuery(pending.redirectUri, ("code" -> code) :: pending.state.map("state" -> _).toList ++ List("iss" -> issuer)))
@@ -202,7 +212,7 @@ final class McpAuthorization(
                    .when(field("resource").exists(_.stripSuffix("/") != code.resource))
       fresh   <- core.firstUse(code.nonce, code.expiresAt)
       _       <- ZIO.fail(("invalid_grant", "the code was already used")).unless(fresh)
-    yield issue(McpGrant(code.email, code.clientId, code.resource, code.scope, 0), t)
+    yield issue(McpGrant(code.email, code.clientId, code.resource, code.scope, 0, code.writes), t)
 
   private def refresh(field: String => Option[String]): IO[(String, String), String] =
     for

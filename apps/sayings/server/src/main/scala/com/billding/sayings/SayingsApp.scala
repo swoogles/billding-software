@@ -19,6 +19,7 @@ object SayingsApp extends HostedApp:
   override val title       = "Sayings"
   override val description = "The funny and sweet things your kids say"
   val access    = Access.SignedIn
+  override val agentTools = SayingsTools.all
   override val agentReads = List(
     AppRead.get("my_families", "My family IDs, names and saying counts.", "/api/families"),
     AppRead.byId("list_sayings", "Sayings for a family id from my_families.")(id => s"/api/families/$id/entries"),

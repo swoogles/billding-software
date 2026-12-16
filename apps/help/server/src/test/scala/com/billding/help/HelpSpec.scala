@@ -59,6 +59,27 @@ object HelpSpec extends ZIOSpecDefault:
         !Push.valid("https://fcm.googleapis.com@example.org/test"), !Push.valid("http://localhost/"),
         Push.valid("https://web.push.apple.com/example"))
     },
+    test("agent offers only check-in choices, records privately and rejects replays") {
+      ZIO.scoped {
+        for
+          ds <- TestDatabase.pool("help")
+          r <- HelpApp.build(ds, vault, context)
+          ctx = com.billding.platform.hosting.AppTool.Context("https://help.example", req => ZIO.scoped(
+            r.runZIO(com.billding.platform.hosting.SignedInUser.claim(req, a.get, None))
+              .flatMap(_.body.asString).mapError(_.getMessage)))
+          options <- HelpTools.all.head.run(ctx, Map.empty)
+          revision = options.fromJson[zio.json.ast.Json.Obj].toOption.get.get("revision").flatMap(_.asString).get
+          args = Map("group" -> "Good", "word" -> "Hopeful", "revision" -> revision)
+          save = HelpTools.all.last
+          bad <- save.run(ctx, args.updated("group", "Down")).either
+          moment <- save.run(ctx, args)
+          replay <- save.run(ctx, args).either
+          mine <- call(r, Method.GET, "/api/me", a)
+          other <- call(r, Method.GET, "/api/me", b)
+        yield assertTrue(!options.contains("friends"), !options.contains("cards"), options.contains("Hopeful"),
+          bad.isLeft, replay.isLeft, moment.contains("Hopeful"), read(mine).moments.size == 1, read(other).moments.isEmpty)
+      }
+    } @@ withDb,
     test("check-ins are private, revisions guard stale writes and invalid choices are rejected") {
       ZIO.scoped {
         for

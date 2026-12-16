@@ -18,6 +18,7 @@ object FeastsApp extends HostedApp:
   override val title       = "Family Feasts"
   override val description = "Our recipes, and the grocery list that goes with them"
   val access    = Access.Members(Set("family"))
+  override val agentTools = FeastsTools.all
   override val agentReads = List(
     AppRead.get("list_recipes", "Family recipes with ingredients, grocery selections and steps.", "/api/recipes"),
     AppRead.byId("get_recipe", "One recipe by id from list_recipes.")(id => s"/api/recipes/$id"),

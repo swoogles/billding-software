@@ -16,6 +16,7 @@ object HelpApp extends HostedApp:
   override val title = "Help"
   override val description = "Private check-ins and a personal library."
   val access = Access.Members(Set.empty)
+  override val agentTools = HelpTools.all
   override val agentReads = List(
     AppRead.field("my_check_ins", "My private check-in history.", "/api/me", "moments"),
     AppRead.field("my_documents", "List my document titles and IDs.", "/api/me", "documents"),

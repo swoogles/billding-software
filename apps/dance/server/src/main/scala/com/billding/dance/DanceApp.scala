@@ -18,6 +18,7 @@ object DanceApp extends HostedApp:
   // Anyone can read the page, so a shared link just works; saving your picks to your account
   // takes signing in (an emailed link or Google is enough). Signed out, picks stay on the device.
   val access    = Access.SignedIn
+  override val agentTools = DanceTools.all
   override val agentReads = List(
     AppRead.data("get_schedule", "Show events, dates, venues and pieces.") {
       import zio.json.*

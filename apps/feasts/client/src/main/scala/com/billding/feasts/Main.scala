@@ -21,7 +21,7 @@ object Main:
     case Home(tag: Option[String], query: String)
     case Tags
     case RecipePage(id: String)
-    case NewRecipe(link: Option[String] = None)
+    case NewRecipe(link: Option[String] = None, review: Boolean = false)
     case NothingShared
     case EditRecipe(id: String)
     case Cook(id: String)
@@ -34,7 +34,10 @@ object Main:
   private def parseRoute(): Route =
     Router.segments() match
       case List("tags")           => Route.Tags
-      case List("recipes", "new") => Route.NewRecipe(Router.param("link"))
+      case List("recipes", "new") =>
+        Router.param("review") match
+          case Some(url) => Route.NewRecipe(Some(url), review = true)
+          case None => Route.NewRecipe(Router.param("link"))
       // Android's Share menu (see share_target in the manifest). Apps put the link in "url" or,
       // more often, inside "text", so any of the three will do.
       case List("share") =>
@@ -52,7 +55,7 @@ object Main:
   private[feasts] def urlOf(route: Route): String = route match
     case Route.Tags           => "/tags"
     case Route.RecipePage(id) => s"/recipes/${Router.encode(id)}"
-    case Route.NewRecipe(l)   => Router.query("/recipes/new", "link" -> l)
+    case Route.NewRecipe(l, review) => Router.query("/recipes/new", (if review then "review" else "link") -> l)
     case Route.NothingShared  => "/share"
     case Route.EditRecipe(id) => s"/recipes/${Router.encode(id)}/edit"
     case Route.Cook(id)       => s"/recipes/${Router.encode(id)}/cook"
@@ -145,7 +148,7 @@ object Main:
           case Route.Home(_, _)     => homePage
           case Route.Tags           => tagsPage
           case Route.RecipePage(id) => recipePage(id)
-          case Route.NewRecipe(l)   => newRecipePage(l)
+          case Route.NewRecipe(l, review) => newRecipePage(l, review)
           case Route.NothingShared  =>
             div(
               h1("Nothing to import"),
@@ -246,7 +249,7 @@ object Main:
     )
 
   /** A new recipe starts on the import screen; the form follows, filled in or empty. */
-  private def newRecipePage(sharedLink: Option[String]): HtmlElement =
+  private def newRecipePage(sharedLink: Option[String], review: Boolean): HtmlElement =
     // None: importing. Some: the form, with what an import found (warnings None when typed by hand).
     val form = Var(Option.empty[(RecipeDraft, Option[List[String]])])
     val home = () => go(Route.Home(None, ""))
@@ -256,7 +259,7 @@ object Main:
           div(
             h1("New recipe"),
             ImportScreen(
-              sharedLink,
+              sharedLink, review,
               (draft, warnings) => { form.set(Some((draft, Some(warnings)))); dom.window.scrollTo(0, 0); true },
               () => form.set(Some((RecipeDraft(""), None))),
             ),
@@ -364,6 +367,10 @@ object Main:
       val ready = Var(!js.isUndefined(dom.window.asInstanceOf[js.Dynamic].ListonicButton))
       div(
         cls := "listonic-wrap",
+        onMountCallback { ctx =>
+          if dom.window.location.hash == "#groceries" then
+            dom.window.requestAnimationFrame(_ => ctx.thisNode.ref.scrollIntoView(false))
+        },
         div(
           cls := "listonic-button",
           dataAttr("items") := items,

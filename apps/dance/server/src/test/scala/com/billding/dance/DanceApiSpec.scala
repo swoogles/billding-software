@@ -17,6 +17,23 @@ object DanceApiSpec extends ZIOSpecDefault:
   private val bill = Some("bill@example.com")
 
   def spec = suite("Dance")(
+    test("agent follows saved pieces, counts rehearsals and links to the player") {
+      val ctx = com.billding.platform.hosting.AppTool.Context("https://dance.example", _ =>
+        ZIO.succeed(Prefs(Set(Butte.Uprising)).toJson))
+      def run(name: String, args: Map[String,String] = Map.empty) = DanceTools.all.find(_.name == name).get.run(ctx, args)
+      val piece = Map("piece" -> "Uprising")
+      for
+        _ <- TestClock.setTime(java.time.Instant.parse("2026-12-16T19:00:00Z"))
+        next <- run("next_rehearsal")
+        count <- run("rehearsals_left", piece)
+        showing <- run("next_showing")
+        player <- run("practice_piece", piece)
+        _ <- TestClock.setTime(java.time.Instant.parse("2027-02-26T19:00:00Z"))
+        last <- run("next_showing")
+      yield assertTrue(next.contains("2026-12-20"), next.contains("Gunnison Arts Center"),
+        count == """{"remaining":6}""", showing.contains("First Showing"), last == "null",
+        player.contains("?piece=uprising#music"))
+    },
     test("anyone signed in, at dance.<domain>") {
       assertTrue(DanceApp.access == Access.SignedIn, DanceApp.subdomain == "dance")
     },

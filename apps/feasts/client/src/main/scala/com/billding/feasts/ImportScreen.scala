@@ -24,7 +24,7 @@ object ImportScreen:
   private final case class Picked(file: dom.File, url: String)
 
   /** `onImport` returns false to stay put (the person kept what they'd typed). */
-  def apply(initialLink: Option[String], onImport: (RecipeDraft, List[String]) => Boolean, onManual: () => Unit): HtmlElement =
+  def apply(initialLink: Option[String], review: Boolean, onImport: (RecipeDraft, List[String]) => Boolean, onManual: () => Unit): HtmlElement =
     val link    = Var(initialLink.getOrElse(""))
     val picked  = Var(List.empty[Picked])
     val reading = Var(Option.empty[String]) // "link" or "photos"
@@ -94,8 +94,9 @@ object ImportScreen:
 
     sectionTag(
       cls := "recipe-import",
-      // A shared link starts reading straight away.
-      onMountCallback(_ => initialLink.foreach(readLink)),
+      // Agent links never start extraction on mount, reload or preview.
+      onMountCallback(_ => if !review then initialLink.foreach(readLink)),
+      if review then p(cls := "hint", "Importing uses paid AI extraction. Review the link before confirming. You can edit the recipe before saving.") else emptyNode,
       onUnmountCallback(_ => picked.now().foreach(p => dom.URL.revokeObjectURL(p.url))),
       label(cls := "import-label", forId := "recipe-link", "Paste a link to the recipe"),
       div(
@@ -105,12 +106,12 @@ object ImportScreen:
           autoCapitalize := "none", spellCheck := false, htmlAttr("autocorrect", com.raquo.laminar.codecs.StringAsIsCodec) := "off",
           disabled <-- busy,
           controlled(value <-- link, onInput.mapToValue --> { v => link.set(v); error.set(None) }),
-          onKeyDown.filter(_.key == "Enter").preventDefault --> (_ => if link.now().trim.nonEmpty && reading.now().isEmpty then readLink(link.now())),
+          onKeyDown.filter(_.key == "Enter").preventDefault --> (_ => if !review && link.now().trim.nonEmpty && reading.now().isEmpty then readLink(link.now())),
         ),
         button(
           typ := "button", cls := "button primary",
           disabled <-- link.signal.combineWith(busy).map((l, b) => l.trim.isEmpty || b),
-          child.text <-- reading.signal.map(r => if r.contains("link") then "Reading…" else "Import"),
+          child.text <-- reading.signal.map(r => if r.contains("link") then "Reading…" else if review then "Confirm paid import" else "Import"),
           onClick --> (_ => readLink(link.now())),
         ),
       ),

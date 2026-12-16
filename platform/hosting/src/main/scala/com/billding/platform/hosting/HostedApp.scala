@@ -40,7 +40,9 @@ trait HostedApp:
     */
   def access: Access
 
-  /** Reads exposed to agents. The host supplies an MCP server unless the app has its own. */
+  /** Operations exposed to agents. The host supplies an MCP server unless the app has its own. */
+  def agentTools: List[AppTool] = Nil
+
   def agentReads: List[AppRead] = Nil
 
   /** Whether an app supplies its own MCP server at `/mcp`. If so, the auth server issues

@@ -43,6 +43,16 @@ object McpAuthSpec extends ZIOSpecDefault:
       ),
     ))
 
+  private val help = new HostedApp:
+    val name = "help"
+    val subdomain = "help"
+    val access = Access.Members(Set("family"))
+    override val agentTools = List(AppTool("record_check_in", "Save", writes = true) { (c, _) =>
+      c.request(Request.post(URL.root / "save", Body.empty))
+    })
+    def routes(context: AppContext) = ZIO.succeed(Routes(Method.POST / "save" -> handler((r: Request) =>
+      Response.json(SignedInUser.email(r).toJson))))
+
   private val notes = new HostedApp:
     val name = "notes"
     val subdomain = "notes"
@@ -79,7 +89,7 @@ object McpAuthSpec extends ZIOSpecDefault:
       store   <- GrantStore.inMemory(grants)
       ids     <- IdentityStore.inMemory()
       client  <- Client.default.build.map(_.get[Client])
-      apps     = List(family, club, notes, bus, nativeApp)
+      apps     = List(family, club, notes, bus, nativeApp, help)
       core    <- CentralAuth.make(host, config, store, ids, client, apps :+ Launcher.registration)
       clients <- CentralAuth.clients(core, client)
       routes  <- Host.build(host, AuthApp(core, clients) :: Launcher(core, host, apps) :: apps, AuthGate(core))
@@ -116,11 +126,11 @@ object McpAuthSpec extends ZIOSpecDefault:
     yield consent
 
   /** Sign-in and consent, then the code: the redirect the client receives. */
-  private def approve(b: Browser, clientId: String, resource: String, email: String) =
+  private def approve(b: Browser, clientId: String, resource: String, email: String, write: String = "no") =
     for
       consent  <- toConsent(b, clientId, resource, email)
       request  <- text(consent).map(RequestField.findFirstMatchIn(_).map(_.group(1)).get)
-      approved <- b.postForm(s"$Auth/oauth/authorize", "request" -> request, "decision" -> "approve")
+      approved <- b.postForm(s"$Auth/oauth/authorize", "request" -> request, "decision" -> "approve", "help_record_check_in" -> write)
     yield location(approved).get
 
   private def query(url: String, name: String) =
@@ -134,10 +144,10 @@ object McpAuthSpec extends ZIOSpecDefault:
       "redirect_uri" -> ClientBack, "code_verifier" -> Verifier, "resource" -> resource)
 
   /** A whole client sign-in: returns (access token, refresh token). */
-  private def tokens(b: Browser, email: String, resource: String) =
+  private def tokens(b: Browser, email: String, resource: String, write: String = "no") =
     for
       clientId   <- register(b)
-      back       <- approve(b, clientId, resource, email)
+      back       <- approve(b, clientId, resource, email, write)
       (_, json)  <- exchange(b, clientId, query(back, "code").get, resource)
     yield (clientId, field(json, "access_token").get, field(json, "refresh_token").get)
 
@@ -165,6 +175,29 @@ object McpAuthSpec extends ZIOSpecDefault:
         answer <- rpc(b, publicUrl, None, "tools/call", """{"name":"timetable","arguments":{}}""")
         invalid <- b.send(Request.post(URL.decode(publicUrl).toOption.get, Body.empty).addHeader("Origin", "https://other.example"))
       yield assertTrue(listed.contains("timetable"), answer.contains("Bus times"), invalid.status == Status.Forbidden)
+    },
+    test("writes require fresh explicit consent, remain scoped to the app and follow grant revocation") {
+      val email = "ana@example.com"
+      val directUrl = "http://help.localhost:8080/mcp"
+      val args = """{"name":"help_record_check_in","arguments":{}}"""
+      for
+        (routes, store) <- world(Map(email -> Set("group:family")))
+        b <- browser(routes)
+        (_, read, _) <- tokens(b, email, root)
+        (client, write, refresh) <- tokens(b, email, root, "yes")
+        (_, direct, _) <- tokens(b, email, directUrl, "yes")
+        hidden <- rpc(b, root, Some(read), "tools/list")
+        blocked <- rpc(b, root, Some(read), "tools/call", args)
+        listed <- rpc(b, root, Some(write), "tools/list")
+        saved <- rpc(b, root, Some(write), "tools/call", args)
+        local <- rpc(b, directUrl, Some(direct), "tools/call", args.replace("help_", ""))
+        (_, refreshed) <- tokenRequest(b, "client_id" -> client, "grant_type" -> "refresh_token", "refresh_token" -> refresh)
+        renewed <- rpc(b, root, field(refreshed, "access_token"), "tools/call", args)
+        _ <- store.remove(email, "group:family")
+        revoked <- rpc(b, root, Some(write), "tools/call", args)
+      yield assertTrue(!hidden.contains("record_check_in"), blocked.contains("unavailable"),
+        listed.contains("help_record_check_in"), saved.contains(email), local.contains(email),
+        renewed.contains(email), revoked.contains("unavailable"))
     },
     test("root reads on native MCP preserve approval checks, with no token, cookie or inherited grant") {
       val schedule = """{"name":"read_app","arguments":{"app":"conference","tool":"schedule"}}"""

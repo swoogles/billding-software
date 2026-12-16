@@ -145,10 +145,11 @@ final case class McpCode(
   scope: Option[String],
   expiresAt: Long,
   nonce: String,
+  writes: Option[Set[String]] = None,
 ) derives JsonCodec
 
 /** What an MCP access or refresh token says: who, through which client, for which app's MCP. */
-final case class McpGrant(email: String, clientId: String, resource: String, scope: Option[String], expiresAt: Long) derives JsonCodec
+final case class McpGrant(email: String, clientId: String, resource: String, scope: Option[String], expiresAt: Long, writes: Option[Set[String]] = None) derives JsonCodec
 
 /** A sign-in link sent to `email`: finishes the sign-in it was asked for (an app, or an MCP
   * authorization to resume), once, before it expires. `browserNonce` is the asking browser's

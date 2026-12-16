@@ -54,7 +54,7 @@ object CentralAuth:
         case Access.SignedIn        => app.grantGroups
         case Access.Public          => Set.empty[String]
       val base = host.publicUrl(app.subdomain)
-      RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp || app.agentReads.nonEmpty)(s"$base${AuthCore.McpPath}"),
+      RegisteredApp(app.name, groups, s"$base${AuthCore.CallbackPath}", Option.when(app.servesMcp || app.agentReads.nonEmpty || app.agentTools.nonEmpty)(s"$base${AuthCore.McpPath}"),
         anyoneSignedIn = app.access == Access.SignedIn, preferredLogin = app.preferredLogin, title = app.title,
         grantGives = app.grantGives, welcomes = app.welcomesByEmail)
     }

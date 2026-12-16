@@ -53,9 +53,19 @@ The host puts every non-public app behind central sign-in, so an app can't forge
 
 For one connection across apps, add **https://billdingsoftware.com/mcp** to a Streamable HTTP MCP client and approve access through central sign-in. This grants read access across the apps available to that account, including later grants. For narrower access, connect to an individual endpoint below.
 
-The root advertises each available read as `<app>_<tool>` through `tools/list`. Ask “What's for lunch at school?” and the agent can call `school_get_lunch_menu` with `{}`. For a recipe, call `feasts_list_recipes` first, then `feasts_get_recipe` with `{"id":"<recipe-id>"}` using an ID from the list. The direct Feasts endpoint uses `get_recipe` with the same arguments.
+To enable writes, authorize the connection again and select **Add family sayings** and/or **Save private Help check-ins**. Both are optional and unchecked. Existing tokens stay read-only, including on refresh. The permissions apply to those two actions only and each app still checks account access. Direct connections offer only their own action.
+
+The root advertises each available tool as `<app>_<tool>` through `tools/list`. Ask “What's for lunch at school?” and the agent can call `school_get_lunch_menu` with `{}`. For a recipe, call `feasts_list_recipes` first, then `feasts_get_recipe` with `{"id":"<recipe-id>"}` using an ID from the list. The direct Feasts endpoint uses `get_recipe` with the same arguments.
 
 Each tool includes a description and a JSON input schema with examples. The directory also works as before. Call `list_apps` with `{}` for endpoint URLs, tool names, root names and schemas, then `read_app` with e.g. `{"app":"cbbus","tool":"northbound_timetable"}`.
+
+Use the prefixed tools directly for these workflows. In `list_apps`, the `tools` array describes these operations separately from the legacy `reads` supported by `read_app`.
+
+- `sayings_add_saying` takes `text`, optional child `speaker` and optional `familyId` (required for multiple memberships). The authenticated member is the submitter. There are no edit or delete tools.
+- `help_check_in_options` returns the user's groups, words and revision. Ask for a group and word one at a time. Once agreed, pass those choices and revision to `help_record_check_in`. A stale revision cannot be replayed.
+- `dance_practice_piece` opens the player paused. `dance_rehearsals_left`, `dance_next_rehearsal` and `dance_next_showing` use the shared schedule. With no piece specified, next rehearsal uses the account's saved choices.
+- `cbbus_next_bus` takes `from` and `to`, for example `Rec Center` and `CBMR`. With permission either can be a `latitude,longitude` string. The RTA GTFS stop coordinates support straight-line proximity, without walking routes, automatic phone location or real-time delays. Opening the plan link imports the trip as the current draft in that browser. Named plans stay intact.
+- `feasts_prepare_import` checks for a matching source URL and returns an existing recipe or a review link. Confirm paid import in Feasts and review before saving. `feasts_prepare_groceries` takes a recipe ID and prepares the checked ingredients. Tap the Listonic button and select the shared Grocery list to finish.
 
 The host discovers apps at build time. After a deployment or a change in access, the next `tools/list` reflects the new set. Clients that cache tools may need a refresh or reconnect. The connection URL stays the same.
 
@@ -73,7 +83,7 @@ The host discovers apps at build time. After a deployment or a change in access,
 | school | https://school.family.billdingsoftware.com/mcp | Lunch menus |
 | traffic | https://traffic.billdingsoftware.com/mcp | A 30-second comparison of three ring-road simulations |
 
-The bus and traffic endpoints are public. The rest, including the root, require OAuth bearer tokens. Clients discover `auth.<domain>` from protected resource metadata, register or use a client metadata document, then request authorization with PKCE and the endpoint URL as the resource. Browser cookies do not authorize MCP calls. Each token works only at its own endpoint. The root checks access again per read, passes the caller's verified identity to the app in process, and accepts only explicitly listed operations.
+The bus and traffic endpoints are public. The rest, including the root, require OAuth bearer tokens. Clients discover `auth.<domain>` from protected resource metadata, register or use a client metadata document, then request authorization with PKCE and the endpoint URL as the resource. Browser cookies do not authorize MCP calls. Each token works only at its own endpoint. The root checks access again per call, passes the caller's verified identity to the app in process, and accepts only explicitly listed operations.
 
 `tools/new-app` generates an `agentReads` entry for the signed-in user's `my_notes` read. Replace it when replacing the starter notes model. The host publishes each declared read on the direct server, in the directory and as a prefixed root tool. Use fixed data or reviewed GET handlers with ownership checks. For a custom server set `servesMcp = true` and declare only its safe, no-argument root reads with `AppRead.native`. Run `sbt host/test platformAuth/test` to check registration and OAuth.
 

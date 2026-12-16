@@ -1,0 +1,28 @@
+package com.billding.feasts
+
+import com.billding.platform.hosting.AppTool
+import zio.*
+import zio.http.Method
+import zio.json.*
+import zio.test.*
+
+object FeastsToolsSpec extends ZIOSpecDefault:
+  def spec = suite("Feasts tools")(
+    test("only reads the cookbook, checks duplicates, and prepares review and grocery links") {
+      val recipe = Recipe("r1", "Soup", ingredients = List(Ingredient("a", "Carrots"), Ingredient("b", "Salt", onList = false)),
+        sourceUrl = Some("https://example.org/soup"))
+      val ctx = AppTool.Context("https://feasts.example", req =>
+        if req.method != Method.GET then ZIO.fail("unexpected paid call")
+        else req.path.encode match
+          case "/api/recipes" => ZIO.succeed(List(recipe).toJson)
+          case "/api/recipes/r1" => ZIO.succeed(recipe.toJson)
+          case _ => ZIO.fail("unexpected request"))
+      for
+        found <- FeastsTools.all.head.run(ctx, Map("url" -> "https://example.org/soup#steps"))
+        review <- FeastsTools.all.head.run(ctx, Map("url" -> "https://example.org/rice?a=1&b=2"))
+        list <- FeastsTools.all.last.run(ctx, Map("id" -> "r1"))
+      yield assertTrue(found.contains("existing"), !found.contains("reviewUrl"),
+        review.contains("/recipes/new?review="), review.contains("%26"), !review.contains("?link="),
+        list.contains("#groceries"), list.contains("Carrots"), !list.contains("Salt"))
+    },
+  )

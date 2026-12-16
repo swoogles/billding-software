@@ -15,6 +15,7 @@ object CbBusApp extends HostedApp:
   override val title       = "CB Buses"
   override val description = "Crested Butte bus times and trip planning, offline"
   val access    = Access.Public
+  override val agentTools = CbBusTools.all
   override val agentReads = List(
     AppRead.data("northbound_timetable", "Scheduled departures by stop toward Crested Butte, Mountain time.")(timetable(crestedbutte.RTA.Northbound.fullSchedule)),
     AppRead.data("southbound_timetable", "Scheduled departures by stop toward Gunnison, Mountain time.")(timetable(crestedbutte.RTA.Southbound.fullSchedule)),
@@ -24,7 +25,9 @@ object CbBusApp extends HostedApp:
     import zio.json.*
     import zio.json.ast.Json
     route.routeWithTimes.allStops.toList.map { stop =>
-      Json.Obj("stop" -> Json.Str(s"${stop.location.name} ${stop.location.altName}".trim),
+      val point = crestedbutte.RtaStops.point(stop.location, route.componentName == crestedbutte.RTA.Southbound.componentName)
+      Json.Obj("stopId" -> Json.Str(point.id), "latitude" -> Json.Num(point.gps.latitude),
+        "longitude" -> Json.Num(point.gps.longitude), "stop" -> Json.Str(s"${stop.location.name} ${stop.location.altName}".trim),
         "times" -> Json.Arr(Chunk.fromIterable(stop.times.map(t => Json.Str(t.toString)))))
     }.toJson
 

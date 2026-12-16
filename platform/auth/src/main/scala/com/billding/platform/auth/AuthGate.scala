@@ -39,7 +39,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
     Routes(
       RoutePattern.any -> Handler.fromFunctionHandler[Request] { request =>
         val path = request.path.encode
-        def forwardAs(result: UIO[Either[Response, String]]) =
+        def forwardAs(result: UIO[Either[Response, String]], writes: Set[String] = Set.empty) =
           Handler.fromZIO(result.flatMap {
             case Right(email) =>
               // The GitHub account linked to this person, if any, so apps can prefer it.
@@ -55,7 +55,10 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             case Left(denied) => ZIO.succeed(Left(denied))
           }).flatMap {
             case Right((email, githubLogin, granted)) =>
-              appRoutes.contramap[Request](SignedInUser.claim(_, email, githubLogin, granted, admin = core.isAdmin(email))).mapZIO { response =>
+              appRoutes.contramap[Request] { original =>
+                val verified = SignedInUser.claim(original, email, githubLogin, granted, admin = core.isAdmin(email))
+                if writes.isEmpty then verified else verified.addHeader(SignedInUser.McpWritesHeader, writes.mkString(","))
+              }.mapZIO { response =>
                 // The app says this person is waiting for it: note it for the admin page.
                 if response.headers.get(SignedInUser.AccessRequestHeader).isEmpty then ZIO.succeed(response)
                 else
@@ -70,7 +73,10 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             Handler.succeed(resourceMetadata(resource))
           case Some(resource) if path == McpPath || path.startsWith(s"$McpPath/") =>
             if request.method == Method.OPTIONS then Handler.succeed(Web.cors(Response.status(Status.NoContent)))
-            else forwardAs(checkBearer(request, registered, resource)).map(Web.cors)
+            else Handler.fromZIO(checkBearer(request, registered, resource)).flatMap {
+              case Left(response) => Handler.succeed(response)
+              case Right(grant) => forwardAs(ZIO.succeed(Right(grant.email)), grant.writes.getOrElse(Set.empty))
+            }.map(Web.cors)
           case _ =>
             path match
               case CallbackPath => Handler.fromZIO(callback(request, registered))
@@ -106,7 +112,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
   /** An MCP call: a bearer token issued for exactly this app's MCP URL, unexpired, from someone
     * who (still) has a grant for the app.
     */
-  private def checkBearer(request: Request, app: RegisteredApp, resource: String): UIO[Either[Response, String]] =
+  private def checkBearer(request: Request, app: RegisteredApp, resource: String): UIO[Either[Response, McpGrant]] =
     val metadataUrl = resource.stripSuffix(McpPath) + ResourceMetaPath + McpPath
     def unauthorized(error: Option[String]) =
       Response.status(Status.Unauthorized).addHeader(Header.Custom(
@@ -126,7 +132,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             case Right(grant) if grant.expiresAt < t => ZIO.succeed(Left(unauthorized(Some("the token expired"))))
             case Right(grant) =>
               core.allows(grant.email, app)
-                .map(allowed => if allowed then Right(grant.email) else Left(Web.jsonError(Status.Forbidden, "insufficient_scope", "access was revoked")))
+                .map(allowed => if allowed then Right(grant) else Left(Web.jsonError(Status.Forbidden, "insufficient_scope", "access was revoked")))
                 .catchAll(_ => ZIO.succeed(Left(Web.jsonError(Status.ServiceUnavailable, "temporarily_unavailable", "couldn't check access"))))
         }
 

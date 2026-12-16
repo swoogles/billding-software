@@ -283,6 +283,24 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   private def text(form: Form, name: String) =
     form.get(name).fold(ZIO.succeed(""))(_.asChunk.map(c => new String(c.toArray, "UTF-8").trim))
 
+  private def addSaying(request: Request) =
+    for
+      in <- body[NewSaying](request)
+      (id, email) <- member(in.familyId, request)
+      saying = in.text.trim
+      _ <- refuse(Status.BadRequest, "Supply 1–5000 characters.").when(saying.isEmpty || saying.length > 5000)
+      family <- families.family(id).someOrFail(IllegalStateException("family vanished"))
+      kid <- in.speaker match
+        case Some(n) =>
+          family.kids.filter(k => k.name.equalsIgnoreCase(n.trim) || k.id.toString == n) match
+            case List(k) => ZIO.some(k.id)
+            case _ => refuse(Status.BadRequest, "Choose a child in this family.")
+        case None => ZIO.succeed(Option.when(family.kids.size == 1)(family.kids.head.id))
+      now <- Clock.instant
+      author = nameFrom(email)
+      entry <- store.add(id, kid, saying, email, author, now, Nil)
+    yield Response.json(Map("id" -> entry.toString, "submitter" -> author).toJson).status(Status.Created)
+
   private def add(raw: String, request: Request) =
     for
       (id, me) <- member(raw, request)
@@ -356,6 +374,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       me(r).flatMap(families.familiesOf).flatMap(fs => ZIO.foreach(fs)(f =>
         store.count(f.id).map(n => RefView(f.id.toString, f.name, n)))).map(rows => Response.json(rows.toJson))
     }),
+    Method.POST / "api" / "sayings" -> handler((r: Request) => handle("sayings-add")(addSaying(r))),
     Method.GET / "api" / "me"                         -> handler((r: Request) => handle("sayings-me")(whoAmI(r))),
     Method.POST / "api" / "families"                  -> handler((r: Request) => handle("sayings-family")(createFamily(r))),
     Method.PUT / "api" / "families" / string("f")     -> handler((f: String, r: Request) => handle("sayings-family")(renameFamily(f, r))),
@@ -404,6 +423,7 @@ object Api:
   final case class RefView(id: String, name: String, count: Int) derives JsonCodec
   final case class SharesView(seeing: List[RefView], sharingWith: List[RefView]) derives JsonCodec
 
+  final case class NewSaying(familyId: String, text: String, speaker: Option[String]) derives JsonCodec
   final case class NewKid(name: String, birthDate: Option[String] = None) derives JsonCodec
   final case class NewFamily(name: String, kids: List[NewKid] = Nil) derives JsonCodec
   final case class Rename(name: String) derives JsonCodec
@@ -412,4 +432,5 @@ object Api:
 
   /** A first name from an email: "jane.doe@…" is "Jane", "bill@…" is "Bill". */
   def nameFrom(email: String): String =
-    email.takeWhile(c => c != '@' && c != '.' && c != '+').capitalize
+    if Set("billfrasure@gmail.com", "bill@billdingsoftware.com")(com.billding.platform.hosting.Emails.canonical(email)) then "Bill"
+    else email.takeWhile(c => c != '@' && c != '.' && c != '+').capitalize
