@@ -76,7 +76,7 @@ object Notes:
         f"server/src/main/scala/{path}/{cls}App.scala": f'''package {pkg}
 
 import com.billding.platform.db.{{UserDocs, database}}
-import com.billding.platform.hosting.{{Access, AppContext, HostedApp}}
+import com.billding.platform.hosting.{{Access, AppContext, AppRead, HostedApp}}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -91,6 +91,11 @@ object {cls}App extends HostedApp:
   override val description = "{s(desc)}"
   // Anyone signed in. Access.Members(Set("family")) keeps it to a group; Access.Public needs no sign-in.
   val access    = Access.SignedIn
+
+  // The host publishes these reads on this app and the root MCP endpoint.
+  override val agentReads = List(
+    AppRead.field("my_notes", "List my saved notes in this app.", "/api/me", "items"),
+  )
 
   val web = WebApp(
     folder          = "{app}",
@@ -131,6 +136,14 @@ object {cls}Spec extends ZIOSpecDefault:
   private val withDb = if TestDatabase.available then TestAspect.identity else TestAspect.ignore
 
   def spec = suite("{title}")(
+    test("MCP exposes my saved items") {{
+      val reads = {cls}App.agentReads
+      val items = reads.head.source match
+        case com.billding.platform.hosting.AppRead.Source.Get("/api/me", select) =>
+          Notes(List("milk")).toJsonAST.toOption.flatMap(select).map(_.toJson)
+        case _ => None
+      assertTrue(reads.map(_.name) == List("my_notes"), items.contains("""["milk"]"""))
+    }},
     test("the page is the app's") {{
       for body <- {cls}App.web.page.body.asString
       yield assertTrue(body.contains("<title>{s(title)}</title>"))

@@ -41,15 +41,24 @@ object AgentAppsSpec extends ZIOSpecDefault:
             routes.runZIO(request).flatMap(_.body.asString)
           for
             body <- call(rpc("tools/list"))
-            names = body.fromJson[Json.Obj].toOption.flatMap(_.get("result")).flatMap(_.asObject)
-              .flatMap(_.get("tools")).flatMap(_.asArray).toList.flatten.flatMap(_.asObject.flatMap(_.get("name")).flatMap(_.asString))
-            data <- ZIO.foreach(app.agentReads.collect { case r if r.source.isInstanceOf[AppRead.Source.Data] => r }) { read =>
-              call(rpc("tools/call", s"""{"name":"${read.name}","arguments":{}}""")).map { response =>
+            tools = body.fromJson[Json.Obj].toOption.flatMap(_.get("result")).flatMap(_.asObject)
+              .flatMap(_.get("tools")).flatMap(_.asArray).toList.flatten.flatMap(_.asObject)
+            names = tools.flatMap(_.get("name").flatMap(_.asString))
+            reads = if app.name == Launcher.Name then
+              apps.flatMap(a => a.agentReads.map(r => (s"${a.name}_${r.name}", r)))
+            else app.agentReads.map(r => r.name -> r)
+            data <- ZIO.foreach(reads.collect { case (name, r) if r.source.isInstanceOf[AppRead.Source.Data] => name }) { name =>
+              call(rpc("tools/call", s"""{"name":"$name","arguments":{}}""")).map { response =>
                 assertTrue(response.contains("content"), !response.contains("\"isError\":true"), !response.contains("unavailable"))
               }
             }
-            expected = if app.name == Launcher.Name then List("list_apps", "read_app") else app.agentReads.map(_.name)
-          yield data.foldLeft(assertTrue(names.sorted == expected.sorted, names.nonEmpty))(_ && _)
+            expected = reads.map(_._1) ++ (if app.name == Launcher.Name then List("list_apps", "read_app") else Nil)
+            documented = tools.forall { t =>
+              t.get("description").flatMap(_.asString).exists(_.nonEmpty) &&
+              t.get("annotations").flatMap(_.asObject).flatMap(_.get("readOnlyHint")).contains(Json.Bool(true)) &&
+              t.get("inputSchema").flatMap(_.asObject).flatMap(_.get("examples")).flatMap(_.asArray).exists(_.nonEmpty)
+            }
+          yield data.foldLeft(assertTrue(names.sorted == expected.sorted, names.nonEmpty, documented))(_ && _)
         }
       yield assertTrue(apps.forall(_.agentReads.nonEmpty)) && TestResult.all(checks*)
     },

@@ -53,9 +53,11 @@ The host puts every non-public app behind central sign-in, so an app can't forge
 
 For one connection across apps, add **https://billdingsoftware.com/mcp** to a Streamable HTTP MCP client and approve access through central sign-in. This grants read access across the apps available to that account, including later grants. For narrower access, connect to an individual endpoint below.
 
-1. Call `list_apps` with `{}` to discover available apps, endpoint URLs and read tools.
-2. Call `read_app` with an app ID and tool, for example `{"app":"cbbus","tool":"northbound_timetable"}`.
-3. When a tool requires an ID, get it from the corresponding list first. For example, use `{"app":"feasts","tool":"get_recipe","id":"<recipe-id>"}`. On the direct endpoint call `get_recipe` with just `{"id":"<recipe-id>"}`.
+The root advertises each available read as `<app>_<tool>` through `tools/list`. Ask “What's for lunch at school?” and the agent can call `school_get_lunch_menu` with `{}`. For a recipe, call `feasts_list_recipes` first, then `feasts_get_recipe` with `{"id":"<recipe-id>"}` using an ID from the list. The direct Feasts endpoint uses `get_recipe` with the same arguments.
+
+Each tool includes a description and a JSON input schema with examples. The directory also works as before. Call `list_apps` with `{}` for endpoint URLs, tool names, root names and schemas, then `read_app` with e.g. `{"app":"cbbus","tool":"northbound_timetable"}`.
+
+The host discovers apps at build time. After a deployment or a change in access, the next `tools/list` reflects the new set. Clients that cache tools may need a refresh or reconnect. The connection URL stays the same.
 
 | App ID | Direct endpoint | Tools available through the root |
 |---|---|---|
@@ -73,7 +75,7 @@ For one connection across apps, add **https://billdingsoftware.com/mcp** to a St
 
 The bus and traffic endpoints are public. The rest, including the root, require OAuth bearer tokens. Clients discover `auth.<domain>` from protected resource metadata, register or use a client metadata document, then request authorization with PKCE and the endpoint URL as the resource. Browser cookies do not authorize MCP calls. Each token works only at its own endpoint. The root checks access again per read, passes the caller's verified identity to the app in process, and accepts only explicitly listed operations.
 
-To add agent support, declare `agentReads` on the app. The host creates the direct server and adds those reads to the directory. Use fixed data or reviewed GET handlers with ownership checks. For a custom server set `servesMcp = true` and declare only its safe, no-argument root reads with `AppRead.native`. Run `sbt host/test platformAuth/test` to check registration and OAuth.
+`tools/new-app` generates an `agentReads` entry for the signed-in user's `my_notes` read. Replace it when replacing the starter notes model. The host publishes each declared read on the direct server, in the directory and as a prefixed root tool. Use fixed data or reviewed GET handlers with ownership checks. For a custom server set `servesMcp = true` and declare only its safe, no-argument root reads with `AppRead.native`. Run `sbt host/test platformAuth/test` to check registration and OAuth.
 
 Settings are listed in `.env.example`.
 

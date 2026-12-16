@@ -175,8 +175,11 @@ object McpAuthSpec extends ZIOSpecDefault:
         (_, a, _) <- tokens(ana, "ana@example.com", root)
         (_, b, _) <- tokens(bob, "bob@example.com", root)
         (yes, no) <- rpc(ana, root, Some(a), "tools/call", schedule).zipPar(rpc(bob, root, Some(b), "tools/call", schedule))
+        alias = """{"name":"conference_schedule","arguments":{}}"""
+        approved <- rpc(ana, root, Some(a), "tools/call", alias)
+        refused <- rpc(bob, root, Some(b), "tools/call", alias)
         write <- rpc(ana, root, Some(a), "tools/call", schedule.replace("schedule", "schedule_topic"))
-      yield assertTrue(yes.contains("Lunch"), no.contains("403"), write.contains("unavailable"))
+      yield assertTrue(yes.contains("Lunch"), approved.contains("Lunch"), refused.contains("403"), no.contains("403"), write.contains("unavailable"))
     },
     test("the root and direct servers enforce audience, tool allowlists, identity and revocation") {
       val mine = """{"name":"read_app","arguments":{"app":"notes","tool":"mine"}}"""
@@ -187,6 +190,12 @@ object McpAuthSpec extends ZIOSpecDefault:
         consent <- register(b).flatMap(id => toConsent(b, id, root, "ana@example.com")).flatMap(text)
         (_, token, _) <- tokens(b, "ana@example.com", root)
         (_, direct, _) <- tokens(b, "ana@example.com", privateUrl)
+        alias = """{"name":"notes_get_note","arguments":{"id":"note-123"}}"""
+        tools <- rpc(b, root, Some(token), "tools/list")
+        found <- rpc(b, root, Some(token), "tools/call", alias)
+        invalid <- rpc(b, root, Some(token), "tools/call", alias.replace("note-123", "../mine"))
+        wrongType <- rpc(b, root, Some(token), "tools/call", alias.replace("\"note-123\"", "123"))
+        extra <- rpc(b, root, Some(token), "tools/call", alias.replace("notes_get_note", "notes_mine"))
         index <- rpc(b, root, Some(token), "tools/call", list)
         read <- rpc(b, root, Some(token), "tools/call", mine)
         note <- rpc(b, privateUrl, Some(direct), "tools/call", """{"name":"get_note","arguments":{"id":"note-123"}}""")
@@ -195,9 +204,14 @@ object McpAuthSpec extends ZIOSpecDefault:
         cross <- callMcp(b, privateUrl, Some(token))
         reverse <- callMcp(b, root, Some(direct))
         _ <- store.remove("ana@example.com", "group:family")
+        remaining <- rpc(b, root, Some(token), "tools/list")
+        cached <- rpc(b, root, Some(token), "tools/call", alias)
         after <- rpc(b, root, Some(token), "tools/call", list)
         denied <- rpc(b, root, Some(token), "tools/call", mine)
       yield assertTrue(consent.contains("across the apps"), index.contains(privateUrl), index.contains(publicUrl),
+        tools.contains("notes_get_note"), index.contains("notes_get_note"), found.contains("note-123"),
+        invalid.contains("valid id"), wrongType.contains("isError"), extra.contains("Unexpected argument"),
+        !remaining.contains("notes_get_note"), cached.contains("unavailable"),
         !index.contains(ClubMcp), read.contains("ana@example.com"), note.contains("note-123"),
         badId.contains("valid id"), unknown.contains("unavailable"), cross.status == Status.Unauthorized,
         reverse.status == Status.Unauthorized, !after.contains(privateUrl), denied.contains("unavailable"))
