@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Actions, AllApps, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -193,7 +193,6 @@ object Main:
             if in then SignOut.link(cls := "button", "Sign out")
             else Button.link(SignIn.href, "Sign in")
           },
-          AllApps.link(cls := "button"),
         ),
       ),
     )

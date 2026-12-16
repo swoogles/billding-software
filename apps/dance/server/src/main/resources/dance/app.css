@@ -4,9 +4,9 @@
   :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3; }
 }
 
-/* Share sits at the right edge of the bar and the video rows. */
+/* Share sits at the right edge of video rows. */
 .bar .bar-links { gap: 1rem; }
-.bar .share-app-copied, .video .share-app-copied { left: auto; right: 0; transform: none; }
+.video .share-app-copied { left: auto; right: 0; transform: none; }
 
 .butte h2:where(:not(.todos h2)) { margin: 1.6rem 0 0.5rem; font-size: 1.15rem; }
 

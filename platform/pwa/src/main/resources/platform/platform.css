@@ -97,6 +97,9 @@ label.check input { width: auto; min-height: 0; }
 .page-foot { max-width: 36rem; margin: 0 auto; padding: 0 1rem calc(1.5rem + var(--safe-bottom)); font-size: 0.85rem; color: var(--muted); }
 .offline-status { display: flex; align-items: center; gap: 0.6rem; }
 .bar .link { white-space: nowrap; }
+/* Keep All apps in reach when a pending update needs an extra row on a phone. */
+.bar:has(.update-app) { flex-wrap: wrap; row-gap: 0; }
+.bar:has(.update-app) .bar-links { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 0.25rem; }
 @media (max-width: 420px) { .bar { gap: 0.5rem; padding-left: 0.75rem; padding-right: 0.75rem; } .bar-links { gap: 0.65rem; } }
 
 /* Undo (platform/client): the bar along the bottom after a delete. */

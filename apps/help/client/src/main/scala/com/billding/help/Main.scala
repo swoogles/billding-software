@@ -250,7 +250,7 @@ object Main:
           }, action("Add a friend")(friend(s))),
         Settings.section("Feeling words",
           div(cls := "word-groups", s.library.branches.zipWithIndex.map((b, i) => action(b.label)(words(s, b, i))))),
-        Settings.section("Account", Actions(AllApps.link(cls := "button"), SignOut.link(cls := "button", "Sign out"))),
+        Settings.section("Account", Actions(SignOut.link(cls := "button", "Sign out"))),
         messages,
       )
     }))

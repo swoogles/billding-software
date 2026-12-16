@@ -30,6 +30,21 @@ object HelpE2eSpec extends ZIOSpecDefault:
     }
 
   def spec = suite("Help on a phone")(
+    test("All apps is visible in the narrow header and Sign out stays in Settings") {
+      withPhone { (page, base) =>
+        page.setViewportSize(320, 568)
+        page.navigate(base)
+        val link = page.locator("header a[href='/auth/apps']")
+        link.waitFor()
+        def fits = page.locator("header").evaluate("bar => bar.scrollWidth <= bar.clientWidth") == true
+        val visible = link.innerText() == "All apps" && fits
+        link.evaluate("""a => a.insertAdjacentHTML('beforebegin', '<button class="update-app">Update app</button>')""")
+        val withUpdate = fits
+        page.locator(".settings-open").click()
+        page.locator(".settings").getByText("Sign out").waitFor()
+        assertTrue(visible, withUpdate, page.locator("a[href='/auth/apps']").count() == 1)
+      }
+    },
     test("choose one phone number, review it and save only the edited friend") {
       withPhone { (page, base) =>
         page.navigate(base)

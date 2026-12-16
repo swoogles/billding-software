@@ -37,7 +37,7 @@ object AppBar:
   def visitors(name: String, signedIn: Signal[Boolean], extra: Modifier[HtmlElement]*): HtmlElement =
     bar(wordmark(name), Val(true), signedIn, signInOffered = true, extra)
 
-  /** For apps that put All apps and account links in their Settings sheet. */
+  /** For apps that put sign-in and sign-out in Settings. All apps stays in the bar. */
   def compact(name: String, settings: Settings): HtmlElement =
     frame(wordmark(name), Val(true), Seq(settings))
 
@@ -50,7 +50,6 @@ object AppBar:
     wordmark: HtmlElement, canUpdate: Signal[Boolean], signedIn: Signal[Boolean], signInOffered: Boolean, extra: Seq[Modifier[HtmlElement]],
   ): HtmlElement =
     frame(wordmark, canUpdate, extra,
-      AllApps.link(cls := "link"),
       child <-- signedIn.map {
         case true                   => SignOut.link(cls := "link", "Sign out")
         case false if signInOffered => a(href := SignIn.href, cls := "link", "Sign in")
@@ -72,6 +71,7 @@ object AppBar:
         ShareApp.button,
         Pwa.Offline.updateButton(canUpdate),
         extra.filterNot(_.isInstanceOf[Settings]),
+        AllApps.link(cls := "link"),
         links,
       ),
     )
