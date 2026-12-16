@@ -219,7 +219,8 @@ object McpAuthSpec extends ZIOSpecDefault:
       yield assertTrue(anon.status == Status.Unauthorized, foreign.status == Status.Forbidden,
         bad.status == Status.BadRequest, stale.status == Status.BadRequest,
         !hidden.contains("get_my_location"), denied.contains("unavailable"), listed.contains("get_my_location"),
-        found.contains("38.5"), missing.contains("No recent fix"), updated.status == Status.Ok,
+        found.contains("38.5"), missing.contains("No recent fix for b…@example.com"),
+        !missing.contains("bob@example.com"), !missing.contains("38.5"), updated.status == Status.Ok,
         current.contains("38.6"), !current.contains("38.5"), gone.contains("No recent fix"),
         replay.status == Status.Conflict, cannotRepeat.status == Status.Conflict, expired.contains("No recent fix"))
     },

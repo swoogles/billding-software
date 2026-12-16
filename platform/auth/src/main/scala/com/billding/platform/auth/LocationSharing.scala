@@ -145,6 +145,9 @@ private[auth] object LocationSharing:
   private def page(owner: String, slot: Slot, host: HostConfig, here: Boolean, enabled: Boolean): Response =
     Web.page("Location sharing",
       s"""<p>Signed in as <strong>${Web.escape(owner)}</strong></p>
+         |<a class="button" href="${AuthCore.LogoutPath}?next=location">Sign out</a>
+         |<p class="muted">Use the same account as your agent. Signing out pauses updates here.
+         |To remove the latest location and disable sharing, choose “Stop and clear location” first.</p>
          |<p>Share your precise location with your authorized agents. Only the latest fix is kept
          |in server memory. It expires after 10 minutes or when the session ends.</p>
          |<p class="notice" role="status" id="status" data-version="${slot.version}" data-clear="${slot.clearKey}"

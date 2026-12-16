@@ -81,7 +81,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
           case _ =>
             path match
               case CallbackPath => Handler.fromZIO(callback(request, registered))
-              case LogoutPath   => Handler.succeed(logout(registered))
+              case LogoutPath   => Handler.succeed(logout(registered, request))
               // Signed in: straight back. Not: sign-in returns here, and then back.
               case SignInPath   =>
                 Handler.fromZIO(check(request, registered).map {
@@ -209,8 +209,9 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
     }
 
   /** Signs out everywhere, naming the app so "Sign in again" comes back to it. */
-  private def logout(app: RegisteredApp): Response =
-    Web.redirect(s"${core.authUrl}/logout?app=${Web.encode(app.name)}").addCookie(Web.clearCookie(SessionCookie, core.secureCookies))
+  private def logout(app: RegisteredApp, request: Request): Response =
+    val next = if app.name == Launcher.Name && Web.query(request, "next").contains("location") then "&next=location" else ""
+    Web.redirect(s"${core.authUrl}/logout?app=${Web.encode(app.name)}$next").addCookie(Web.clearCookie(SessionCookie, core.secureCookies))
 
   private def forbidden(email: String, app: RegisteredApp): Response =
     Web.page(

@@ -382,6 +382,10 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
     * whose own sign-in then returns them to it; otherwise to the launcher.
     */
   private def logout(request: Request): Response =
-    val again = Web.query(request, "app").flatMap(core.frontPage).orElse(core.launcherUrl).getOrElse("/")
+    val app = Web.query(request, "app")
+    val again =
+      if app.contains(Launcher.Name) && Web.query(request, "next").contains("location") then
+        core.launcherUrl.map(_ + "auth/location").getOrElse("/")
+      else app.flatMap(core.frontPage).orElse(core.launcherUrl).getOrElse("/")
     Web.page("Signed out", s"""<p>You're signed out.</p><a class="button" href="${Web.escape(again)}">Sign in again</a>""")
       .addCookie(Web.clearCookie(CentralCookie, core.secureCookies))

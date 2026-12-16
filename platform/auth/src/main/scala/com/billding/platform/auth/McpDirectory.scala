@@ -113,8 +113,9 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
       for
         who <- caller.get.flatMap(u => ZIO.fromOption(u.filter(_.location)).orElseFail(unavailable))
         now <- core.now
+        account = who.email.take(1) + "…" + who.email.dropWhile(_ != '@')
         fix <- ZIO.fromOption(core.locations.latest(who.email, now))
-          .orElseFail(ToolError(s"No recent fix. Share a location at ${config.publicUrl("")}/auth/location"))
+          .orElseFail(ToolError(s"No recent fix for $account. Use that account at ${config.publicUrl("")}/auth/location"))
       yield fix.toJson
     }
 

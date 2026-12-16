@@ -425,6 +425,25 @@ object CentralAuthSpec extends ZIOSpecDefault:
         location(again).contains(s"$Home/"),
       )
     },
+    test("signing out from location sharing lets another account return to that page") {
+      val url = s"$Home/auth/location"
+      for
+        (routes, _) <- world(Map.empty)
+        b <- browser(routes)
+        _ <- signIn(b, Home, "first@example.com")
+        page <- b.browse(url).flatMap(pair => text(pair._1))
+        out <- b.browse(s"$Home/auth/logout?next=location").flatMap(pair => text(pair._1))
+        login <- b.browse(url).flatMap(pair => text(pair._1))
+        pending = PendingField.findFirstMatchIn(login).get.group(1)
+        after <- b.postForm(s"$Auth/dev-login", "email" -> "second@example.com", "pending" -> pending)
+        (landed, path) <- b.browse(location(after).get)
+        body <- text(landed)
+        unsafe <- b.get(s"$Auth/logout?app=launcher&next=https://evil.example").flatMap(text)
+      yield assertTrue(page.contains("""href="/auth/logout?next=location">Sign out"""),
+        out.contains(s"""href="$url">Sign in again"""), path.last == url,
+        body.contains("second@example.com"), !body.contains("first@example.com"),
+        unsafe.contains(s"""href="$Home/">Sign in again"""))
+    },
     test("signing out of an app and in again returns to that app") {
       for
         (routes, _)    <- world(Map("wife@example.com" -> Set("group:family")))
