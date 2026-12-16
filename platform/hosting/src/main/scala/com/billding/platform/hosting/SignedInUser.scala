@@ -11,6 +11,7 @@ object SignedInUser:
   val HeaderName       = "X-Billding-Email"
   val GitHubLoginHeader = "X-Billding-GitHub-Login"
   val GrantedHeader     = "X-Billding-Granted"
+  val McpLocationHeader = "X-Billding-Mcp-Location"
   val McpWritesHeader = "X-Billding-Mcp-Writes"
   val AdminHeader       = "X-Billding-Admin"
   /** Set by an app on a response to say this person is waiting for access it can't give itself
@@ -42,7 +43,7 @@ object SignedInUser:
 
   /** The request with every identity header removed. */
   def stripClaims(request: Request): Request =
-    request.removeHeader(McpWritesHeader).removeHeader(HeaderName).removeHeader(GitHubLoginHeader).removeHeader(GrantedHeader).removeHeader(AdminHeader)
+    request.removeHeader(McpLocationHeader).removeHeader(McpWritesHeader).removeHeader(HeaderName).removeHeader(GitHubLoginHeader).removeHeader(GrantedHeader).removeHeader(AdminHeader)
 
   /** What the gate adds to a request it lets through. */
   def claim(request: Request, email: String, githubLogin: Option[String], granted: Boolean = false, admin: Boolean = false): Request =

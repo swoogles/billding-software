@@ -87,6 +87,13 @@ The bus and traffic endpoints are public. The rest, including the root, require 
 
 `tools/new-app` generates an `agentReads` entry for the signed-in user's `my_notes` read. Replace it when replacing the starter notes model. The host publishes each declared read on the direct server, in the directory and as a prefixed root tool. Use fixed data or reviewed GET handlers with ownership checks. For a custom server set `servesMcp = true` and declare only its safe, no-argument root reads with `AppRead.native`. Run `sbt host/test platformAuth/test` to check registration and OAuth.
 
+### Optional location sharing
+
+- In CB Buses, **Use my location** selects the nearest stop by straight-line distance entirely on the device. Manual stop selection still works without GPS.
+- For agents, open [Location sharing](https://billdingsoftware.com/auth/location) from the launcher or **Share with agents** in Bus. Choose **Share once** or **Share for 1 hour**. The latter refreshes every two minutes while the page is visible. Switching apps or locking the screen pauses updates. Reloading or closing ends updates from that tab.
+- Only the latest fix and its accuracy are held in server memory. They expire after ten minutes or at session end, whichever comes first. A restart clears them. **Stop and clear location** invalidates active updates across devices. An agent may keep results it has already received.
+- Authorize the root MCP connection with **Read my latest precise location when I share it** to enable `get_my_location`. This is off by default, independent of write permissions. The agent can use the returned latitude and longitude for `cbbus_next_bus`. The public Bus server cannot retrieve account locations.
+
 Settings are listed in `.env.example`.
 
 ## Adding an app

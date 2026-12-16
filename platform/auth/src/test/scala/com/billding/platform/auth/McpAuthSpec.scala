@@ -126,11 +126,11 @@ object McpAuthSpec extends ZIOSpecDefault:
     yield consent
 
   /** Sign-in and consent, then the code: the redirect the client receives. */
-  private def approve(b: Browser, clientId: String, resource: String, email: String, write: String = "no") =
+  private def approve(b: Browser, clientId: String, resource: String, email: String, write: String = "no", locationAccess: String = "no") =
     for
       consent  <- toConsent(b, clientId, resource, email)
       request  <- text(consent).map(RequestField.findFirstMatchIn(_).map(_.group(1)).get)
-      approved <- b.postForm(s"$Auth/oauth/authorize", "request" -> request, "decision" -> "approve", "help_record_check_in" -> write)
+      approved <- b.postForm(s"$Auth/oauth/authorize", "request" -> request, "decision" -> "approve", "help_record_check_in" -> write, "location" -> locationAccess)
     yield location(approved).get
 
   private def query(url: String, name: String) =
@@ -144,10 +144,10 @@ object McpAuthSpec extends ZIOSpecDefault:
       "redirect_uri" -> ClientBack, "code_verifier" -> Verifier, "resource" -> resource)
 
   /** A whole client sign-in: returns (access token, refresh token). */
-  private def tokens(b: Browser, email: String, resource: String, write: String = "no") =
+  private def tokens(b: Browser, email: String, resource: String, write: String = "no", locationAccess: String = "no") =
     for
       clientId   <- register(b)
-      back       <- approve(b, clientId, resource, email, write)
+      back       <- approve(b, clientId, resource, email, write, locationAccess)
       (_, json)  <- exchange(b, clientId, query(back, "code").get, resource)
     yield (clientId, field(json, "access_token").get, field(json, "refresh_token").get)
 
@@ -175,6 +175,53 @@ object McpAuthSpec extends ZIOSpecDefault:
         answer <- rpc(b, publicUrl, None, "tools/call", """{"name":"timetable","arguments":{}}""")
         invalid <- b.send(Request.post(URL.decode(publicUrl).toOption.get, Body.empty).addHeader("Origin", "https://other.example"))
       yield assertTrue(listed.contains("timetable"), answer.contains("Bus times"), invalid.status == Status.Forbidden)
+    },
+    test("location needs a signed-in browser, explicit root client consent and a fresh fix in the same account") {
+      val base = "http://localhost:8080"
+      val email = "ana@example.com"
+      val read = """{"name":"get_my_location","arguments":{}}"""
+      def save(b: Browser, version: String, action: String, point: String, origin: String = base) =
+        b.send(Request.post(URL.decode(s"$base/api/location/$action").toOption.get, Body.fromString(point))
+          .addHeader("Origin", origin).addHeader("X-Location-Version", version))
+      for
+        (routes, _) <- world(Map.empty)
+        b <- browser(routes)
+        other <- browser(routes)
+        anon <- save(other, "fake", "start", "{}")
+        (_, regular, _) <- tokens(b, email, root)
+        (client, approved, refresh) <- tokens(b, email, root, locationAccess = "yes")
+        (_, bob, _) <- tokens(other, "bob@example.com", root, locationAccess = "yes")
+        page <- b.browse(base + "/auth/location").flatMap(pair => text(pair._1))
+        version = """data-version="([^"]+)"""".r.findFirstMatchIn(page).get.group(1)
+        clearKey = """data-clear="([^"]+)"""".r.findFirstMatchIn(page).get.group(1)
+        now <- Clock.instant.map(_.getEpochSecond)
+        point = s"""{"latitude":38.5,"longitude":-106.9,"accuracy":8,"captured":$now}"""
+        foreign <- save(b, version, "once", point, "https://other.example")
+        bad <- save(b, version, "start", point.replace("38.5", "138.5"))
+        stale <- save(b, version, "once", point.replace(now.toString, (now - 120).toString))
+        started <- save(b, version, "start", point).flatMap(text)
+        session = field(started, "version").get
+        hidden <- rpc(b, root, Some(regular), "tools/list")
+        denied <- rpc(b, root, Some(regular), "tools/call", read)
+        listed <- rpc(b, root, Some(approved), "tools/list")
+        found <- rpc(b, root, Some(approved), "tools/call", read)
+        missing <- rpc(other, root, Some(bob), "tools/call", read)
+        updated <- save(b, session, "update", point.replace("38.5", "38.6"))
+        (_, refreshed) <- tokenRequest(b, "client_id" -> client, "grant_type" -> "refresh_token", "refresh_token" -> refresh)
+        current <- rpc(b, root, field(refreshed, "access_token"), "tools/call", read)
+        cleared <- save(b, clearKey, "clear", "{}").flatMap(text)
+        replay <- save(b, session, "update", point)
+        gone <- rpc(b, root, Some(approved), "tools/call", read)
+        once <- save(b, field(cleared, "version").get, "once", point).flatMap(text)
+        cannotRepeat <- save(b, field(once, "version").get, "update", point)
+        _ <- TestClock.adjust(601.seconds)
+        expired <- rpc(b, root, Some(approved), "tools/call", read)
+      yield assertTrue(anon.status == Status.Unauthorized, foreign.status == Status.Forbidden,
+        bad.status == Status.BadRequest, stale.status == Status.BadRequest,
+        !hidden.contains("get_my_location"), denied.contains("unavailable"), listed.contains("get_my_location"),
+        found.contains("38.5"), missing.contains("No recent fix"), updated.status == Status.Ok,
+        current.contains("38.6"), !current.contains("38.5"), gone.contains("No recent fix"),
+        replay.status == Status.Conflict, cannotRepeat.status == Status.Conflict, expired.contains("No recent fix"))
     },
     test("writes require fresh explicit consent, remain scoped to the app and follow grant revocation") {
       val email = "ana@example.com"

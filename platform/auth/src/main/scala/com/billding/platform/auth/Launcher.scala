@@ -16,7 +16,8 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
   override val title = "Billding Software"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    ZIO.succeed(Routes(Method.GET / "" -> handler((r: Request) => page(r))) ++ Launcher.web.routes)
+    core.locations.start(host).map(locationRoutes =>
+      Routes(Method.GET / "" -> handler((r: Request) => page(r))) ++ locationRoutes ++ Launcher.web.routes)
 
   /** The apps this person may open, alphabetical by title. */
   def openableBy(email: String): UIO[List[HostedApp]] =
@@ -52,6 +53,7 @@ final class Launcher(core: AuthCore, host: HostConfig, apps: List[HostedApp]) ex
             head = Launcher.InstallHead,
             body = s"""<p class="muted">Signed in as ${Web.escape(email)}</p>
                |$links
+               |<a class="button" href="/auth/location">Location sharing</a>
                |$admin
                |<a class="button" href="${AuthCore.LogoutPath}">Sign out</a>""".stripMargin,
           )

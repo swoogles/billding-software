@@ -7,6 +7,14 @@ package crestedbutte
 object RtaStops:
   final case class Point(id: String, gps: GpsCoordinates)
 
+  def nearest(gps: GpsCoordinates): (Location, Double) =
+    (for
+      stop <- Location.values.toList
+      south <- List(true, false)
+      at = point(stop, south).gps
+    yield stop -> GpsCalculations.distanceInKmBetweenEarthCoordinates(
+      gps.latitude, gps.longitude, at.latitude, at.longitude)).minBy(_._2)
+
   def point(location: Location, southbound: Boolean): Point =
     import Location.*
     location match

@@ -3,6 +3,8 @@ package crestedbutte.laminar
 import com.raquo.laminar.api.L.*
 import com.billding.time.WallTime
 import crestedbutte.*
+import org.scalajs.dom
+import scala.scalajs.js
 import crestedbutte.pwa.Persistence
 
 object StopPicker {
@@ -23,6 +25,37 @@ object StopPicker {
             loadSaved: () => Unit, cancel: () => Unit, canCancel: Boolean): HtmlElement = {
     val origin = Var(initial)
     val query = Var("")
+    val finding = Var(false)
+    val notice = Var("")
+    val sharingUrl = dom.window.location.origin.replace("://bus.", "://") + "/auth/location"
+
+    def findStop(): Unit = {
+      val gps = dom.window.navigator.geolocation
+      if (gps == null) notice.set("Location unavailable. Choose a stop below.")
+      else {
+        finding.set(true)
+        notice.set("Finding the nearest stop…")
+        gps.getCurrentPosition(
+          position => {
+            if (finding.now() && origin.now().isEmpty) {
+              val coords = position.coords
+              val (closest, km) = RtaStops.nearest(GpsCoordinates(coords.latitude, coords.longitude))
+              val distance = if (km < 1) s"${math.round(km * 1000)} m" else f"$km%.1f km"
+              val selected = locations.find(_.matches(closest)).getOrElse(closest)
+              query.set("")
+              origin.set(Some(selected))
+              notice.set(s"Nearest stop • $distance straight line. GPS accuracy ±${math.ceil(coords.accuracy).toInt} m.")
+            }
+            finding.set(false)
+          },
+          _ => {
+            if (finding.now()) notice.set("Couldn’t get your location. Check permissions or select a stop.")
+            finding.set(false)
+          },
+          js.Dynamic.literal(enableHighAccuracy = true, maximumAge = 0, timeout = 15000).asInstanceOf[dom.PositionOptions],
+        )
+      }
+    }
     val favorites = Var(db.stopPreferences("stops:favorites"))
     val recent = db.stopPreferences("stops:recent")
     val groups = query.signal.combineWith(favorites.signal).map { case (q, starred) =>
@@ -47,9 +80,16 @@ object StopPicker {
       child <-- origin.signal.map {
         case Some(stop) => div(cls := "selected-origin",
           span(s"From: ${stop.name}"),
-          button(cls := "text-button", "Change", onClick --> Observer { _ => origin.set(None); query.set("") }))
-        case None => p(cls := "muted", "Choose a stop. Tap ☆ to keep a favorite on this device.")
+          button(cls := "text-button", "Change", onClick --> Observer { _ => origin.set(None); query.set(""); notice.set("") }))
+        case None => div(
+          div(cls := "location-actions",
+            button(cls := "text-button", "Use my location", disabled <-- finding.signal,
+              onClick --> Observer { _ => findStop() }),
+            a(href := sharingUrl, "Share with agents")),
+          p(cls := "muted", "Nearest stop lookup stays on this device. Tap ☆ to keep a favorite."))
+
       },
+      p(cls := "muted", role := "status", child.text <-- notice.signal),
       input(cls := "stop-search", typ := "search", aria.label := "Search stops or landmarks",
         placeholder := "Search stops or landmarks", value <-- query.signal,
         onInput.mapToValue --> query.writer),
@@ -71,6 +111,8 @@ object StopPicker {
                   Option.when(stop.altName.nonEmpty)(span(cls := "stop-subtitle", stop.altName.stripPrefix("(").stripSuffix(")"))),
                   child <-- unavailable.map(u => if (u) span(cls := "stop-unavailable", "No direct departure for this trip") else emptyNode),
                   onClick --> Observer { _ =>
+                    finding.set(false)
+                    notice.set("")
                     origin.now() match {
                       case None => origin.set(Some(stop)); query.set("")
                       case Some(start) if start == stop => origin.set(None); query.set("")

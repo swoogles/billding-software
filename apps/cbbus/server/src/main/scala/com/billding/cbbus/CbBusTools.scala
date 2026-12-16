@@ -24,9 +24,7 @@ object CbBusTools:
     raw.split(",", -1).toList.map(_.trim.toDoubleOption) match
       case List(Some(lat), Some(lon)) if math.abs(lat) <= 90 && math.abs(lon) <= 180 =>
         val gps = GpsCoordinates(lat, lon)
-        val closest = Location.values.minBy(l =>
-          List(true, false).map(south => distance(gps, RtaStops.point(l, south))).min)
-        ZIO.succeed((closest, Some(gps)))
+        ZIO.succeed((RtaStops.nearest(gps)._1, Some(gps)))
       case _ => named(raw).map(l => (l, None))
 
   private def named(raw: String): IO[String, Location] =

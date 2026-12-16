@@ -48,6 +48,8 @@ final class AuthCore(
 ):
   import AuthCore.*
 
+  private[auth] val locations = LocationSharing()
+
   def app(name: String): Option[RegisteredApp] = apps.get(name)
 
   /** A registered app's front page, from its registered callback: never an address a request supplies. */

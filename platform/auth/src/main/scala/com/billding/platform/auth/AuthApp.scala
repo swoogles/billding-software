@@ -54,7 +54,11 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         |<p>Organizers can separately publish the public schedule to Google. We store the calendar IDs and
         |an encrypted refresh token to update app-created calendars. Sharing permission is used only
         |when an organizer chooses to publish.</p>
-        |<p>Nothing is sold, shared with anyone else, or used for advertising. Sign-in uses cookies only
+        |<p><strong>Optional location sharing.</strong> Bus can find a stop on your device. If you choose
+        |to share, Billding holds only your latest coordinates and accuracy in server memory for up to
+        |ten minutes after a fix. You can clear them at any time. Only agent connections you authorize
+        |for location can read them. Those agents may retain results under their own policies.</p>
+        |<p>Nothing is sold or used for advertising. Sign-in uses cookies only
         |to keep you signed in. To have your data deleted, email bill@billdingsoftware.com.</p>""".stripMargin,
     )
 

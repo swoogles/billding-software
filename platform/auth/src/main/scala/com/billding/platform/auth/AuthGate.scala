@@ -39,7 +39,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
     Routes(
       RoutePattern.any -> Handler.fromFunctionHandler[Request] { request =>
         val path = request.path.encode
-        def forwardAs(result: UIO[Either[Response, String]], writes: Set[String] = Set.empty) =
+        def forwardAs(result: UIO[Either[Response, String]], writes: Set[String] = Set.empty, location: Boolean = false) =
           Handler.fromZIO(result.flatMap {
             case Right(email) =>
               // The GitHub account linked to this person, if any, so apps can prefer it.
@@ -57,7 +57,8 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             case Right((email, githubLogin, granted)) =>
               appRoutes.contramap[Request] { original =>
                 val verified = SignedInUser.claim(original, email, githubLogin, granted, admin = core.isAdmin(email))
-                if writes.isEmpty then verified else verified.addHeader(SignedInUser.McpWritesHeader, writes.mkString(","))
+                val scoped = if writes.isEmpty then verified else verified.addHeader(SignedInUser.McpWritesHeader, writes.mkString(","))
+                if location then scoped.addHeader(SignedInUser.McpLocationHeader, "true") else scoped
               }.mapZIO { response =>
                 // The app says this person is waiting for it: note it for the admin page.
                 if response.headers.get(SignedInUser.AccessRequestHeader).isEmpty then ZIO.succeed(response)
@@ -75,7 +76,7 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
             if request.method == Method.OPTIONS then Handler.succeed(Web.cors(Response.status(Status.NoContent)))
             else Handler.fromZIO(checkBearer(request, registered, resource)).flatMap {
               case Left(response) => Handler.succeed(response)
-              case Right(grant) => forwardAs(ZIO.succeed(Right(grant.email)), grant.writes.getOrElse(Set.empty))
+              case Right(grant) => forwardAs(ZIO.succeed(Right(grant.email)), grant.writes.getOrElse(Set.empty), grant.location.contains(true))
             }.map(Web.cors)
           case _ =>
             path match

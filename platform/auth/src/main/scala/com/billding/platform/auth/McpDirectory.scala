@@ -53,7 +53,8 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
       else if !public && SignedInUser.email(req).isEmpty then ZIO.succeed(Response.status(Status.Unauthorized))
       else
         val identity = if public then None else SignedInUser.email(req).map(Identity(_, SignedInUser.githubLogin(req),
-          req.headers.get(SignedInUser.McpWritesHeader).toList.flatMap(_.split(",")).toSet))
+          req.headers.get(SignedInUser.McpWritesHeader).toList.flatMap(_.split(",")).toSet,
+          req.headers.get(SignedInUser.McpLocationHeader).contains("true")))
         ZIO.scoped(caller.locally(identity)(handler(req)))
     })
 
@@ -106,23 +107,35 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
     t.reads.map(r => (appTool(t, r, root), Option.empty[AppTool])) ++
       t.app.agentTools.map(op => (operation(t, op, root), Some(op)))
 
+  private val locationTool = readOnly("get_my_location",
+    "Read my last explicitly shared GPS fix, accuracy in meters and UTC timestamps. Use only for a current location request. For cbbus_next_bus pass latitude,longitude as from. Never assume live tracking.")
+    .handle[Any, ToolError, Unit, String] { _ =>
+      for
+        who <- caller.get.flatMap(u => ZIO.fromOption(u.filter(_.location)).orElseFail(unavailable))
+        now <- core.now
+        fix <- ZIO.fromOption(core.locations.latest(who.email, now))
+          .orElseFail(ToolError(s"No recent fix. Share a location at ${config.publicUrl("")}/auth/location"))
+      yield fix.toJson
+    }
+
   private final class ToolSource(targets: List[Target], root: Boolean) extends McpToolSource[Any]:
     val tools = targets.map(t => t -> toolsFor(t, root))
     val index = tools.flatMap(_._2.map(_._1)).map(h => h.name.value -> h)
     val handlers = index.toMap
-    require(index.size == handlers.size && (!root || !handlers.keySet.exists(Set("list_apps", "read_app"))),
+    require(index.size == handlers.size && (!root || !handlers.keySet.exists(Set("list_apps", "read_app", "get_my_location"))),
       "Duplicate MCP tool name")
 
     def listTools(ctx: McpToolContext): UIO[Chunk[ToolDefinition]] =
       for
         user <- caller.get
         available <- ZIO.filter(tools)((t, _) => allowed(t, user.map(_.email)))
-      yield Chunk.fromIterable(available.flatMap { (t, entries) =>
+      yield Chunk.fromIterable(Option.when(root && user.exists(_.location))(locationTool.definition).toList ++ available.flatMap { (t, entries) =>
         entries.collect { case (tool, op) if op.forall(permitted(t, _, user)) => tool.definition }
       })
 
     def callTool(name: ToolName, args: Option[Json.Obj], ctx: McpToolContext): UIO[CallToolResult] =
-      handlers.get(name.value) match
+      if root && name == locationTool.name then locationTool.callWithContext(args, ctx)
+      else handlers.get(name.value) match
         case Some(tool) => tool.callWithContext(args, ctx)
         case None => ZIO.succeed(CallToolResult(Chunk(ToolContent.text(unavailableMessage)), isError = Some(true)))
 
@@ -191,7 +204,7 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
     }
 
 private object McpDirectory:
-  final case class Identity(email: String, github: Option[String], writes: Set[String])
+  final case class Identity(email: String, github: Option[String], writes: Set[String], location: Boolean)
   final case class Target(app: HostedApp, routes: Routes[Any, Response], base: String, reads: List[AppRead])
   final case class Read(app: String, tool: String, id: Option[String] = None) derives JsonDecoder
   final case class ById(id: String) derives JsonDecoder

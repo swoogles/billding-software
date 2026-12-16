@@ -137,6 +137,9 @@ final class McpAuthorization(
     val choices = actions(pending.app).map { (key, label) =>
       s"""<p><label><input type="checkbox" name="$key" value="yes" style="width:auto"> $label (optional)</label></p>"""
     }.mkString
+    val locationChoice = if pending.app == Launcher.Name then
+      """<p><label class="choice"><input type="checkbox" name="location" value="yes"> Read my latest precise location when I share it (optional)</label></p>"""
+    else ""
     val returnHost = scala.util.Try(java.net.URI(pending.redirectUri).getHost).toOption.flatMap(Option(_)).getOrElse(pending.redirectUri)
     Web.page(
       s"Allow ${pending.clientName}?",
@@ -145,7 +148,7 @@ final class McpAuthorization(
          |<p class="muted">$access It will return to <code>${Web.escape(returnHost)}</code>.</p>
          |<form method="post" action="/oauth/authorize">
          |  <input type="hidden" name="request" value="${Web.escape(request)}">
-         |  $choices
+         |  $choices$locationChoice
          |  <button type="submit" name="decision" value="approve">Allow</button>
          |  <button type="submit" name="decision" value="deny">Cancel</button>
          |</form>""".stripMargin,
@@ -171,6 +174,7 @@ final class McpAuthorization(
                   pending.email, pending.clientId, pending.redirectUri, pending.codeChallenge, pending.resource, pending.scope,
                   t + CodeSeconds, Signer.randomNonce(),
                   Some(actions(pending.app).map(_._1).filter(key => field(key).contains("yes")).toSet),
+                  Some(pending.app == Launcher.Name && field("location").contains("yes")),
                 ))
                 ZIO.logInfo("MCP client approved") @@ ZIOAspect.annotated("app", pending.app) @@ ZIOAspect.annotated("client_id", pending.clientId) as
                   Web.seeOther(Web.withQuery(pending.redirectUri, ("code" -> code) :: pending.state.map("state" -> _).toList ++ List("iss" -> issuer)))
@@ -212,7 +216,7 @@ final class McpAuthorization(
                    .when(field("resource").exists(_.stripSuffix("/") != code.resource))
       fresh   <- core.firstUse(code.nonce, code.expiresAt)
       _       <- ZIO.fail(("invalid_grant", "the code was already used")).unless(fresh)
-    yield issue(McpGrant(code.email, code.clientId, code.resource, code.scope, 0, code.writes), t)
+    yield issue(McpGrant(code.email, code.clientId, code.resource, code.scope, 0, code.writes, code.location), t)
 
   private def refresh(field: String => Option[String]): IO[(String, String), String] =
     for
