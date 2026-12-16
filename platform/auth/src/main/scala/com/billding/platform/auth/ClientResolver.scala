@@ -8,7 +8,18 @@ import zio.json.ast.Json
 import java.net.{InetAddress, URI}
 
 /** An OAuth client as the authorization server knows it. */
-final case class KnownClient(clientId: String, name: String, redirectUris: List[String])
+final case class KnownClient(clientId: String, name: String, redirectUris: List[String]):
+  /** Native clients like Codex register a portless loopback URL and bind a free port at
+    * login (RFC 8252 §7.3). Preserve the exact host, path and query, and keep fixed ports fixed.
+    */
+  def allowsRedirect(requested: String): Boolean =
+    redirectUris.contains(requested) || (requested match
+      case KnownClient.Loopback(origin, port, suffix) =>
+        port.toInt <= 65535 && redirectUris.contains(origin + Option(suffix).getOrElse(""))
+      case _ => false)
+
+object KnownClient:
+  private val Loopback = """(http://(?:127\.0\.0\.1|\[::1\]|localhost)):([1-9][0-9]{0,4})([/?][^#]*)?""".r
 
 /** Who a `client_id` is. Two kinds are accepted:
   *

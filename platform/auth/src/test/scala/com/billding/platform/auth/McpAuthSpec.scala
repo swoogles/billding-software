@@ -102,9 +102,9 @@ object McpAuthSpec extends ZIOSpecDefault:
   private val PendingField = """name="pending" value="([^"]+)"""".r
 
   /** The client registers (DCR). */
-  private def register(b: Browser) =
+  private def register(b: Browser, callback: String = ClientBack) =
     b.send(Request.post(URL.decode(s"$Auth/oauth/register").toOption.get,
-      Body.fromString(s"""{"redirect_uris":["$ClientBack"],"client_name":"Test assistant"}""")))
+      Body.fromString(s"""{"redirect_uris":["$callback"],"client_name":"Test assistant"}""")))
       .flatMap(text).map(field(_, "client_id").get)
 
   private def authorizeUrl(clientId: String, resource: String, redirect: String = ClientBack) =
@@ -405,6 +405,28 @@ object McpAuthSpec extends ZIOSpecDefault:
         (status, json)              <- tokenRequest(b, "grant_type" -> "refresh_token", "refresh_token" -> refresh, "client_id" -> clientId)
         answer                      <- callMcp(b, FamilyMcp, field(json, "access_token")).flatMap(text)
       yield assertTrue(status == Status.Ok, answer == "familyhello mcp for wife@example.com")
+    },
+    test("a native client can choose a loopback port but must redeem on that exact callback") {
+      for
+        (routes, _) <- world(Map("wife@example.com" -> Set("group:family")))
+        b           <- browser(routes)
+        clientId    <- register(b, "http://127.0.0.1/callback")
+        back        <- approve(b, clientId, FamilyMcp, "wife@example.com")
+        code         = query(back, "code").get
+        (wrong, _)  <- tokenRequest(b, "grant_type" -> "authorization_code", "code" -> code, "client_id" -> clientId,
+                         "redirect_uri" -> "http://127.0.0.1:1234/callback", "code_verifier" -> Verifier)
+        (valid, _)  <- exchange(b, clientId, code, FamilyMcp)
+      yield assertTrue(back.startsWith(ClientBack + "?"), wrong == Status.BadRequest, valid == Status.Ok)
+    },
+    test("only the port of a portless HTTP loopback registration may vary") {
+      val client = KnownClient("id", "native", List("http://127.0.0.1/callback", "http://[::1]/cb",
+        "https://example.com/cb", "http://localhost:1234/cb"))
+      val invalid = List("http://localhost:60574/callback", "http://127.0.0.1:60574/other",
+        "http://127.0.0.1:60574/callback?extra", "http://127.0.0.1:60574@evil.example/callback",
+        "http://127.0.0.1:65536/callback", "http://127.0.0.1:0/callback",
+        "https://example.com:60574/cb", "http://localhost:60574/cb")
+      assertTrue(client.allowsRedirect("http://127.0.0.1:60574/callback"),
+        client.allowsRedirect("http://[::1]:60574/cb"), !invalid.exists(client.allowsRedirect))
     },
     test("a code works once, and only with the right PKCE verifier") {
       for

@@ -84,7 +84,7 @@ final class McpAuthorization(
           case Left(message) =>
             refuse("resolve-client", message, "client_id" -> clientId)(
               Web.page("Can't sign in", s"<p>This app isn't recognized: ${Web.escape(message)}.</p>", Status.BadRequest))
-          case Right(client) if !client.redirectUris.contains(redirectUri) =>
+          case Right(client) if !client.allowsRedirect(redirectUri) =>
             refuse("check-redirect", "redirect URI not registered", "client_id" -> clientId, "redirect_uri" -> redirectUri)(
               Web.page("Can't sign in", "<p>This app asked to return to an address it didn't register.</p>", Status.BadRequest))
           case Right(client) =>
