@@ -10,6 +10,7 @@ Run `sbt host/run` and open `http://help.localhost:8080`. Run `sbt helpServer/te
 
 ## Data and reminders
 
+- In Settings → Friends → Add a friend, browsers with a device contact picker offer “Choose from contacts”. The shared `ContactPicker` requests one person's name and phone numbers. Review the fields and choose “Save friend” to store the name and one number. Manual entry is always available.
 - The public defaults are four editable groups with four words each. Saved check-ins keep their original words. Cards match a group by position, then fall back to cards for any feeling.
 - The server encrypts each profile, PDF, push endpoint and push signing key with AES-GCM. The server can decrypt them. Account identifiers, random IDs, scheduling timestamps and sizes are visible to the database. The offline cache holds app files only. Downloaded PDFs remain on the device.
 - PDFBox extracts short passages on the server from the first ten pages of unlocked PDFs up to 5 MB and 100 pages. Scans need manual highlights. Removing a file removes its linked cards.

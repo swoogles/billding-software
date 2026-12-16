@@ -259,14 +259,23 @@ object Main:
     val old = index.map(s.library.friends)
     val name = input(typ := "text", maxLength := 48, value := old.fold("")(_.name))
     val phone = input(typ := "tel", maxLength := 32, value := old.fold("")(_.phone))
-    open(if old.isEmpty then "Add a friend" else "Edit friend",
-      Field("Name", name), Field("Phone number", phone), primary("Save friend") {
-        val f = Friend(name.ref.value.trim, phone.ref.value.replaceAll("""[\s().-]""", ""))
-        if f.name.isEmpty || !f.phone.matches("[+]?[0-9]{3,15}") then error.set("Enter a name and phone number.")
+    val picker = ContactPicker { (label, number) =>
+      error.set("")
+      name.ref.value = label
+      phone.ref.value = number
+    }
+    val fields = List(
+      Field("Name", name), Field("Phone number", phone),
+      primary("Save friend") {
+        val f = Friend(name.ref.value.trim, phone.ref.value.replaceAll("""[\s\u00a0\u202f().\u2010-\u2013-]""", ""))
+        if f.name.length > 48 then error.set("Shorten the name to 48 characters or fewer.")
+        else if f.name.isEmpty || !f.phone.matches("[+]?[0-9]{3,15}") then error.set("Enter a name and phone number.")
         else
           val list = index.fold(s.library.friends :+ f)(i => s.library.friends.updated(i, f))
           change(s, Change.Edit(s.library.copy(friends = list)))(_ => settings.open())
-      })
+      },
+    )
+    open(if old.isEmpty then "Add a friend" else "Edit friend", (picker.toList ++ fields)*)
 
   private def words(s: State, branch: Branch, index: Int): Unit =
     def field(word: String) = input(typ := "text", maxLength := 22, value := word)
