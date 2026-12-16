@@ -241,8 +241,7 @@ object Pwa:
     dom.window.matchMedia("(display-mode: standalone)").matches ||
       dom.window.navigator.asInstanceOf[js.Dynamic].standalone.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false)
 
-/** The way back to the list of every app (billdingsoftware.com). Every app behind sign-in answers
-  * `/auth/apps` with a redirect there, so the link is the same in every app and on every domain.
+/** The host redirects `/auth/apps` to the launcher on the base domain, including for public apps.
   */
 object AllApps:
   val Path = "/auth/apps"

@@ -78,7 +78,6 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
                   case Right(_)     => Web.redirect(safeReturn(Web.query(request, "return").getOrElse("/")))
                   case Left(denied) => denied
                 })
-              case AppsPath     => Handler.succeed(toLauncher)
               case AdminPath    => Handler.succeed(Response.seeOther(URL.decode(s"${core.authUrl}/admin").toOption.get))
               case open if app.publicPaths.contains(open) =>
                 appRoutes.contramap[Request](SignedInUser.stripClaims)
@@ -90,10 +89,6 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
               case _            => forwardAs(check(request, registered))
       }
     )
-
-  /** The launcher, at the base domain. No sign-in check: it does its own. */
-  private def toLauncher: Response =
-    core.launcherUrl.fold(Response.status(Status.NotFound))(url => Response.seeOther(URL.decode(url).toOption.get))
 
   /** RFC 9728: where this app's MCP server gets its tokens. */
   private def resourceMetadata(resource: String): Response =

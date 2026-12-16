@@ -384,10 +384,13 @@ object CentralAuthSpec extends ZIOSpecDefault:
         b           <- browser(routes)
         fromFamily  <- b.send(Request.get(URL.decode(s"$Family/auth/apps").toOption.get))
         fromSigned  <- b.send(Request.get(URL.decode(s"$Conference/auth/apps").toOption.get))
+        fromPublic  <- b.get(s"$Open/auth/apps")
       yield assertTrue(
         fromFamily.status == Status.SeeOther,
         location(fromFamily).contains(s"$Home/"),
         location(fromSigned).contains(s"$Home/"),
+        fromPublic.status == Status.SeeOther,
+        location(fromPublic).contains(s"$Home/"),
       )
     },
     test("a Gmail address is one person whatever its dots: granted one way, signed in another") {

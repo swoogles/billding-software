@@ -14,6 +14,11 @@ object Host:
     */
   def build(config: HostConfig, apps: List[HostedApp], gatekeeper: Gatekeeper): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
+      home <- ZIO.when(apps.exists(_.subdomain.isEmpty))(ZIO.fromEither(URL.decode(config.publicUrl("") + "/")))
+      // "All apps" must win over public apps' catch-all pages as well as the sign-in gate.
+      launcher = home.fold[Routes[Any, Response]](Routes.empty) { url =>
+                   Routes(Method.GET / "auth" / "apps" -> handler(Response.seeOther(url)))
+                 }
       mounted <- ZIO.foreach(apps) { app =>
                    val hostnames = app.extraHosts.map(_.toLowerCase) + config.hostname(app.subdomain).toLowerCase
                    val publicUrl = config.publicUrl(app.subdomain)
@@ -24,14 +29,14 @@ object Host:
                            case Access.Public => ZIO.succeed(routes)
                            case _             => ZIO.attempt(gatekeeper.protect(app, publicUrl, routes))
                        )
-                       .map(Mounted(app.name, hostnames, _))
+                       .map(routes => Mounted(app.name, hostnames, launcher ++ routes))
                        .tapErrorCause(cause =>
                          ZIO.logErrorCause(s"App ${app.name} failed to start", cause)
                            @@ ZIOAspect.annotated("stage", "app-startup") @@ ZIOAspect.annotated("app", app.name)
                        )
                  }
       // www.<domain> is the base domain's app under another name: send people to the one address.
-      www      = apps.find(_.subdomain.isEmpty).map(_ => Mounted("www", Set(s"www.${config.baseDomain}".toLowerCase), wwwRedirect(config)))
+      www      = home.map(_ => Mounted("www", Set(s"www.${config.baseDomain}".toLowerCase), wwwRedirect(config)))
       all      = mounted ++ www
       _       <- ZIO.fromEither(duplicateHostnames(all).toLeft(()))
                    .mapError(dupes => IllegalStateException(s"More than one app claims these hostnames: $dupes"))
