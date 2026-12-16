@@ -223,6 +223,56 @@ object McpAuthSpec extends ZIOSpecDefault:
         current.contains("38.6"), !current.contains("38.5"), gone.contains("No recent fix"),
         replay.status == Status.Conflict, cannotRepeat.status == Status.Conflict, expired.contains("No recent fix"))
     },
+    test("ongoing sharing is device-specific, requires confirmation and survives the hourly cutoff until cleared") {
+      val base = "http://localhost:8080"
+      val bus = "http://bus.localhost:8080"
+      def check(b: Browser, origin: String = bus) =
+        b.send(Request.get(URL.decode(s"$base/api/location/device").toOption.get).addHeader("Origin", origin))
+      def upload(b: Browser, key: String, action: String, origin: String, confirm: Boolean = false) =
+        Clock.instant.flatMap { time =>
+          val point = s"""{"latitude":38.5,"longitude":-106.9,"accuracy":8,"captured":${time.getEpochSecond},"version":"$key"}"""
+          b.send(Request.post(URL.decode(s"$base/api/location/$action").toOption.get, Body.fromString(point))
+            .addHeader("Origin", origin).addHeader("X-Location-Version", key)
+            .addHeader("X-Confirm-Continuous", if confirm then "yes" else "no"))
+        }
+      val email = "ana@example.com"
+      val read = """{"name":"get_my_location","arguments":{}}"""
+      for
+        (routes, _) <- world(Map.empty)
+        b <- browser(routes)
+        other <- browser(routes)
+        _ <- tokens(b, email, root)
+        _ <- tokens(other, email, root)
+        page <- b.browse(base + "/auth/location").flatMap(pair => text(pair._1))
+        version = """data-version="([^"]+)"""".r.findFirstMatchIn(page).get.group(1)
+        off <- check(b)
+        no <- upload(b, version, "always", base)
+        busDenied <- upload(b, version, "always", bus, true)
+        enabled <- upload(b, version, "always", base, true)
+        _ <- TestClock.adjust(3700.seconds)
+        (_, token, _) <- tokens(b, email, root, locationAccess = "yes")
+        stale <- rpc(b, root, Some(token), "tools/call", read)
+        checkResp <- check(b)
+        busStatus <- text(checkResp)
+        key = field(busStatus, "version").get
+        controls <- check(b, base).flatMap(text)
+        saved <- upload(b, key, "refresh", bus)
+        recent <- rpc(b, root, Some(token), "tools/call", read)
+        foreign <- check(b, "https://untrusted.example")
+        otherPage <- other.browse(base + "/auth/location").flatMap(pair => text(pair._1))
+        wrongDevice <- check(other)
+        otherUpload <- upload(other, key, "refresh", bus)
+        clear = """data-clear="([^"]+)"""".r.findFirstMatchIn(otherPage).get.group(1)
+        cleared <- upload(other, clear, "clear", base)
+        blocked <- upload(b, key, "refresh", bus)
+        gone <- rpc(b, root, Some(token), "tools/call", read)
+      yield assertTrue(off.status == Status.Forbidden, no.status == Status.Forbidden, busDenied.status == Status.Forbidden,
+        enabled.status == Status.Ok, stale.contains("No recent fix"), saved.status == Status.Ok, recent.contains("38.5"),
+        checkResp.headers.get("Access-Control-Allow-Origin").contains(bus), !busStatus.contains("clearKey"),
+        controls.contains("clearKey"),
+        foreign.status == Status.Forbidden, wrongDevice.status == Status.Forbidden, otherUpload.status == Status.Forbidden,
+        cleared.status == Status.Ok, blocked.status == Status.Forbidden, gone.contains("No recent fix"))
+    },
     test("writes require fresh explicit consent, remain scoped to the app and follow grant revocation") {
       val email = "ana@example.com"
       val directUrl = "http://help.localhost:8080/mcp"

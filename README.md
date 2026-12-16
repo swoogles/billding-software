@@ -90,8 +90,10 @@ The bus and traffic endpoints are public. The rest, including the root, require 
 ### Optional location sharing
 
 - In CB Buses, **Use my location** selects the nearest stop by straight-line distance entirely on the device. Manual stop selection still works without GPS.
-- For agents, open [Location sharing](https://billdingsoftware.com/auth/location) from the launcher or **Share with agents** in Bus. Choose **Share once** or **Share for 1 hour**. The latter refreshes every two minutes while the page is visible. Switching apps or locking the screen pauses updates. Reloading or closing ends updates from that tab.
-- Only the latest fix and its accuracy are held in server memory. They expire after ten minutes or at session end, whichever comes first. A restart clears them. **Stop and clear location** invalidates active updates across devices. An agent may keep results it has already received.
+- For agents, open [Location sharing](https://billdingsoftware.com/auth/location) from the launcher or **Share with agents** in Bus. Choose **Share once**, **Share for 1 hour**, or confirm **Share until I turn it off**. One-hour sharing refreshes every two minutes while this page stays open and visible.
+- Ongoing sharing remembers one browser per account across reloads and deployments. It refreshes while CB Buses or the sharing page is visible. Both sites may ask for location permission. The Bus app checks the signed-in browser before requesting GPS and suggests the nearest origin. Switching apps or locking the screen pauses updates. Sign in again if the session expires. Clearing cookies or switching browsers requires opting in again.
+- The server saves a device hash, never coordinates, in Postgres. Choosing a new mode replaces the previous device setting.
+- Only the latest fix and its accuracy are held in server memory. They expire after ten minutes or at session end, whichever comes first. A restart clears the fix but keeps the ongoing preference. **Stop and clear location** invalidates active updates across devices. An agent may keep results it has already received.
 - Authorize the root MCP connection with **Read my latest precise location when I share it** to enable `get_my_location`. This is off by default, independent of write permissions. The agent can use the returned latitude and longitude for `cbbus_next_bus`. The public Bus server cannot retrieve account locations.
 
 Settings are listed in `.env.example`.

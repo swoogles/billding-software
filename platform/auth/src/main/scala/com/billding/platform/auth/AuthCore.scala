@@ -48,7 +48,7 @@ final class AuthCore(
 ):
   import AuthCore.*
 
-  private[auth] val locations = LocationSharing()
+  private[auth] val locations = LocationSharing(identities)
 
   def app(name: String): Option[RegisteredApp] = apps.get(name)
 

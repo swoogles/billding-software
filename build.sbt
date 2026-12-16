@@ -42,7 +42,7 @@ lazy val platformMail = (project in file("platform/mail"))
 
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
-  .dependsOn(platformHosting, platformDb, platformPwa, platformMail)
+  .dependsOn(platformHosting, platformDb % "compile->compile;test->test", platformPwa, platformMail)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test, Deps.zioHttpMcp, Deps.zioSchemaDerivation))
 
 // What every app's tests share: calling its routes as someone, its real server on a free port,

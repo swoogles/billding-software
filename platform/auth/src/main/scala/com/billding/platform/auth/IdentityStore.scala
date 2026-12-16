@@ -15,6 +15,10 @@ final case class AccessRequest(email: String, app: String, requestedAt: Instant)
 trait IdentityStore:
   def record(identity: VerifiedIdentity): Task[Unit]
 
+  /** Hash of the browser chosen to refresh this account's location until revoked. */
+  def locationDevice(email: String): Task[Option[String]]
+  def setLocationDevice(email: String, device: Option[String]): Task[Unit]
+
   /** The GitHub login of the account this person signed in with most recently, if any. */
   def githubLogin(email: String): Task[Option[String]]
 
@@ -34,6 +38,25 @@ trait IdentityStore:
 object IdentityStore:
   final class Postgres(dataSource: DataSource) extends IdentityStore:
     private val db = com.billding.platform.db.Sql(dataSource, "identities")
+
+    def locationDevice(email: String): Task[Option[String]] =
+      db("location-device") { c =>
+        val q = c.prepareStatement("SELECT device_hash FROM auth.location_device WHERE email = ?")
+        q.setString(1, email)
+        val row = q.executeQuery()
+        Option.when(row.next())(row.getString(1))
+      }
+
+    def setLocationDevice(email: String, device: Option[String]): Task[Unit] =
+      db("location-device-save") { c =>
+        val q = c.prepareStatement(if device.isEmpty then "DELETE FROM auth.location_device WHERE email = ?"
+          else """INSERT INTO auth.location_device(email, device_hash) VALUES (?, ?)
+                  ON CONFLICT (email) DO UPDATE SET device_hash = EXCLUDED.device_hash""")
+        q.setString(1, email)
+        device.foreach(q.setString(2, _))
+        q.executeUpdate()
+        ()
+      }
 
     def record(identity: VerifiedIdentity): Task[Unit] =
       db("record") { c =>
@@ -117,7 +140,11 @@ object IdentityStore:
     for
       ref  <- Ref.make(initial.reverse.map(_ -> Instant.EPOCH))
       reqs <- Ref.make(List.empty[AccessRequest])
+      devices <- Ref.make(Map.empty[String, String])
     yield new IdentityStore:
+      def locationDevice(email: String) = devices.get.map(_.get(email))
+      def setLocationDevice(email: String, device: Option[String]) =
+        devices.update(m => device.fold(m - email)(value => m.updated(email, value)))
       def record(identity: VerifiedIdentity) =
         Clock.instant.flatMap(now =>
           ref.update(all => (identity.copy(email = Grant.normalizeEmail(identity.email)) -> now) ::

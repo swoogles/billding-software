@@ -10,6 +10,7 @@ import crestedbutte.RTA
 object MyApp extends App {
   // platform/pwa's worker: the timetable opens offline, and new releases wait for "Update app".
   com.billding.platform.client.Pwa.Offline.register()
+  crestedbutte.laminar.BusLocation.start()
   val appHolder = dom.document.getElementById("landing-message")
   appHolder.innerHTML = ""
 

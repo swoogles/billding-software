@@ -27,9 +27,18 @@ object StopPicker {
     val query = Var("")
     val finding = Var(false)
     val notice = Var("")
-    val sharingUrl = dom.window.location.origin.replace("://bus.", "://") + "/auth/location"
+    var automatic = initial.isEmpty
+    def useStop(closest: Location, km: Double, accuracy: Double): Unit = {
+      automatic = false
+      val distance = if (km < 1) s"${math.round(km * 1000)} m" else f"$km%.1f km"
+      val selected = locations.find(_.matches(closest)).getOrElse(closest)
+      query.set("")
+      origin.set(Some(selected))
+      notice.set(s"Nearest stop • $distance straight line. GPS accuracy ±${math.ceil(accuracy).toInt} m.")
+    }
 
     def findStop(): Unit = {
+      automatic = false
       val gps = dom.window.navigator.geolocation
       if (gps == null) notice.set("Location unavailable. Choose a stop below.")
       else {
@@ -40,11 +49,7 @@ object StopPicker {
             if (finding.now() && origin.now().isEmpty) {
               val coords = position.coords
               val (closest, km) = RtaStops.nearest(GpsCoordinates(coords.latitude, coords.longitude))
-              val distance = if (km < 1) s"${math.round(km * 1000)} m" else f"$km%.1f km"
-              val selected = locations.find(_.matches(closest)).getOrElse(closest)
-              query.set("")
-              origin.set(Some(selected))
-              notice.set(s"Nearest stop • $distance straight line. GPS accuracy ±${math.ceil(coords.accuracy).toInt} m.")
+              useStop(closest, km, coords.accuracy)
             }
             finding.set(false)
           },
@@ -71,6 +76,12 @@ object StopPicker {
       }
     }
     div(cls := "stop-picker",
+      BusLocation.nearest.signal --> Observer[Option[(Location, Double, Double, Double)]] { latest =>
+        latest.foreach { case (stop, distance, accuracy, at) =>
+          if (automatic && origin.now().isEmpty && query.now().isEmpty && js.Date.now() - at < 120000)
+            useStop(stop, distance, accuracy)
+        }
+      },
       div(cls := "selector-toolbar",
         button(cls := "text-button", "Saved trips",
           display <-- hasSaved.map(has => if (has) "inline-flex" else "none"),
@@ -85,7 +96,7 @@ object StopPicker {
           div(cls := "location-actions",
             button(cls := "text-button", "Use my location", disabled <-- finding.signal,
               onClick --> Observer { _ => findStop() }),
-            a(href := sharingUrl, "Share with agents")),
+            a(href := BusLocation.settings, "Share with agents")),
           p(cls := "muted", "Nearest stop lookup stays on this device. Tap ☆ to keep a favorite."))
 
       },
@@ -111,6 +122,7 @@ object StopPicker {
                   Option.when(stop.altName.nonEmpty)(span(cls := "stop-subtitle", stop.altName.stripPrefix("(").stripSuffix(")"))),
                   child <-- unavailable.map(u => if (u) span(cls := "stop-unavailable", "No direct departure for this trip") else emptyNode),
                   onClick --> Observer { _ =>
+                    automatic = false
                     finding.set(false)
                     notice.set("")
                     origin.now() match {

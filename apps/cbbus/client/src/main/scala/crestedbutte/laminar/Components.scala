@@ -245,6 +245,7 @@ object Components {
       frontEndClock.clockElement,
       com.billding.platform.client.AppBar.public("CB Buses", canUpdate = db.storageProblem.signal.map(_.isEmpty))(),
       com.billding.platform.client.Pwa.Offline.readiness,
+      BusLocation.indicator,
       child <-- db.storageProblem.signal.map(_.map(message => p(cls := "note", role := "alert", message)).getOrElse(emptyNode)),
       div(
         div(

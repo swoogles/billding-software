@@ -56,7 +56,9 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         |when an organizer chooses to publish.</p>
         |<p><strong>Optional location sharing.</strong> Bus can find a stop on your device. If you choose
         |to share, Billding holds only your latest coordinates and accuracy in server memory for up to
-        |ten minutes after a fix. You can clear them at any time. Only agent connections you authorize
+        |ten minutes after a fix. Ongoing sharing remembers one browser with a cookie and an account-linked
+        |hash until you turn it off. Bus and the location page can update your fix when visible and signed in.
+        |Stop and clear removes both the preference and your fix. Only agent connections you authorize
         |for location can read them. Those agents may retain results under their own policies.</p>
         |<p>Nothing is sold or used for advertising. Sign-in uses cookies only
         |to keep you signed in. To have your data deleted, email bill@billdingsoftware.com.</p>""".stripMargin,

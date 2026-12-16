@@ -1003,3 +1003,4 @@ body {
 .location-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; }
 .location-actions button.text-button { padding-left: 0; font-weight: 600; }
 .location-actions a { color: var(--accent); padding: .7rem 0; }
+.sharing-status { display: block; padding: .7rem; text-align: center; color: var(--accent); font-size: .9rem; }
