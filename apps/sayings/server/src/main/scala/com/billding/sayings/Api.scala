@@ -351,6 +351,11 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                                   -> page,
     Method.GET / "invite" / string("token")           -> handler((_: String, _: Request) => web.page),
+    // Read current memberships without the legacy auto-join on /api/me.
+    Method.GET / "api" / "families" -> handler((r: Request) => handle("sayings-families") {
+      me(r).flatMap(families.familiesOf).flatMap(fs => ZIO.foreach(fs)(f =>
+        store.count(f.id).map(n => RefView(f.id.toString, f.name, n)))).map(rows => Response.json(rows.toJson))
+    }),
     Method.GET / "api" / "me"                         -> handler((r: Request) => handle("sayings-me")(whoAmI(r))),
     Method.POST / "api" / "families"                  -> handler((r: Request) => handle("sayings-family")(createFamily(r))),
     Method.PUT / "api" / "families" / string("f")     -> handler((f: String, r: Request) => handle("sayings-family")(renameFamily(f, r))),

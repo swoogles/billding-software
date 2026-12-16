@@ -124,12 +124,17 @@ final class McpAuthorization(
       case _ => ZIO.succeed(Web.page("Can't sign in", "<p>The sign-in request is missing its client or return address.</p>", Status.BadRequest))
 
   private def consent(request: String, pending: McpConsentRequest): Response =
+    val access =
+      if pending.app == Launcher.Name then
+        "This connection can list your apps and read data across the apps you can access, including future grants. " +
+          "This may include private check-ins, family records and personal documents. It cannot use app write tools."
+      else "This connection can only reach this one app."
     val returnHost = scala.util.Try(java.net.URI(pending.redirectUri).getHost).toOption.flatMap(Option(_)).getOrElse(pending.redirectUri)
     Web.page(
       s"Allow ${pending.clientName}?",
       s"""<p><strong>${Web.escape(pending.clientName)}</strong> wants to use <strong>${Web.escape(pending.app)}</strong>
          |as <strong>${Web.escape(pending.email)}</strong>.</p>
-         |<p class="muted">It will return to <code>${Web.escape(returnHost)}</code>, and can only reach this one app.</p>
+         |<p class="muted">$access It will return to <code>${Web.escape(returnHost)}</code>.</p>
          |<form method="post" action="/oauth/authorize">
          |  <input type="hidden" name="request" value="${Web.escape(request)}">
          |  <button type="submit" name="decision" value="approve">Allow</button>

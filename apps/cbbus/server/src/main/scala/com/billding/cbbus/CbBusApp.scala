@@ -1,12 +1,12 @@
 package com.billding.cbbus
 
-import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 
-/** The unofficial Crested Butte RTA bus schedule, at bus.<domain>. Everything happens in the
-  * browser from the bundled timetable, so this only serves the app's files from `resources/cbbus/`.
+/** The unofficial Crested Butte RTA bus schedule, at bus.<domain>. The browser and MCP tools
+  * share one timetable. The page runs locally from the files in `resources/cbbus/`.
   * Every page path gets the page itself: plans and times travel in the query string.
   */
 object CbBusApp extends HostedApp:
@@ -15,6 +15,18 @@ object CbBusApp extends HostedApp:
   override val title       = "CB Buses"
   override val description = "Crested Butte bus times and trip planning, offline"
   val access    = Access.Public
+  override val agentReads = List(
+    AppRead.data("northbound_timetable", "Scheduled departures by stop toward Crested Butte, Mountain time.")(timetable(crestedbutte.RTA.Northbound.fullSchedule)),
+    AppRead.data("southbound_timetable", "Scheduled departures by stop toward Gunnison, Mountain time.")(timetable(crestedbutte.RTA.Southbound.fullSchedule)),
+  )
+
+  private def timetable(route: crestedbutte.NamedRoute): String =
+    import zio.json.*
+    import zio.json.ast.Json
+    route.routeWithTimes.allStops.toList.map { stop =>
+      Json.Obj("stop" -> Json.Str(s"${stop.location.name} ${stop.location.altName}".trim),
+        "times" -> Json.Arr(Chunk.fromIterable(stop.times.map(t => Json.Str(t.toString)))))
+    }.toJson
 
   /** Where the files are on the classpath, shared with every other app's. */
   val Folder = "cbbus"

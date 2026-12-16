@@ -1,6 +1,6 @@
 package com.billding.platform.auth
 
-import com.billding.platform.hosting.{Gatekeeper, HostedApp, SignedInUser}
+import com.billding.platform.hosting.{Gatekeeper, HostConfig, HostedApp, SignedInUser}
 import zio.*
 import zio.http.*
 
@@ -27,6 +27,9 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
           @@ ZIOAspect.annotated("stage", "gate-has-grant") @@ ZIOAspect.annotated("app", app.name)
       ).orElseSucceed(false)
     }
+
+  override def mcpRoutes(config: HostConfig, apps: List[(HostedApp, Routes[Any, Response])]) =
+    McpDirectory(core, config, apps).routes
 
   def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response] =
     val registered = core.app(app.name).getOrElse(

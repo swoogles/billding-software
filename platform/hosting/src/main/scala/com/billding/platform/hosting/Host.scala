@@ -19,21 +19,24 @@ object Host:
       launcher = home.fold[Routes[Any, Response]](Routes.empty) { url =>
                    Routes(Method.GET / "auth" / "apps" -> handler(Response.seeOther(url)))
                  }
-      mounted <- ZIO.foreach(apps) { app =>
+      built <- ZIO.foreach(apps) { app =>
+                 val publicUrl = config.publicUrl(app.subdomain)
+                 ZIO.logInfo(s"Starting app ${app.name} at $publicUrl (${app.access})") *>
+                   app.routes(AppContext(publicUrl, who => gatekeeper.hasGrant(app, who), app.name))
+                     .map(app -> _)
+                     .tapErrorCause(cause =>
+                       ZIO.logErrorCause(s"App ${app.name} failed to start", cause)
+                         @@ ZIOAspect.annotated("stage", "app-startup") @@ ZIOAspect.annotated("app", app.name)
+                     )
+               }
+      mcp <- ZIO.attempt(gatekeeper.mcpRoutes(config, built))
+      mounted <- ZIO.foreach(built) { (app, routes) =>
                    val hostnames = app.extraHosts.map(_.toLowerCase) + config.hostname(app.subdomain).toLowerCase
-                   val publicUrl = config.publicUrl(app.subdomain)
-                   ZIO.logInfo(s"Starting app ${app.name} at ${hostnames.toList.sorted.mkString(", ")} (${app.access})") *>
-                     app.routes(AppContext(publicUrl, who => gatekeeper.hasGrant(app, who), app.name))
-                       .flatMap(routes =>
-                         app.access match
-                           case Access.Public => ZIO.succeed(routes)
-                           case _             => ZIO.attempt(gatekeeper.protect(app, publicUrl, routes))
-                       )
-                       .map(routes => Mounted(app.name, hostnames, launcher ++ routes))
-                       .tapErrorCause(cause =>
-                         ZIO.logErrorCause(s"App ${app.name} failed to start", cause)
-                           @@ ZIOAspect.annotated("stage", "app-startup") @@ ZIOAspect.annotated("app", app.name)
-                       )
+                   val combined = mcp.get(app.name).fold(routes)(_ ++ routes)
+                   val guarded = app.access match
+                     case Access.Public => ZIO.succeed(combined)
+                     case _             => ZIO.attempt(gatekeeper.protect(app, config.publicUrl(app.subdomain), combined))
+                   guarded.map(r => Mounted(app.name, hostnames, launcher ++ r))
                  }
       // www.<domain> is the base domain's app under another name: send people to the one address.
       www      = home.map(_ => Mounted("www", Set(s"www.${config.baseDomain}".toLowerCase), wwwRedirect(config)))

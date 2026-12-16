@@ -2,7 +2,7 @@ package com.billding.school
 
 import com.billding.platform.claude.{Claude, ClaudeError, claude}
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import com.billding.platform.hosting.Requests.*
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -21,6 +21,9 @@ object SchoolApp extends HostedApp:
   override val title       = "School"
   override val description = "What's for lunch at school, and more to come"
   val access    = Access.Members(Set("family"))
+  override val agentReads = List(
+    AppRead.get("get_lunch_menu", "School lunches and no-school days by date.", "/api/lunch"),
+  )
 
   val Schema = "school"
 

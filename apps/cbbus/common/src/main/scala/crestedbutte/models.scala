@@ -95,17 +95,8 @@ case class SavedPlan(
   def withPlan(newPlan: Plan): SavedPlan = copy(plan = newPlan)
 
 object SavedPlan:
-  import scala.scalajs.js
-  import scala.scalajs.js.annotation.JSGlobal
-  
-  // Use browser's crypto.randomUUID() which is available in modern browsers
-  @js.native
-  @JSGlobal("crypto")
-  private object Crypto extends js.Object:
-    def randomUUID(): String = js.native
-  
-  private def generateId(): String = Crypto.randomUUID()
-  
+  private def generateId(): String = PlanId.generate()
+
   def create(plan: Plan): SavedPlan = 
     SavedPlan(generateId(), None, plan)
   

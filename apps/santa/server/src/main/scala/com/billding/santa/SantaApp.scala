@@ -1,7 +1,7 @@
 package com.billding.santa
 
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp, Refused, Requests, SignedInUser}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Refused, Requests, SignedInUser}
 import com.billding.platform.hosting.Requests.{body, error, ok, pathId, refuse}
 import com.billding.platform.mail.{Mailer, SmtpSettings}
 import com.billding.platform.pwa.WebApp
@@ -27,6 +27,9 @@ object SantaApp extends HostedApp:
   override val description = "Draw names, share wish lists, and know who's still shopping"
   // Starting an exchange is for the site's admins only, for now, so a grant adds nothing here.
   val access    = Access.SignedIn
+  override val agentReads = List(
+    AppRead.field("my_exchanges", "My gift exchanges, budgets, assignments and wish lists.", "/api/home", "exchanges"),
+  )
 
   val Schema = "secret_santa"
 

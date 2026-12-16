@@ -32,7 +32,7 @@ object AllAppsSpec extends ZIOSpecDefault:
                     val page = Chromium.phone(browser).newPage()
                     E2ESupport.navigate(page, s"http://127.0.0.1:$port")
                     page.getByText("Available offline").waitFor()
-                    page.getByText("All apps").click()
+                    page.locator("a[aria-label='All apps']").click()
                     page.waitForURL(config.publicUrl("") + "/")
                     assertTrue(page.locator("body").innerText() == "App list")
                   }

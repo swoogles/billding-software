@@ -43,7 +43,7 @@ lazy val platformMail = (project in file("platform/mail"))
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
   .dependsOn(platformHosting, platformDb, platformPwa, platformMail)
-  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test))
+  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test, Deps.zioHttpMcp, Deps.zioSchemaDerivation))
 
 // What every app's tests share: calling its routes as someone, its real server on a free port,
 // and Chromium for its browser tests (Playwright comes from `Apps.e2e`).
@@ -141,7 +141,7 @@ lazy val schoolServer = Apps.server("school", schoolClient, schoolShared).depend
 
 // ---------------------------------------------------------------------------------------------
 // cb-bus (apps/cbbus): the unofficial Crested Butte RTA bus schedule and trip planner. All in the
-// browser, from a bundled timetable, and usable offline; the server only serves its files.
+// browser, from a bundled timetable, and usable offline. MCP reads the same timetable on the server.
 // ---------------------------------------------------------------------------------------------
 
 // The timetable, stops and plans, shared by the page and its service worker.
@@ -159,6 +159,8 @@ lazy val cbbusClient = Apps.client("cbbus")
 // platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
 lazy val cbbusServer = Apps.server("cbbus")
   .settings(
+    // Run the same timetable on the JVM for MCP, with the browser UUID source swapped out.
+    Compile / unmanagedSources ++= ((baseDirectory.value.getParentFile / "common/src/main/scala") ** "*.scala").get().filterNot(_.getName == "PlanId.scala"),
     Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}"),
     Compile / sourceGenerators += CbBus.offlineFiles.taskValue,
   )
@@ -169,7 +171,7 @@ lazy val cbbusE2e = Apps.e2e("cbbus", cbbusServer)
 
 // ---------------------------------------------------------------------------------------------
 // Embouteillage (apps/traffic): a traffic simulator, all in the browser; the server only serves
-// its files. Moved in from swoogles/TrafficSimulation.
+// its files and compares ring-road simulations for MCP. Moved in from swoogles/TrafficSimulation.
 // ---------------------------------------------------------------------------------------------
 
 lazy val trafficClient = Apps.client("traffic")
@@ -177,7 +179,17 @@ lazy val trafficClient = Apps.client("traffic")
 
 // platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
 lazy val trafficServer = Apps.server("traffic")
-  .settings(Apps.serves(trafficClient -> "traffic/main.js"))
+  .settings(
+    Apps.serves(trafficClient -> "traffic/main.js"),
+    libraryDependencies += Deps.squants,
+    // The simulator is pure Scala. Leave the browser UI and canvas bindings in the client.
+    Compile / unmanagedSources ++= {
+      val src = baseDirectory.value.getParentFile / "client/src/main/scala/com/billding"
+      Seq("SampleSceneCreation.scala", "NamedScene.scala", "Orientation.scala").map(src / _) ++
+        Seq("physics", "network", "traffic", "svgRendering").flatMap(dir => ((src / dir) ** "*.scala").get())
+          .filterNot(f => Set("Renderable.scala", "Renderator.scala").contains(f.getName))
+    },
+  )
 
 // End-to-end tests: Playwright drives the app through its real server. Alone:
 // `sbt trafficE2e/test`.

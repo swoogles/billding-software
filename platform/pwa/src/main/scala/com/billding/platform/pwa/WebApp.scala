@@ -124,7 +124,7 @@ final case class WebApp(
     ) ++ Chunk.fromIterable(share) ++ Chunk.fromIterable(orientation.map(o => "orientation" -> Json.Str(o)))).toJsonPretty
 
   /** Everything the service worker keeps; the page is stored under "/". */
-  def shellFiles: List[String] = ("/" :: shell ::: List("/icon.svg", ManifestPath, PlatformCssPath)).distinct
+  def shellFiles: List[String] = ("/" :: shell ::: List("/icon.svg", ManifestPath, PlatformCssPath, LauncherIconPath)).distinct
 
   /** The offline cache's name. With [[Updates.WhenAsked]] it names the release: a digest of the
     * shell files as they are on the classpath, so every deploy that changes one is a new service
@@ -146,6 +146,7 @@ final case class WebApp(
   private def shellBytes(path: String): Option[Array[Byte]] = path match
     case "/"          => resourceBytes(folder, "index.html")
     case ManifestPath => Some(manifest.getBytes("UTF-8"))
+    case LauncherIconPath => resourceBytes("launcher", "icon.svg")
     case PlatformCssPath => resourceBytes("platform", "platform.css")
     case other        => resourceBytes(folder, other.stripPrefix("/"))
 
@@ -166,7 +167,7 @@ final case class WebApp(
   /** The manifest, service worker, icons, and the app's `client.js` and `app.css`. Mount them
     * alongside the app's own routes, which add `/` and any other page paths (`page`).
     */
-  def routes: Routes[Any, Response] = Routes(
+  def routes: Routes[Any, Response] = launcherIcon ++ Routes(
     Method.GET / "client.js" -> handler(resource("client.js", MediaType.application.javascript)),
     Method.GET / "app.css"   -> handler(resource("app.css", MediaType.text.css)),
     Method.GET / "manifest.webmanifest" -> handler(
@@ -188,6 +189,9 @@ object WebApp:
   val ManifestPath = "/manifest.webmanifest"
   /** The stylesheet every app shares (tokens, app bar, buttons, inputs, cards). */
   val PlatformCssPath = "/platform.css"
+  val LauncherIconPath = "/all-apps.svg"
+  private[pwa] val launcherIcon: Routes[Any, Response] =
+    Routes(Method.GET / "all-apps.svg" -> handler(resource("launcher", "icon.svg", MediaType.image.`svg+xml`)))
   val SharePath    = "/share"
 
   /** How a new version of the app reaches people who already have it. */

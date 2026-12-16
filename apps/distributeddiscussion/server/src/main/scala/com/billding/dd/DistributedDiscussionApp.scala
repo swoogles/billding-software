@@ -5,7 +5,7 @@ import com.billding.dd.db.*
 import com.billding.dd.stick.*
 import com.billding.dd.storage.*
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -22,6 +22,10 @@ object DistributedDiscussionApp extends HostedApp:
   override val description = "Record a podcast together, one turn at a time"
   override val grantGives  = "Lets them start discussions (anyone signed in can join one by invite)"
   val access    = Access.SignedIn
+  override val agentReads = List(
+    AppRead.get("my_discussions", "My discussions, recording counts and durations.", "/api/discussions"),
+    AppRead.byId("get_discussion", "Discussion status by id from my_discussions.")(id => s"/api/discussions/$id"),
+  )
 
   /** Set once the app is up: whether an invite token is live, for email sign-in. */
   @volatile private var inviteOpen: String => UIO[Boolean] = _ => ZIO.succeed(false)

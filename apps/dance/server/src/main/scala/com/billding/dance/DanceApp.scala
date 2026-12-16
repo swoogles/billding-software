@@ -1,7 +1,7 @@
 package com.billding.dance
 
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -18,6 +18,15 @@ object DanceApp extends HostedApp:
   // Anyone can read the page, so a shared link just works; saving your picks to your account
   // takes signing in (an emailed link or Google is enough). Signed out, picks stay on the device.
   val access    = Access.SignedIn
+  override val agentReads = List(
+    AppRead.data("get_schedule", "Show events, dates, venues and pieces.") {
+      import zio.json.*
+      Butte.events.toJson
+    },
+    AppRead.get("my_preferences", "My selected pieces, checklist and personal tasks.", "/api/me"),
+    AppRead.get("list_todos", "To-dos posted by piece leaders.", "/api/todos"),
+    AppRead.get("list_videos", "Teaching videos for each piece.", "/api/videos"),
+  )
   override val openToVisitors = true
 
   val web = WebApp(

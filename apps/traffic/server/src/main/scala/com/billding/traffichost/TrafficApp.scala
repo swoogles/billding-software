@@ -1,12 +1,12 @@
 package com.billding.traffichost
 
-import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 
-/** Embouteillage, the traffic simulator, at traffic.<domain>. It all runs in the browser, so
-  * this only serves the page and its files from `resources/traffic/`.
+/** Embouteillage, the traffic simulator, at traffic.<domain>. The browser runs the interactive
+  * simulation. The MCP tool uses the same model for a fixed comparison of ring roads.
   */
 object TrafficApp extends HostedApp:
   val name      = "traffic"
@@ -14,6 +14,23 @@ object TrafficApp extends HostedApp:
   override val title       = "Embouteillage"
   override val description = "A traffic simulator: watch jams form, then cause some"
   val access    = Access.Public
+  override val agentReads = List(
+    AppRead.data("compare_ring_traffic", "Compare 30 seconds of simulated traffic on quiet, busy and jammed rings.")(compareRings),
+  )
+
+  private lazy val compareRings: String =
+    import com.billding.SampleSceneCreation
+    import com.billding.physics.Spatial
+    import squants.space.Kilometers
+    import squants.time.Milliseconds
+    import zio.json.*
+    import zio.json.ast.Json
+    val scenes = new SampleSceneCreation(Spatial((0.5, 0, 0, Kilometers)))(using Milliseconds(100))
+    List(scenes.quietRing, scenes.busyRing, scenes.jammedRing).map { preset =>
+      val end = (1 to 300).foldLeft(preset.scene)((s, _) => s.updateWithSpeedLimit(s.speedLimit))
+      Json.Obj("preset" -> Json.Str(preset.name), "vehicles" -> Json.Num(end.renderables.size),
+        "completedLaps" -> Json.Num(end.completed), "seconds" -> Json.Num(30))
+    }.toJson
 
   /** Where the files are on the classpath, shared with every other app's. */
   val Folder = "traffic"

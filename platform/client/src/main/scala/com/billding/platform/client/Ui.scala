@@ -71,7 +71,7 @@ object AppBar:
         ShareApp.button,
         Pwa.Offline.updateButton(canUpdate),
         extra.filterNot(_.isInstanceOf[Settings]),
-        AllApps.link(cls := "link"),
+        AllApps.link(),
         links,
       ),
     )

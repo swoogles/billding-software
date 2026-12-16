@@ -40,7 +40,10 @@ trait HostedApp:
     */
   def access: Access
 
-  /** Whether a members-only app serves an MCP server at `/mcp`. If so, the auth server issues
+  /** Reads exposed to agents. The host supplies an MCP server unless the app has its own. */
+  def agentReads: List[AppRead] = Nil
+
+  /** Whether an app supplies its own MCP server at `/mcp`. If so, the auth server issues
     * MCP clients tokens for it, bound to it alone, and the gate checks them on every call.
     */
   def servesMcp: Boolean = false
@@ -128,6 +131,9 @@ final case class AppContext(
 
 /** Puts non-public apps behind sign-in. The host wraps every such app's routes with it. */
 trait Gatekeeper:
+  /** Additional routes installed inside the normal gate, after every app is built. */
+  def mcpRoutes(config: HostConfig, apps: List[(HostedApp, Routes[Any, Response])]): Map[String, Routes[Any, Response]] = Map.empty
+
   def protect(app: HostedApp, publicUrl: String, routes: Routes[Any, Response]): Routes[Any, Response]
 
   /** See [[AppContext.hasGrant]]. */

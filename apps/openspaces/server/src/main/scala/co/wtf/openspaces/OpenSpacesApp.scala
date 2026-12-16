@@ -9,7 +9,7 @@ import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.activities.ActivityService
 import co.wtf.openspaces.location.LocationService
 import co.wtf.openspaces.slack._
-import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import zio._
 import zio.http._
 import zio.http.endpoint.openapi._
@@ -23,6 +23,14 @@ object OpenSpacesApp extends HostedApp {
   // Central sign-in, but no grant needed: OpenSpaces keeps its own approval list, so anyone can
   // sign in, ask for access, and wait for an admin.
   val access    = Access.SignedIn
+  override val agentReads = List(
+    AppRead.native("get_schedule", "Room and time grid for the conference."),
+    AppRead.native("my_schedule", "My sessions and activities."),
+    AppRead.native("list_topics", "Proposed topics and votes."),
+    AppRead.native("list_activities", "Social activities and participants."),
+    AppRead.native("list_lightning_talks", "Lightning talk proposals and assignments."),
+    AppRead.native("list_hackathon_projects", "Projects and their members."),
+  )
   // Attendees are developers: GitHub first (their avatar and name), Google as the fallback.
   override val preferredLogin = Some("github")
   // Its MCP server takes tokens from auth.<domain>, bound to OpenSpaces alone.

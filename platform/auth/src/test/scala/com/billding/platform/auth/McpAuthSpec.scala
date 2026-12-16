@@ -28,6 +28,41 @@ object McpAuthSpec extends ZIOSpecDefault:
           Method.GET / ""     -> handler((r: Request) => Response.text("page")),
         ))
 
+  private val nativeApp = new HostedApp:
+    val name = "conference"
+    val subdomain = "conference"
+    val access = Access.SignedIn
+    override val servesMcp = true
+    override val agentReads = List(AppRead.native("schedule", "Conference schedule."))
+    def routes(context: AppContext) = ZIO.succeed(Routes(
+      Method.POST / "mcp" -> handler((r: Request) =>
+        if SignedInUser.email(r).contains("ana@example.com") && r.headers.get("Authorization").isEmpty &&
+            r.headers.get("Cookie").isEmpty && !SignedInUser.isGranted(r) then
+          Response.json("""{"result":{"structuredContent":{"topic":"Lunch"}}}""")
+        else Response.status(Status.Forbidden)
+      ),
+    ))
+
+  private val notes = new HostedApp:
+    val name = "notes"
+    val subdomain = "notes"
+    val access = Access.Members(Set("family"))
+    override val agentReads = List(
+      AppRead.get("mine", "My notes.", "/api/mine"),
+      AppRead.byId("get_note", "A note by id.")(id => s"/api/mine/$id"),
+    )
+    def routes(context: AppContext) = ZIO.succeed(Routes(
+      Method.GET / "api" / "mine" -> handler((r: Request) => Response.json(SignedInUser.email(r).toJson)),
+      Method.GET / "api" / "mine" / string("id") -> handler((id: String, _: Request) => Response.json(id.toJson)),
+    ))
+
+  private val bus = new HostedApp:
+    val name = "bus"
+    val subdomain = "bus"
+    val access = Access.Public
+    override val agentReads = List(AppRead.data("timetable", "Scheduled buses.")("Bus times"))
+    def routes(context: AppContext) = ZIO.succeed(Routes(Method.GET / trailing -> handler(Response.text("page"))))
+
   private val family = mcpApp("familyhello", "hello.family", Set("family"))
   private val club   = mcpApp("club", "club", Set.empty)
 
@@ -44,9 +79,10 @@ object McpAuthSpec extends ZIOSpecDefault:
       store   <- GrantStore.inMemory(grants)
       ids     <- IdentityStore.inMemory()
       client  <- Client.default.build.map(_.get[Client])
-      core    <- CentralAuth.make(host, config, store, ids, client, List(family, club))
+      apps     = List(family, club, notes, bus, nativeApp)
+      core    <- CentralAuth.make(host, config, store, ids, client, apps :+ Launcher.registration)
       clients <- CentralAuth.clients(core, client)
-      routes  <- Host.build(host, List(AuthApp(core, clients), family, club), AuthGate(core))
+      routes  <- Host.build(host, AuthApp(core, clients) :: Launcher(core, host, apps) :: apps, AuthGate(core))
     yield (routes, store)
 
   private def field(json: String, name: String): Option[String] =
@@ -108,7 +144,64 @@ object McpAuthSpec extends ZIOSpecDefault:
   private def callMcp(b: Browser, url: String, token: Option[String]) =
     b.send(token.foldLeft(Request.post(URL.decode(url).toOption.get, Body.fromString("{}")))((r, t) => r.addHeader(Header.Authorization.Bearer(t))))
 
+  private val root = "http://localhost:8080/mcp"
+  private val privateUrl = "http://notes.localhost:8080/mcp"
+  private val publicUrl = "http://bus.localhost:8080/mcp"
+
+  private def rpc(b: Browser, url: String, token: Option[String], method: String, params: String = "{}") =
+    val request = Request.post(URL.decode(url).toOption.get,
+      Body.fromString(s"""{"jsonrpc":"2.0","id":1,"method":"$method","params":$params}"""))
+      .addHeader(Header.ContentType(MediaType.application.json))
+      .addHeader(Header.Accept(MediaType.application.json, MediaType.text.`event-stream`))
+      .addHeader("MCP-Protocol-Version", "2025-11-25")
+    b.send(token.foldLeft(request)((r, t) => r.addHeader(Header.Authorization.Bearer(t)))).flatMap(text)
+
   def spec = suite("MCP tokens")(
+    test("a public app serves MCP alongside its page without a token") {
+      for
+        (routes, _) <- world(Map.empty)
+        b <- browser(routes)
+        listed <- rpc(b, publicUrl, None, "tools/list")
+        answer <- rpc(b, publicUrl, None, "tools/call", """{"name":"timetable","arguments":{}}""")
+        invalid <- b.send(Request.post(URL.decode(publicUrl).toOption.get, Body.empty).addHeader("Origin", "https://other.example"))
+      yield assertTrue(listed.contains("timetable"), answer.contains("Bus times"), invalid.status == Status.Forbidden)
+    },
+    test("root reads on native MCP preserve approval checks, with no token, cookie or inherited grant") {
+      val schedule = """{"name":"read_app","arguments":{"app":"conference","tool":"schedule"}}"""
+      for
+        (routes, _) <- world(Map("ana@example.com" -> Set("app:launcher")))
+        ana <- browser(routes)
+        bob <- browser(routes)
+        (_, a, _) <- tokens(ana, "ana@example.com", root)
+        (_, b, _) <- tokens(bob, "bob@example.com", root)
+        (yes, no) <- rpc(ana, root, Some(a), "tools/call", schedule).zipPar(rpc(bob, root, Some(b), "tools/call", schedule))
+        write <- rpc(ana, root, Some(a), "tools/call", schedule.replace("schedule", "schedule_topic"))
+      yield assertTrue(yes.contains("Lunch"), no.contains("403"), write.contains("unavailable"))
+    },
+    test("the root and direct servers enforce audience, tool allowlists, identity and revocation") {
+      val mine = """{"name":"read_app","arguments":{"app":"notes","tool":"mine"}}"""
+      val list = """{"name":"list_apps","arguments":{}}"""
+      for
+        (routes, store) <- world(Map("ana@example.com" -> Set("group:family")))
+        b <- browser(routes)
+        consent <- register(b).flatMap(id => toConsent(b, id, root, "ana@example.com")).flatMap(text)
+        (_, token, _) <- tokens(b, "ana@example.com", root)
+        (_, direct, _) <- tokens(b, "ana@example.com", privateUrl)
+        index <- rpc(b, root, Some(token), "tools/call", list)
+        read <- rpc(b, root, Some(token), "tools/call", mine)
+        note <- rpc(b, privateUrl, Some(direct), "tools/call", """{"name":"get_note","arguments":{"id":"note-123"}}""")
+        badId <- rpc(b, privateUrl, Some(direct), "tools/call", """{"name":"get_note","arguments":{"id":"../mine"}}""")
+        unknown <- rpc(b, root, Some(token), "tools/call", mine.replace("mine", "delete"))
+        cross <- callMcp(b, privateUrl, Some(token))
+        reverse <- callMcp(b, root, Some(direct))
+        _ <- store.remove("ana@example.com", "group:family")
+        after <- rpc(b, root, Some(token), "tools/call", list)
+        denied <- rpc(b, root, Some(token), "tools/call", mine)
+      yield assertTrue(consent.contains("across the apps"), index.contains(privateUrl), index.contains(publicUrl),
+        !index.contains(ClubMcp), read.contains("ana@example.com"), note.contains("note-123"),
+        badId.contains("valid id"), unknown.contains("unavailable"), cross.status == Status.Unauthorized,
+        reverse.status == Status.Unauthorized, !after.contains(privateUrl), denied.contains("unavailable"))
+    },
     test("an app's MCP server says where to get tokens, and an unauthenticated call is pointed there") {
       for
         (routes, _) <- world(Map.empty)

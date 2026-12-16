@@ -247,4 +247,5 @@ object AllApps:
   val Path = "/auth/apps"
 
   def link(mods: Modifier[HtmlElement]*): HtmlElement =
-    a(href := Path, cls := "all-apps", title := "Every Billding Software app", "All apps", mods)
+    a(href := Path, cls := "bar-icon all-apps", aria.label := "All apps", title := "All apps",
+      img(src := "/all-apps.svg", widthAttr := 28, heightAttr := 28, alt := ""), mods)

@@ -9,7 +9,7 @@ import zio.http.*
 object StaticPage:
   def apply(appName: String, title: String, body: String, signedIn: Boolean = true, head: String = ""): Response =
     val links =
-      if signedIn then """<span class="bar-links"><a class="link" href="/auth/apps">All apps</a><a class="link" href="/auth/logout">Sign out</a></span>"""
+      if signedIn then """<span class="bar-links"><a class="bar-icon all-apps" href="/auth/apps" aria-label="All apps" title="All apps"><img src="/all-apps.svg" width="28" height="28" alt=""></a><a class="link" href="/auth/logout">Sign out</a></span>"""
       else ""
     Response(
       body = Body.fromString(
@@ -34,7 +34,7 @@ object StaticPage:
 
   /** The routes a static page needs besides itself: the shared stylesheet. */
   val routes: Routes[Any, Response] =
-    Routes(Method.GET / "platform.css" -> handler(WebApp.resource("platform", "platform.css", MediaType.text.css)))
+    WebApp.launcherIcon ++ Routes(Method.GET / "platform.css" -> handler(WebApp.resource("platform", "platform.css", MediaType.text.css)))
 
   def escape(s: String): String =
     s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")

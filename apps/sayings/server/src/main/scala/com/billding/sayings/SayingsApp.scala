@@ -1,7 +1,7 @@
 package com.billding.sayings
 
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -19,6 +19,10 @@ object SayingsApp extends HostedApp:
   override val title       = "Sayings"
   override val description = "The funny and sweet things your kids say"
   val access    = Access.SignedIn
+  override val agentReads = List(
+    AppRead.get("my_families", "My family IDs, names and saying counts.", "/api/families"),
+    AppRead.byId("list_sayings", "Sayings for a family id from my_families.")(id => s"/api/families/$id/entries"),
+  )
   // People in the family group can start a family without an invite, and join ours automatically.
   override val grantGroups: Set[String] = Set("family")
 

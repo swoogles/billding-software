@@ -51,11 +51,29 @@ The host puts every non-public app behind central sign-in, so an app can't forge
 
 ### MCP
 
-A members-only app can serve an MCP server at `/mcp` by setting `servesMcp = true` (OpenSpaces does; `platform/auth`'s `McpAuthSpec` shows the flow with a stand-in app). The app's MCP code has no auth of its own:
+For one connection across apps, add **https://billdingsoftware.com/mcp** to a Streamable HTTP MCP client and approve access through central sign-in. This grants read access across the apps available to that account, including later grants. For narrower access, connect to an individual endpoint below.
 
-- MCP clients (Claude and the like) discover `auth.<domain>` from the app's `/.well-known/oauth-protected-resource`, register or use a client metadata document, and send the person through sign-in and a consent page.
-- Tokens are bound to that one app's `/mcp`: the gate rejects them anywhere else. It also checks the person's grants on every call and every refresh, so revoking access cuts off their assistants too.
-- `/mcp` accepts only bearer tokens, never the browser's cookie.
+1. Call `list_apps` with `{}` to discover available apps, endpoint URLs and read tools.
+2. Call `read_app` with an app ID and tool, for example `{"app":"cbbus","tool":"northbound_timetable"}`.
+3. When a tool requires an ID, get it from the corresponding list first. For example, use `{"app":"feasts","tool":"get_recipe","id":"<recipe-id>"}`. On the direct endpoint call `get_recipe` with just `{"id":"<recipe-id>"}`.
+
+| App ID | Direct endpoint | Tools available through the root |
+|---|---|---|
+| cbbus | https://bus.billdingsoftware.com/mcp | Northbound and southbound timetables in Mountain time |
+| dance | https://dance.billdingsoftware.com/mcp | Schedule, saved preferences, to-dos and videos |
+| distributeddiscussion | https://discuss.billdingsoftware.com/mcp | My discussions and their status |
+| feasts | https://feasts.family.billdingsoftware.com/mcp | Family recipes and grocery selections |
+| help | https://help.billdingsoftware.com/mcp | My check-ins, cards, document list and excerpts |
+| lines | https://lines.billdingsoftware.com/mcp | Play catalog and my scripts |
+| openspaces | https://openspaces.billdingsoftware.com/mcp | Schedule, my sessions, topics, activities, talks and projects. OpenSpaces approval still applies. Connect directly for writes and interactive views. |
+| santa | https://santa.billdingsoftware.com/mcp | My exchanges, assignments and wish lists |
+| sayings | https://sayings.billdingsoftware.com/mcp | My family memberships and their sayings |
+| school | https://school.family.billdingsoftware.com/mcp | Lunch menus |
+| traffic | https://traffic.billdingsoftware.com/mcp | A 30-second comparison of three ring-road simulations |
+
+The bus and traffic endpoints are public. The rest, including the root, require OAuth bearer tokens. Clients discover `auth.<domain>` from protected resource metadata, register or use a client metadata document, then request authorization with PKCE and the endpoint URL as the resource. Browser cookies do not authorize MCP calls. Each token works only at its own endpoint. The root checks access again per read, passes the caller's verified identity to the app in process, and accepts only explicitly listed operations.
+
+To add agent support, declare `agentReads` on the app. The host creates the direct server and adds those reads to the directory. Use fixed data or reviewed GET handlers with ownership checks. For a custom server set `servesMcp = true` and declare only its safe, no-argument root reads with `AppRead.native`. Run `sbt host/test platformAuth/test` to check registration and OAuth.
 
 Settings are listed in `.env.example`.
 

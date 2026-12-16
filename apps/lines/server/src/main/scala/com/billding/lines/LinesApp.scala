@@ -1,7 +1,7 @@
 package com.billding.lines
 
 import com.billding.platform.db.{Sql, database}
-import com.billding.platform.hosting.{Access, AppContext, HostedApp, Requests, SignedInUser}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Requests, SignedInUser}
 import com.billding.platform.hosting.Requests.error
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -23,6 +23,14 @@ object LinesApp extends HostedApp:
   override val title       = "Learn your lines"
   override val description = "Memorize a part: first letters, blank lines with cues, cues read aloud"
   val access    = Access.SignedIn
+  override val agentReads = List(
+    AppRead.data("list_plays", "Built-in plays and their IDs.") {
+      import zio.json.*
+      Plays.all.toJson
+    },
+    AppRead.get("my_scripts", "List my personal scripts and IDs.", "/api/mine"),
+    AppRead.byId("get_script", "One of my scripts by id from my_scripts.")(id => s"/api/mine/$id"),
+  )
 
   val Schema = "lines"
 
@@ -39,7 +47,7 @@ object LinesApp extends HostedApp:
 
   /** Everything but someone's own scripts: open to anyone, signed in or not. */
   override val publicPaths: Set[String] =
-    Set("/", "/client.js", "/app.css", "/icon.svg", "/sw.js", WebApp.ManifestPath, WebApp.PlatformCssPath) ++
+    Set("/", "/client.js", "/app.css", "/icon.svg", "/sw.js", WebApp.ManifestPath, WebApp.PlatformCssPath, WebApp.LauncherIconPath) ++
       Set("icon-192", "icon-512", "maskable-512", "apple-touch-180").map(i => s"/icons/$i.png") ++
       Plays.all.map(p => Plays.path(p.id))
 

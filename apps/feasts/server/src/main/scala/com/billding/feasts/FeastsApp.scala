@@ -2,7 +2,7 @@ package com.billding.feasts
 
 import com.billding.platform.claude.{Claude, ClaudeError, claude}
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, HostedApp, SignedInUser}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, SignedInUser}
 import com.billding.platform.hosting.Requests.{error, handle}
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -18,6 +18,10 @@ object FeastsApp extends HostedApp:
   override val title       = "Family Feasts"
   override val description = "Our recipes, and the grocery list that goes with them"
   val access    = Access.Members(Set("family"))
+  override val agentReads = List(
+    AppRead.get("list_recipes", "Family recipes with ingredients, grocery selections and steps.", "/api/recipes"),
+    AppRead.byId("get_recipe", "One recipe by id from list_recipes.")(id => s"/api/recipes/$id"),
+  )
 
   val Schema = "feasts"
 

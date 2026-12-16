@@ -96,6 +96,7 @@ object Launcher:
     * (it needs the finished AuthCore to check grants).
     */
   val registration: HostedApp = new HostedApp:
+    override val servesMcp = true
     val name      = Name
     val subdomain = ""
     val access    = Access.SignedIn

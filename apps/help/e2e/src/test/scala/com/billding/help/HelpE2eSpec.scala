@@ -37,7 +37,8 @@ object HelpE2eSpec extends ZIOSpecDefault:
         val link = page.locator("header a[href='/auth/apps']")
         link.waitFor()
         def fits = page.locator("header").evaluate("bar => bar.scrollWidth <= bar.clientWidth") == true
-        val visible = link.innerText() == "All apps" && fits
+        page.waitForFunction("() => document.querySelector('.all-apps img')?.naturalWidth > 0")
+        val visible = link.getAttribute("aria-label") == "All apps" && link.innerText().isEmpty && fits
         link.evaluate("""a => a.insertAdjacentHTML('beforebegin', '<button class="update-app">Update app</button>')""")
         val withUpdate = fits
         page.locator(".settings-open").click()

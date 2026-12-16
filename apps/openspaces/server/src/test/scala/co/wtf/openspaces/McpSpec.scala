@@ -70,6 +70,11 @@ object McpSpec extends ZIOSpecDefault:
         val names = field(json, "result", "tools").flatMap(_.asArray).toList.flatten.flatMap(t => field(t, "name")).collect { case Json.Str(n) => n }
         assertTrue(Set("my_schedule", "find_topics", "list_topics", "get_schedule", "weather_forecast", "list_activities", "list_lightning_talks", "list_hackathon_projects", "show_schedule", "schedule_state", "live_ticket", "set_chaos").subsetOf(names.toSet))
     },
+    test("all reads exposed through the launcher work without arguments for an approved attendee") {
+      ZIO.foreach(OpenSpacesApp.agentReads)(read => callTool(read.name, Json.Obj(), "test_token_alice")).map { replies =>
+        assertTrue(replies.nonEmpty, replies.forall(reply => field(reply, "result", "structuredContent").isDefined))
+      }
+    },
     test("list_topics filters by scheduled and reports the room") {
       for
         json <- callTool("list_topics", Json.Obj("scheduled" -> Json.Bool(true)), "test_token_boss")

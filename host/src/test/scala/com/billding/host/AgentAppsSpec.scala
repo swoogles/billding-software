@@ -1,0 +1,56 @@
+package com.billding.host
+
+import com.billding.platform.auth.*
+import com.billding.platform.hosting.*
+import zio.*
+import zio.http.*
+import zio.json.*
+import zio.json.ast.Json
+import zio.test.*
+
+/** Exercise the build's real app registry without starting production databases or jobs. */
+object AgentAppsSpec extends ZIOSpecDefault:
+  private val config = HostConfig(8080, "localhost")
+  private val apps = AllApps.list.filter(_.listed)
+  private val admin = "owner@example.com"
+
+  private def rpc(method: String, params: String = "{}") =
+    Request.post(URL.root / "mcp", Body.fromString(s"""{"jsonrpc":"2.0","id":1,"method":"$method","params":$params}"""))
+      .addHeader(Header.ContentType(MediaType.application.json))
+      .addHeader(Header.Accept(MediaType.application.json, MediaType.text.`event-stream`))
+      .addHeader("MCP-Protocol-Version", "2025-11-25")
+
+  def spec = suite("App MCP registry")(
+    test("every launcher app has reads and every generated server advertises exactly those reads") {
+      val options = AuthConfig(Array.fill(32)(1.toByte), Set(admin), None, None, devLogin = true)
+      for
+        grants <- GrantStore.inMemory()
+        ids <- IdentityStore.inMemory()
+        client <- Client.default.build.map(_.get[Client])
+        core <- CentralAuth.make(config, options, grants, ids, client, apps :+ Launcher.registration)
+        gate = AuthGate(core)
+        launcher = Launcher(core, config, apps)
+        servers = gate.mcpRoutes(config, (launcher :: apps).map(_ -> Routes.empty))
+        now <- core.now
+        checks <- ZIO.foreach(launcher :: apps.filterNot(_.servesMcp)) { app =>
+          val base = config.publicUrl(app.subdomain)
+          val token = core.signer.sign(Purpose.Access, McpGrant(admin, "test", base + "/mcp", None, now + 60))
+          val routes = if app.access == Access.Public then servers(app.name) else gate.protect(app, base, servers(app.name))
+          def call(req: Request) =
+            val request = if app.access == Access.Public then req else req.addHeader(Header.Authorization.Bearer(token))
+            routes.runZIO(request).flatMap(_.body.asString)
+          for
+            body <- call(rpc("tools/list"))
+            names = body.fromJson[Json.Obj].toOption.flatMap(_.get("result")).flatMap(_.asObject)
+              .flatMap(_.get("tools")).flatMap(_.asArray).toList.flatten.flatMap(_.asObject.flatMap(_.get("name")).flatMap(_.asString))
+            data <- ZIO.foreach(app.agentReads.collect { case r if r.source.isInstanceOf[AppRead.Source.Data] => r }) { read =>
+              call(rpc("tools/call", s"""{"name":"${read.name}","arguments":{}}""")).map { response =>
+                assertTrue(response.contains("content"), !response.contains("\"isError\":true"), !response.contains("unavailable"))
+              }
+            }
+            expected = if app.name == Launcher.Name then List("list_apps", "read_app") else app.agentReads.map(_.name)
+          yield data.foldLeft(assertTrue(names.sorted == expected.sorted, names.nonEmpty))(_ && _)
+        }
+      yield assertTrue(apps.forall(_.agentReads.nonEmpty)) && TestResult.all(checks*)
+    },
+  )
