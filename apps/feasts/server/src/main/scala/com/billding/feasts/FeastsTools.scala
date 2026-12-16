@@ -10,6 +10,9 @@ import zio.http.*
 import zio.json.*
 
 object FeastsTools:
+  private final case class Grocery(name: String, amount: Option[Double], unit: Option[String]) derives JsonEncoder
+  private final case class Groceries(title: String, ingredients: List[Grocery], items: String, url: String) derives JsonEncoder
+
   private val recipes = URL.root / "api" / "recipes"
 
   val all = List(
@@ -26,7 +29,7 @@ object FeastsTools:
         case None => Map("reviewUrl" -> s"${ctx.base}/recipes/new?review=${URLEncoder.encode(url, UTF_8)}",
           "next" -> "Confirm paid extraction in Feasts, then review and save.").toJson
     },
-    AppTool("prepare_groceries", "Prepare the recipe's checked grocery ingredients. Open the link, tap Add to grocery list and select the shared Grocery list in Listonic. Nothing is added automatically.",
+    AppTool("prepare_groceries", "Prepare checked ingredients without modifying a list. If asked to add them and Listonic MCP is connected, find the existing shared Grocery list with get_lists, check get_list for duplicates and use add_items. Ask if the list is ambiguous. Otherwise offer the link to the Listonic button.",
       List(Field("id", "Recipe ID from list_recipes.", "recipe-123"))) { (ctx, args) =>
       val id = args("id")
       for
@@ -34,6 +37,9 @@ object FeastsTools:
         recipe <- ctx.json[Recipe](Request.get(recipes / id))
         items = Ingredients.toListonicItems(recipe.ingredients)
         _ <- ZIO.fail("No ingredients marked for groceries.").when(items.isEmpty)
-      yield Map("title" -> recipe.title, "items" -> items, "url" -> s"${ctx.base}/recipes/$id#groceries").toJson
+        selected = recipe.ingredients.collect {
+          case i if i.onList && Ingredients.forListonic(i).nonEmpty => Grocery(i.name, i.amount, i.unit)
+        }
+      yield Groceries(recipe.title, selected, items, s"${ctx.base}/recipes/$id#groceries").toJson
     },
   )

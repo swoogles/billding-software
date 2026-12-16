@@ -9,7 +9,7 @@ import zio.test.*
 object FeastsToolsSpec extends ZIOSpecDefault:
   def spec = suite("Feasts tools")(
     test("only reads the cookbook, checks duplicates, and prepares review and grocery links") {
-      val recipe = Recipe("r1", "Soup", ingredients = List(Ingredient("a", "Carrots"), Ingredient("b", "Salt", onList = false)),
+      val recipe = Recipe("r1", "Soup", ingredients = List(Ingredient("a", "Carrots", Some(2.5), Some("lb"), prep = Some("diced")), Ingredient("b", "Salt", onList = false)),
         sourceUrl = Some("https://example.org/soup"))
       val ctx = AppTool.Context("https://feasts.example", req =>
         if req.method != Method.GET then ZIO.fail("unexpected paid call")
@@ -23,6 +23,7 @@ object FeastsToolsSpec extends ZIOSpecDefault:
         list <- FeastsTools.all.last.run(ctx, Map("id" -> "r1"))
       yield assertTrue(found.contains("existing"), !found.contains("reviewUrl"),
         review.contains("/recipes/new?review="), review.contains("%26"), !review.contains("?link="),
-        list.contains("#groceries"), list.contains("Carrots"), !list.contains("Salt"))
+        list.contains("#groceries"), list.contains("Carrots"), !list.contains("Salt"), !list.contains("diced"),
+        list.contains("\"amount\":2.5"), list.contains("\"unit\":\"lb\""))
     },
   )
