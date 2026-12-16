@@ -225,6 +225,19 @@ lazy val danceClient = Apps.client("dance", danceShared)
 lazy val danceServer = Apps.server("dance", danceClient, danceShared)
 
 // ---------------------------------------------------------------------------------------------
+// Help (apps/help): private check-ins
+// ---------------------------------------------------------------------------------------------
+
+lazy val helpShared = Apps.shared("help")
+
+lazy val helpClient = Apps.client("help", helpShared)
+
+lazy val helpServer = Apps.server("help", helpClient, helpShared)
+  .settings(libraryDependencies += Deps.pdfbox)
+
+lazy val helpE2e = Apps.e2e("help", helpServer)
+
+// ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------
 

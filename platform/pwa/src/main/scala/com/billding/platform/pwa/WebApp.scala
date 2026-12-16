@@ -34,6 +34,8 @@ final case class WebApp(
   updates: WebApp.Updates = WebApp.Updates.WhenAsked,
   /** Locks the installed app's orientation, e.g. "portrait"; free to rotate by default. */
   orientation: Option[String] = None,
+  /** Optional generic wording for payload-free Web Push. No account data in the worker. */
+  pushPrompt: Option[String] = None,
 ):
   import WebApp.*
 
@@ -151,7 +153,15 @@ final case class WebApp(
     ServiceWorkerTemplate
       .replace("__CACHE__", cacheName)
       .replace("__SHELL__", shellFiles.map(_.toJson).mkString("[", ", ", "]"))
-      .replace("__CACHE_FIRST__", (updates == Updates.WhenAsked).toString)
+      .replace("__CACHE_FIRST__", (updates == Updates.WhenAsked).toString) +
+      pushPrompt.fold("")(prompt => s"""
+        |self.addEventListener('push', event => {
+        |  event.waitUntil(self.registration.showNotification(${shortName.toJson}, {
+        |    body: ${prompt.toJson}, icon: '/icons/icon-192.png', tag: 'daily',
+        |    data: { url: '/#daily' }
+        |  }))
+        |})
+        |""".stripMargin)
 
   /** The manifest, service worker, icons, and the app's `client.js` and `app.css`. Mount them
     * alongside the app's own routes, which add `/` and any other page paths (`page`).

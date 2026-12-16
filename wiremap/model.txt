@@ -9,6 +9,7 @@ service billding-software on scala {
   call openidconnect.googleapis.com
   call slack.com
   call smtp.gmail.com
+  call web-push
   call webhook-url
   write database-url
 }
@@ -23,6 +24,7 @@ external oauth2.googleapis.com outside
 external openidconnect.googleapis.com outside
 external slack.com outside
 external smtp.gmail.com outside
+external web-push outside
 external webhook-url outside
 actor operator {
   call billding-software

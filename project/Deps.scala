@@ -36,6 +36,7 @@ object Deps {
     val angusMail    = "2.0.5"
     val anthropic    = "3.17.0"
     val jsoup        = "1.24.1"
+    val pdfbox       = "3.0.8"
     val squants      = "1.8.3"
     val scalatest    = "3.2.20"
   }
@@ -86,6 +87,7 @@ object Deps {
 
   /** HTML parsing, for recipe pages. */
   val jsoup = "org.jsoup" % "jsoup" % V.jsoup
+  val pdfbox = "org.apache.pdfbox" % "pdfbox" % V.pdfbox
 
   /** Jakarta Mail (SMTP), for the auth server's sign-in emails. */
   val angusMail = "org.eclipse.angus" % "angus-mail" % V.angusMail
