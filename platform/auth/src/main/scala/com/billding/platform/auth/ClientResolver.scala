@@ -108,6 +108,12 @@ object ClientResolver:
       "Claude",
       List("https://claude.ai/api/mcp/auth_callback"),
     ),
+    // Claude Code binds a free loopback port at login; allowsRedirect accepts any port here.
+    KnownClient(
+      "https://claude.ai/oauth/claude-code-client-metadata",
+      "Claude Code",
+      List("http://localhost/callback", "http://127.0.0.1/callback"),
+    ),
   ).map(c => c.clientId -> c).toMap
 
   def make(signer: Signer, client: Client, allowLoopbackMetadata: Boolean = false): UIO[ClientResolver] =

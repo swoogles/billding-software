@@ -429,6 +429,12 @@ object McpAuthSpec extends ZIOSpecDefault:
       assertTrue(client.allowsRedirect("http://127.0.0.1:60574/callback"),
         client.allowsRedirect("http://[::1]:60574/cb"), !invalid.exists(client.allowsRedirect))
     },
+    test("Claude Code is pinned, since Cloudflare blocks fetching its metadata from Fly") {
+      val claudeCode = ClientResolver.pinned.get("https://claude.ai/oauth/claude-code-client-metadata")
+      assertTrue(claudeCode.exists(_.allowsRedirect("http://localhost:57209/callback")),
+        claudeCode.exists(_.allowsRedirect("http://127.0.0.1:57209/callback")),
+        !claudeCode.exists(_.allowsRedirect("http://localhost:57209/other")))
+    },
     test("a code works once, and only with the right PKCE verifier") {
       for
         (routes, _)  <- world(Map("wife@example.com" -> Set("group:family")))
