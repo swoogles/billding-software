@@ -87,6 +87,8 @@ The bus and traffic endpoints are public. The rest, including the root, require 
 
 `tools/new-app` generates an `agentReads` entry for the signed-in user's `my_notes` read. Replace it when replacing the starter notes model. The host publishes each declared read on the direct server, in the directory and as a prefixed root tool. Use fixed data or reviewed GET handlers with ownership checks. For a custom server set `servesMcp = true` and declare only its safe, no-argument root reads with `AppRead.native`. Run `sbt host/test platformAuth/test` to check registration and OAuth.
 
+An app can also declare `agentViews` (MCP Apps, SEP-1865) and name one with `AppTool(view = ...)`. The host serves each at `ui://<app>/<name>` from both the app's endpoint and the root, and passes the tool's JSON result to the view as `structuredContent`. Keep a view a shell that loads only from the app's URL. `cbbus_next_bus` uses one: the PWA's own plan row and time wheel (`apps/cbbus/agentview`). Its Save button opens `?plan=…&add=1`, which adds the trip to that device's plan instead of replacing it. A view can't write the PWA's storage directly because it runs on the AI host's sandbox origin.
+
 ### Optional location sharing
 
 - In CB Buses, **Use my location** selects the nearest stop by straight-line distance entirely on the device. Manual stop selection still works without GPS.

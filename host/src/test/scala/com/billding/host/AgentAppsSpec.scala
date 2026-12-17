@@ -74,4 +74,51 @@ object AgentAppsSpec extends ZIOSpecDefault:
       yield assertTrue(apps.forall(_.agentReads.nonEmpty), consent.forall(name => approved.contains(name)),
         approved.contains("\"readOnlyHint\":false"), trip.contains("planUrl"), invalid.contains("Unexpected argument")) && TestResult.all(checks*)
     },
+    test("tools with views name them, and the root and the app's endpoint both serve them, loading only from the app") {
+      val options = AuthConfig(Array.fill(32)(1.toByte), Set(admin), None, None, devLogin = true)
+      def result(body: String) = body.fromJson[Json.Obj].toOption.flatMap(_.get("result")).flatMap(_.asObject)
+      for
+        grants <- GrantStore.inMemory()
+        ids <- IdentityStore.inMemory()
+        client <- Client.default.build.map(_.get[Client])
+        core <- CentralAuth.make(config, options, grants, ids, client, apps :+ Launcher.registration)
+        gate = AuthGate(core)
+        launcher = Launcher(core, config, apps)
+        servers = gate.mcpRoutes(config, (launcher :: apps).map(_ -> Routes.empty))
+        now <- core.now
+        root = config.publicUrl("")
+        token = core.signer.sign(Purpose.Access, McpGrant(admin, "test", root + "/mcp", None, now + 60))
+        rootCall = (req: Request) => gate.protect(launcher, root, servers(launcher.name)).runZIO(req.addHeader(Header.Authorization.Bearer(token))).flatMap(_.body.asString)
+        withViews = apps.filter(_.agentViews.nonEmpty).filterNot(_.servesMcp)
+        checks <- ZIO.foreach(withViews.flatMap(app => app.agentTools.filter(_.view.nonEmpty).map(app -> _))) { (app, op) =>
+          val base = config.publicUrl(app.subdomain)
+          val uri = s"ui://${app.name}/${op.view.get}"
+          val direct = (req: Request) =>
+            (if app.access == Access.Public then servers(app.name) else gate.protect(app, base, servers(app.name)))
+              .runZIO(req.addHeader(Header.Authorization.Bearer(core.signer.sign(Purpose.Access, McpGrant(admin, "test", base + "/mcp", None, now + 60)))))
+              .flatMap(_.body.asString)
+          for
+            rootTools <- rootCall(rpc("tools/list"))
+            directTools <- direct(rpc("tools/list"))
+            rootPage <- rootCall(rpc("resources/read", s"""{"uri":"$uri"}"""))
+            directPage <- direct(rpc("resources/read", s"""{"uri":"$uri"}"""))
+            listed <- rootCall(rpc("resources/list"))
+            init <- rootCall(rpc("initialize", """{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"0"}}"""))
+            call <- rootCall(rpc("tools/call", s"""{"name":"${app.name}_${op.name}","arguments":{"from":"Rec Center","to":"CBMR"}}"""))
+            names = (body: String, name: String) => result(body).flatMap(_.get("tools")).flatMap(_.asArray).toList.flatten
+              .flatMap(_.asObject).find(_.get("name").contains(Json.Str(name)))
+              .flatMap(_.get("_meta")).flatMap(_.asObject).flatMap(_.get("ui")).flatMap(_.asObject).flatMap(_.get("resourceUri"))
+            page = result(rootPage).flatMap(_.get("contents")).flatMap(_.asArray).flatMap(_.headOption).flatMap(_.asObject)
+          yield assertTrue(
+            names(rootTools, s"${app.name}_${op.name}").contains(Json.Str(uri)),
+            names(directTools, op.name).contains(Json.Str(uri)),
+            page.flatMap(_.get("mimeType")).contains(Json.Str("text/html;profile=mcp-app")),
+            page.flatMap(_.get("text")).flatMap(_.asString).exists(_.contains(s"""<base href="$base/">""")),
+            rootPage.contains(s""""resourceDomains":["$base"]"""), directPage == rootPage, listed.contains(uri),
+            init.contains("io.modelcontextprotocol/ui"),
+            result(call).flatMap(_.get("structuredContent")).flatMap(_.asObject).exists(_.get("plan").nonEmpty),
+          )
+        }
+      yield assertTrue(withViews.nonEmpty) && TestResult.all(checks*)
+    },
   )

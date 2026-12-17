@@ -15,16 +15,17 @@ object RoutingStuff {
   import zio.json.*
 
   val params: QueryParameters[
-    (Option[String], Option[String], Option[String]),
+    (Option[String], Option[String], Option[String], Option[String]),
     DummyError,
   ] =
     param[
       String,
-    ]("mode").? & param[String]("time").? & param[String]("plan").?
+    ]("mode").? & param[String]("time").? & param[String]("plan").? & param[String]("add").?
 
   private val prodRoute =
     Route.onlyQuery[BusPage,
                     (
+                      Option[String],
                       Option[String],
                       Option[String],
                       Option[String],

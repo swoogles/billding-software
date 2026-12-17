@@ -40,11 +40,13 @@ object BusPage {
     Option[String],
     Option[String],
     Option[String],
+    Option[String],
   ) =
     page =>
       (Some(page.mode.toString),
        page.fixedTime.map(_.toEUString),
        page.plan.map(UrlEncoding.encode),
+       None,
       )
 
   val decodePage = {
@@ -52,6 +54,7 @@ object BusPage {
       mode: Option[String],
       time: Option[String],
       plan: Option[String],
+      add: Option[String],
     ) =>
       BusPage(
         mode =
@@ -61,16 +64,20 @@ object BusPage {
           val res = UrlEncoding.decodePlan(planUrl).toOption
           try
             val db = Persistence()
-            res.foreach { imported =>
-              val date = if (time.isDefined) "2025-02-21" else
-                java.time.LocalDate.now(ZoneId.of("America/Denver")).toString
-              db.importSharedPlan(imported, date)
+            val date = if (time.isDefined) "2025-02-21" else
+              java.time.LocalDate.now(ZoneId.of("America/Denver")).toString
+            // add=1 (from an AI assistant's "Save to CB Buses"): keep today's plan and add the trip.
+            val result = res.map { imported =>
+              if (add.contains("1")) db.addSharedPlan(imported, date)
+              else { db.importSharedPlan(imported, date); imported }
             }
             db.setScheduleLocked(true) // Lock when loading from URL
+            result
           catch {
-            case ex => println("Probably not running in a browser")
+            case ex =>
+              println("Probably not running in a browser")
+              res
           }
-          res
         },
       )
   }.tupled

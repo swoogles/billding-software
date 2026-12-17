@@ -31,6 +31,7 @@ object MyApp extends App {
   val currentUrl = new dom.URL(dom.window.location.href)
   if (currentUrl.searchParams.has("plan")) {
     currentUrl.searchParams.delete("plan")
+    currentUrl.searchParams.delete("add")
     dom.window.history.replaceState(dom.window.history.state, "", currentUrl.toString)
   }
 

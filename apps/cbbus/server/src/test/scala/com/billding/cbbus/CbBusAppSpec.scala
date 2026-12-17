@@ -29,9 +29,9 @@ object CbBusAppSpec extends ZIOSpecDefault:
         CbBusTools.next(Location.RecCenter, Location.MountaineerSquare, now, "https://bus.example")
           .flatMap(_.fromJson[Map[String, String]]).toOption.get
       val trip = result(time)
-      val segment = UrlEncoding.decodePlan(trip("planUrl").split("plan=").last).toOption.get.routeSegments.head
+      val segment = UrlEncoding.decodePlan(trip("plan")).toOption.get.routeSegments.head
       val night = CbBusTools.next(Location.MountaineerSquare, Location.RecCenter, time.withHour(23), "https://bus.example")
-      assertTrue(trip("departure").startsWith("2026-12-16 05:51"), segment.start.l == Location.RecCenter,
+      assertTrue(trip("planUrl") == s"https://bus.example/?plan=${trip("plan")}&add=1", trip("departure").startsWith("2026-12-16 05:51"), segment.start.l == Location.RecCenter,
         segment.end.l == Location.MountaineerSquare, segment.end.t.toString == "06:57 AM",
         result(time.withHour(23))("departure").startsWith("2026-12-17 05:21"),
         night.exists(_.contains("2026-12-17 12:16 AM")), CbBusTools.next(Location.Almont, Location.Almont, time, "").isLeft)

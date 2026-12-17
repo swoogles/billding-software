@@ -55,6 +55,22 @@ class Persistence():
     clearCurrentSavedPlanId()
     saveDraft(plan, None, date)
 
+  /** A trip someone chose elsewhere (an AI assistant's view): added to today's draft, after its
+    * other trips and skipping any it already has, so the plan being built isn't lost. A draft
+    * from another day is replaced. Returns the plan now in the draft.
+    */
+  def addSharedPlan(plan: Plan, date: String): Plan =
+    getDraft.filter(d => d.date == date && d.plan.routeSegments.nonEmpty) match
+      case Some(draft) =>
+        def key(s: RouteSegment) = (s.r, s.s, s.e)
+        val have = draft.plan.routeSegments.map(key).toSet
+        val merged = Plan(draft.plan.routeSegments ++ plan.routeSegments.filterNot(s => have(key(s))))
+        saveDraft(merged, draft.savedPlanId, date)
+        merged
+      case None =>
+        importSharedPlan(plan, date)
+        plan
+
   def stopPreferences(key: String): List[Location] =
     Option(readItem(key)).flatMap(_.fromJson[List[Location]].toOption).getOrElse(Nil)
 

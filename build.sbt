@@ -156,12 +156,21 @@ lazy val cbbusClient = Apps.client("cbbus")
     libraryDependencies ++= Seq(Deps.waypoint, Deps.animus),
   )
 
+// next_bus as an MCP Apps view: the PWA's own plan row and time wheel, from the client's
+// components. A classic script, not an ES module, so a sandboxed view can load it without CORS.
+lazy val cbbusAgentview = Apps.browser("cbbusAgentview", "apps/cbbus/agentview")
+  .dependsOn(cbbusClient)
+  .settings(
+    scalacOptions ++= Seq("-Xmax-inlines", "150"),
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)),
+  )
+
 // platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
 lazy val cbbusServer = Apps.server("cbbus")
   .settings(
     // Run the same timetable on the JVM for MCP, with the browser UUID source swapped out.
     Compile / unmanagedSources ++= ((baseDirectory.value.getParentFile / "common/src/main/scala") ** "*.scala").get().filterNot(_.getName == "PlanId.scala"),
-    Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}"),
+    Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}", cbbusAgentview -> "cbbus/agentview.js"),
     Compile / sourceGenerators += CbBus.offlineFiles.taskValue,
   )
 

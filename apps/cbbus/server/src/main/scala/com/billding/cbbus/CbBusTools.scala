@@ -55,12 +55,13 @@ object CbBusTools:
             (prefix + "StraightLineMeters") -> math.round(distance(g, point) * 1000).toString)
         Right((proximity("from", s.start.l, origin) ++ proximity("to", s.end.l, destination) ++ Map("from" -> label(s.start.l), "to" -> label(s.end.l),
           "departure" -> s"$date ${s.start.t}", "arrival" -> s"$arrival ${s.end.t}",
-          "zone" -> "America/Denver", "planUrl" -> s"$base/?plan=${UrlEncoding.encode(Plan(List(s)))}")).toJson)
+          "zone" -> "America/Denver", "plan" -> UrlEncoding.encode(Plan(List(s))),
+          "planUrl" -> s"$base/?plan=${UrlEncoding.encode(Plan(List(s)))}&add=1")).toJson)
 
   val all = List(
-    AppTool("next_bus", "Next direct scheduled bus in Mountain time. Use stop names or user-approved latitude,longitude. Nearest stops use straight-line distance. No walking time is included. Ask for a destination if missing. Show planUrl as a tappable link. Opening it replaces the device's current draft, leaving named plans intact.",
+    AppTool("next_bus", "Next direct scheduled bus in Mountain time. Use stop names or user-approved latitude,longitude. Nearest stops use straight-line distance. No walking time is included. Ask for a destination if missing. Hosts that render views show the trip as the app does, with other times and a save button: then answer in one short sentence and don't repeat the times. Otherwise show planUrl as a tappable link; opening it adds the trip to the device's plan.",
       List(Field("from", "Boarding stop from the timetable.", "Rec Center"),
-        Field("to", "Destination stop from the timetable.", "Mountaineer Square"))) { (ctx, args) =>
+        Field("to", "Destination stop from the timetable.", "Mountaineer Square")), view = Some("next-bus")) { (ctx, args) =>
       for
         from <- stop(args("from"))
         to <- stop(args("to"))

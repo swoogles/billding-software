@@ -1304,6 +1304,8 @@ object Components {
     segmentMover: Observer[Int] = Observer.empty,
     // (isFirst, isLast) — disables the up / down control at the ends.
     $movePosition: Signal[(Boolean, Boolean)] = Val((true, true)),
+    // False for a segment that isn't in a plan (the MCP view): only the time wheel stays.
+    editable: Boolean = true,
   ) = {
     val allSegments =
       routeSegment.routeWithTimes
@@ -1348,7 +1350,7 @@ object Components {
     // row's slide and the delete zone's reveal so they animate in lockstep —
     // otherwise the row peeks over a plain white background and the clue never
     // shows *what* the swipe does.
-    val showSwipeHint = takeSwipeHint()
+    val showSwipeHint = editable && takeSwipeHint()
 
     div(
       cls := "plan-segments",
@@ -1384,7 +1386,7 @@ object Components {
           else s"translateX(${-px}px)",
         ),
         // Touch handlers for swipe-to-reveal (lock-aware via $isLocked signal)
-        swipeModifier,
+        if (editable) swipeModifier else emptyMod,
         div(
           cls := "plan-segments_left",
           div(
@@ -1396,7 +1398,7 @@ object Components {
         // Reorder controls: shift this leg up/down; re-times the whole chain.
         div(
           cls := "plan-segments_reorder",
-          display <-- $isLocked.map(locked => if (locked) "none" else "flex"),
+          display <-- $isLocked.map(locked => if (locked || !editable) "none" else "flex"),
           button(
             cls := "reorder-btn",
             "▲",

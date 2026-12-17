@@ -1,6 +1,6 @@
 package com.billding.cbbus
 
-import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, AppView, HostedApp}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -16,6 +16,36 @@ object CbBusApp extends HostedApp:
   override val description = "Crested Butte bus times and trip planning, offline"
   val access    = Access.Public
   override val agentTools = CbBusTools.all
+  override val agentViews = List(AppView("next-bus", "The trip as the CB Buses app shows it, with other departure times", nextBusView))
+
+  /** The page `next_bus`'s view runs: the PWA's stylesheets and `agentview.js`, nothing else. */
+  private def nextBusView(base: String): String =
+    s"""<!doctype html>
+       |<html lang="en">
+       |<head>
+       |<meta charset="utf-8">
+       |<meta name="viewport" content="width=device-width, initial-scale=1">
+       |<base href="$base/">
+       |<title>CB Buses</title>
+       |<link rel="stylesheet" href="styling/popup_nojs.css">
+       |<link rel="stylesheet" href="platform.css">
+       |<link rel="stylesheet" href="styling/style.css">
+       |<style>
+       |  /* The app fills the screen; a view is as tall as its content, or reporting its size would grow it forever. */
+       |  html, body, #app { margin: 0; min-height: 0 !important; height: auto !important; }
+       |  .AgentView { padding: 8px 12px 12px; }
+       |  .AgentView-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+       |  .AgentView-hint { font-size: 0.8rem; opacity: 0.7; }
+       |  .AgentView-save { white-space: nowrap; text-decoration: none; }
+       |  .AgentView-notice { padding: 8px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.15); }
+       |</style>
+       |</head>
+       |<body>
+       |<div id="app"></div>
+       |<script src="agentview.js"></script>
+       |</body>
+       |</html>
+       |""".stripMargin
   override val agentReads = List(
     AppRead.data("northbound_timetable", "Scheduled departures by stop toward Crested Butte, Mountain time.")(timetable(crestedbutte.RTA.Northbound.fullSchedule)),
     AppRead.data("southbound_timetable", "Scheduled departures by stop toward Gunnison, Mountain time.")(timetable(crestedbutte.RTA.Southbound.fullSchedule)),

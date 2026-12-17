@@ -33,6 +33,22 @@ object SavePlanPersistenceSpec extends ZIOSpecDefault:
         assertTrue(imported, consumed, restored)
       }
     },
+    test("an assistant's add=1 link adds its trip to today's draft instead of replacing it, once") {
+      import crestedbutte.{Location, Plan, RTA, UrlEncoding}
+      val legs = RTA.Northbound.fullSchedule.routeWithTimes.legs
+      val first = UrlEncoding.encode(Plan(List(legs.head.segmentFrom(Location.RecCenter, Location.MountaineerSquare).get)))
+      val second = UrlEncoding.encode(Plan(List(legs(3).segmentFrom(Location.RecCenter, Location.MountaineerSquare).get)))
+      withApp { (page, baseUrl) =>
+        page.navigate(s"$baseUrl$FrozenTimeUrl&plan=$first")
+        val one = pollUntil(page)(plannedSegmentCount(page) == 1)
+        page.navigate(s"$baseUrl$FrozenTimeUrl&plan=$second&add=1")
+        val two = pollUntil(page)(plannedSegmentCount(page) == 2)
+        val consumed = !page.url().contains("add=")
+        page.navigate(s"$baseUrl$FrozenTimeUrl&plan=$second&add=1")
+        val stillTwo = pollUntil(page)(plannedSegmentCount(page) == 2) && { page.waitForTimeout(500); plannedSegmentCount(page) == 2 }
+        assertTrue(one, two, consumed, stillTwo)
+      }
+    },
     test("tapping the unsaved trip name saves it (one-tap save)") {
       withApp { (page, baseUrl) =>
         loadSelector(page, baseUrl)

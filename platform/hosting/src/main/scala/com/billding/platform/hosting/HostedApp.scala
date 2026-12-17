@@ -45,6 +45,9 @@ trait HostedApp:
 
   def agentReads: List[AppRead] = Nil
 
+  /** MCP Apps views that `agentTools` name with `AppTool.view`. */
+  def agentViews: List[AppView] = Nil
+
   /** Whether an app supplies its own MCP server at `/mcp`. If so, the auth server issues
     * MCP clients tokens for it, bound to it alone, and the gate checks them on every call.
     */
