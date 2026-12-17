@@ -22,6 +22,10 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
   }.sortBy(_.app.title)
 
   apps.foreach { t =>
+    t.app.agentViews.foreach { v =>
+      require(v.nativeReads.forall(n => t.reads.exists(r => r.name == n && r.source == Source.Native)))
+      require(v.helpers.isEmpty || (t.app.servesMcp && t.app.access != Access.Public))
+    }
     val names = t.app.agentViews.map(_.name)
     require(names.distinct.size == names.size, s"Duplicate view name in ${t.app.name}")
     t.app.agentTools.flatMap(_.view).foreach(v => require(names.contains(v), s"${t.app.name} has no view named $v"))
@@ -31,7 +35,8 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
   private def views(t: Target): List[McpResourceHandler] =
     t.app.agentViews.map { view =>
       val meta = McpAppsResourceMeta(
-        csp = Some(McpAppsCsp(resourceDomains = Chunk(t.base), baseUriDomains = Chunk(t.base))),
+        csp = Some(McpAppsCsp(resourceDomains = Chunk.fromIterable(t.base :: view.extraResources), baseUriDomains = Chunk(t.base),
+          connectDomains = if view.liveSocket then Chunk(t.base.replaceFirst("^http", "ws")) else Chunk.empty)),
         prefersBorder = Some(true),
       )
       McpApps.resourceHandler(viewUri(t, view.name), s"${t.app.name}-${view.name}", meta, Some(view.description))(
@@ -87,11 +92,28 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
     val name = if root then rootName(target, read) else read.name
     val description = if root then s"${target.app.title} — ${read.description}" else read.description
     val tool = readOnly(name, description)
-    read.source match
+    val handler = read.source match
       case _: Source.ById =>
         tool.handle[Any, ToolError, ById, String](arg => run(target, read.name, Some(arg.id)))
       case _ =>
         tool.handle[Any, ToolError, Unit, String](_ => run(target, read.name, None))
+
+    target.app.agentViews.find(_.nativeReads(read.name)).fold(handler)(v =>
+      McpApps.tool(handler, McpAppsToolMeta.View(viewUri(target, v.name))))
+
+  // Only explicitly registered zero-argument helpers. Keep them out of list_apps and read_app.
+  private def helper(t: Target, name: String): McpToolHandler =
+    val handler = readOnly(t.app.name + "_" + name, "For the " + t.app.title + " view only.")
+      .handle[Any, ToolError, Unit, CallToolResult] { _ =>
+        for
+          user <- caller.get
+          ok <- allowed(t, user.map(_.email))
+          _ <- ZIO.fail(unavailable).unless(ok)
+          raw <- fetch(t, user, nativeCall(name), nativeResult)
+          data <- ZIO.fromEither(raw.fromJson[Json.Obj]).orElseFail(unavailable)
+        yield CallToolResult(Chunk(ToolContent.text("View data.")), structuredContent = Some(data))
+      }
+    McpApps.tool(handler, McpAppsToolMeta.AppOnly)
 
   private def permitted(t: Target, op: AppTool, user: Option[Identity]): Boolean =
     !op.writes || (t.app.access != Access.Public && user.exists(_.writes(t.app.name + "_" + op.name)))
@@ -127,7 +149,8 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
   // Both endpoints use the same handlers. A cached tool name never bypasses consent.
   private def toolsFor(t: Target, root: Boolean) =
     t.reads.map(r => (appTool(t, r, root), Option.empty[AppTool])) ++
-      t.app.agentTools.map(op => (operation(t, op, root), Some(op)))
+      t.app.agentTools.map(op => (operation(t, op, root), Some(op))) ++
+      t.app.agentViews.flatMap(_.helpers).map(n => (helper(t, n), Option.empty[AppTool]))
 
   private val locationTool = readOnly("get_my_location",
     "Read my last explicitly shared GPS fix, accuracy in meters and UTC timestamps. Use only for a current location request. For cbbus_next_bus pass latitude,longitude as from. Never assume live tracking.")

@@ -23,7 +23,7 @@ import java.time.format.DateTimeFormatter
   *
   * @param baseUrl the web app's public URL (`APP_BASE_URL`), without a trailing `/`
   */
-final class ScheduleApp(baseUrl: String):
+final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
   import ScheduleApp.*
 
   private val base = baseUrl.stripSuffix("/")
@@ -63,7 +63,7 @@ final class ScheduleApp(baseUrl: String):
        |</style>
        |</head>
        |<body>
-       |<div id="app"></div>
+       |<div id="app" data-prefix="$toolPrefix"></div>
        |<script src="agentview.js"></script>
        |</body>
        |</html>
@@ -83,7 +83,10 @@ final class ScheduleApp(baseUrl: String):
         )
         .annotations(readOnly = OptBool.True, destructive = OptBool.False, openWorld = OptBool.False)
         .handle[DiscussionStore & ActivityService & LightningTalkService, Nothing, CallToolResult]:
-          snapshot(None).map(s => McpApps.result(fallback(s, base))),
+          snapshot(None).map { s =>
+            val summary = fallback(s, base)
+            McpApps.result(summary, Map("schedule" -> summary.value).toJsonAST.toOption)
+          },
       McpAppsToolMeta.View(viewUri, globalEntryPoint = true),
     )
 
@@ -114,7 +117,7 @@ final class ScheduleApp(baseUrl: String):
         .handle[AuthenticatedTicketService, ToolError, CallToolResult]:
           for
             you    <- OpenSpacesMcp.caller.get.someOrFail(ToolError("No signed-in user for this request."))
-            ticket <- ZIO.serviceWithZIO[AuthenticatedTicketService](_.create(you))
+            ticket <- ZIO.serviceWithZIO[AuthenticatedTicketService](_.create(you, scheduleOnly = true))
           yield CallToolResult(
             content = Chunk(ToolContent.text("A live-updates ticket for the schedule view.")),
             structuredContent = Some(LiveTicket(ticket.uuid.toString, s"$socketOrigin/discussions").toJsonAST.toOption.get),

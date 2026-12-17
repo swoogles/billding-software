@@ -33,6 +33,7 @@ object McpAuthSpec extends ZIOSpecDefault:
     val subdomain = "conference"
     val access = Access.SignedIn
     override val servesMcp = true
+    override val agentViews = List(AppView("schedule", "Conference", _ => "", Set("schedule"), List("schedule_state")))
     override val agentReads = List(AppRead.native("schedule", "Conference schedule."))
     def routes(context: AppContext) = ZIO.succeed(Routes(
       Method.POST / "mcp" -> handler((r: Request) =>
@@ -309,8 +310,15 @@ object McpAuthSpec extends ZIOSpecDefault:
         alias = """{"name":"conference_schedule","arguments":{}}"""
         approved <- rpc(ana, root, Some(a), "tools/call", alias)
         refused <- rpc(bob, root, Some(b), "tools/call", alias)
+        helper = """{"name":"conference_schedule_state","arguments":{}}"""
+        state <- rpc(ana, root, Some(a), "tools/call", helper)
+        denied <- rpc(bob, root, Some(b), "tools/call", helper)
+        hidden <- rpc(ana, root, Some(a), "tools/call", schedule.replace("schedule", "schedule_state"))
+        listed <- rpc(ana, root, Some(a), "tools/list")
         write <- rpc(ana, root, Some(a), "tools/call", schedule.replace("schedule", "schedule_topic"))
-      yield assertTrue(yes.contains("Lunch"), approved.contains("Lunch"), refused.contains("403"), no.contains("403"), write.contains("unavailable"))
+      yield assertTrue(state.contains("structuredContent"), state.contains("Lunch"), denied.contains("403"),
+        hidden.contains("unavailable"), listed.contains("ui://conference/schedule"), listed.contains(""""visibility":["app"]"""),
+        yes.contains("Lunch"), approved.contains("Lunch"), refused.contains("403"), no.contains("403"), write.contains("unavailable"))
     },
     test("the root and direct servers enforce audience, tool allowlists, identity and revocation") {
       val mine = """{"name":"read_app","arguments":{"app":"notes","tool":"mine"}}"""

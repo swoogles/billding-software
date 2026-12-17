@@ -9,7 +9,7 @@ import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.activities.ActivityService
 import co.wtf.openspaces.location.LocationService
 import co.wtf.openspaces.slack._
-import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, AppView, HostedApp}
 import zio._
 import zio.http._
 import zio.http.endpoint.openapi._
@@ -23,7 +23,12 @@ object OpenSpacesApp extends HostedApp {
   // Central sign-in, but no grant needed: OpenSpaces keeps its own approval list, so anyone can
   // sign in, ask for access, and wait for an admin.
   val access    = Access.SignedIn
+  override val agentViews = List(AppView("schedule", "Live OpenSpaces schedule",
+    base => new mcp.ScheduleApp(base, "openspaces_").html,
+    nativeReads = Set("get_schedule", "show_schedule"), helpers = List("schedule_state", "live_ticket"),
+    extraResources = List("https://github.com", "https://avatars.githubusercontent.com"), liveSocket = true))
   override val agentReads = List(
+    AppRead.native("show_schedule", "Show the interactive event schedule with live updates."),
     AppRead.native("get_schedule", "Room and time grid for the conference."),
     AppRead.native("my_schedule", "My sessions and activities."),
     AppRead.native("list_topics", "Proposed topics and votes."),

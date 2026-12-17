@@ -41,6 +41,9 @@ object AgentView:
     def clearError(): Unit = error.set(None)
     def checkReady(): Boolean = false
 
+  private def tool(name: String): Json.Str =
+    Json.Str(Option(dom.document.getElementById("app").getAttribute("data-prefix")).getOrElse("") + name)
+
   def main(args: Array[String]): Unit =
     val snapshot = Var(Option.empty[ScheduleSnapshot])
     val status = Var[Status](Status.Connecting)
@@ -113,7 +116,7 @@ object AgentView:
                   )
         _       = bridge.notify("ui/notifications/initialized", Json.Obj())
         _       = reportSize(bridge) // only after the handshake, as the spec requires
-        result <- bridge.request("tools/call", Json.Obj("name" -> Json.Str("schedule_state"), "arguments" -> Json.Obj()))
+        result <- bridge.request("tools/call", Json.Obj("name" -> tool("schedule_state"), "arguments" -> Json.Obj()))
       yield decode(result)
 
     loaded.onComplete {
@@ -138,7 +141,7 @@ object AgentView:
       val delay = math.min(30000, 2000 * (1 << math.min(attempt, 4)))
       dom.window.setTimeout(() => follow(bridge, apply, live, attempt + 1), delay)
     bridge
-      .request("tools/call", Json.Obj("name" -> Json.Str("live_ticket"), "arguments" -> Json.Obj()))
+      .request("tools/call", Json.Obj("name" -> tool("live_ticket"), "arguments" -> Json.Obj()))
       .map(_.asObject.flatMap(_.get("structuredContent")).flatMap(_.as[LiveTicket].toOption))
       .onComplete {
         case Success(Some(ticket)) =>

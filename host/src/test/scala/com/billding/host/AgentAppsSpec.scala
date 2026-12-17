@@ -63,7 +63,7 @@ object AgentAppsSpec extends ZIOSpecDefault:
             extra = if app.name == Launcher.Name then
               apps.flatMap(a => a.agentTools.filterNot(_.writes).map(op => s"${a.name}_${op.name}"))
             else app.agentTools.filterNot(_.writes).map(_.name)
-            expected = extra ++ reads.map(_._1) ++ (if app.name == Launcher.Name then List("list_apps", "read_app") else Nil)
+            expected = extra ++ reads.map(_._1) ++ (if app.name == Launcher.Name then List("list_apps", "read_app") ++ apps.flatMap(a => a.agentViews.flatMap(_.helpers.map(a.name + "_" + _))) else Nil)
             documented = tools.forall { t =>
               t.get("description").flatMap(_.asString).exists(_.nonEmpty) &&
               t.get("annotations").flatMap(_.asObject).flatMap(_.get("readOnlyHint")).contains(Json.Bool(true)) &&
@@ -89,6 +89,9 @@ object AgentAppsSpec extends ZIOSpecDefault:
         root = config.publicUrl("")
         token = core.signer.sign(Purpose.Access, McpGrant(admin, "test", root + "/mcp", None, now + 60))
         rootCall = (req: Request) => gate.protect(launcher, root, servers(launcher.name)).runZIO(req.addHeader(Header.Authorization.Bearer(token))).flatMap(_.body.asString)
+        schedule <- rootCall(rpc("resources/read", """{"uri":"ui://openspaces/schedule"}"""))
+        rootList <- rootCall(rpc("tools/list"))
+        directory <- rootCall(rpc("tools/call", """{"name":"list_apps","arguments":{}}"""))
         withViews = apps.filter(_.agentViews.nonEmpty).filterNot(_.servesMcp)
         checks <- ZIO.foreach(withViews.flatMap(app => app.agentTools.filter(_.view.nonEmpty).map(app -> _))) { (app, op) =>
           val base = config.publicUrl(app.subdomain)
@@ -119,6 +122,9 @@ object AgentAppsSpec extends ZIOSpecDefault:
             result(call).flatMap(_.get("structuredContent")).flatMap(_.asObject).exists(_.get("plan").nonEmpty),
           )
         }
-      yield assertTrue(withViews.nonEmpty) && TestResult.all(checks*)
+      yield assertTrue(withViews.nonEmpty, result(schedule).flatMap(_.get("contents")).flatMap(_.asArray).flatMap(_.headOption)
+        .flatMap(_.asObject).flatMap(_.get("text")).flatMap(_.asString).exists(_.contains("data-prefix=\"openspaces_\"")), schedule.contains("ws://openspaces.localhost:8080"),
+        rootList.contains("ui://openspaces/schedule"), rootList.contains("openspaces_live_ticket"),
+        !directory.contains("openspaces_live_ticket"), !directory.contains("openspaces_schedule_state")) && TestResult.all(checks*)
     },
   )

@@ -38,7 +38,7 @@ case class TicketRoutesApp(
         RequestIdentity.current.get
           .someOrFail(new Exception("No signed-in person for this request"))
           .tap(register)
-          .flatMap(ticketService.create)
+          .flatMap(person => ticketService.create(person))
           .tapError(err => ZIO.logWarning(s"Refusing ticket: ${err.getMessage}") @@ ZIOAspect.annotated("stage", "ticket"))
           // The endpoint declares no error type, so a refusal surfaces as a 500.
           .orDie

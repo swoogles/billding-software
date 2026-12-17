@@ -77,7 +77,7 @@ The host discovers apps at build time. After a deployment or a change in access,
 | feasts | https://feasts.family.billdingsoftware.com/mcp | Family recipes and grocery selections |
 | help | https://help.billdingsoftware.com/mcp | My check-ins, cards, document list and excerpts |
 | lines | https://lines.billdingsoftware.com/mcp | Play catalog and my scripts |
-| openspaces | https://openspaces.billdingsoftware.com/mcp | Schedule, my sessions, topics, activities, talks and projects. OpenSpaces approval still applies. Connect directly for writes and interactive views. |
+| openspaces | https://openspaces.billdingsoftware.com/mcp | Schedule, my sessions, topics, activities, talks and projects. OpenSpaces approval still applies. Use openspaces_show_schedule for the live view. Connect directly for writes. |
 | santa | https://santa.billdingsoftware.com/mcp | My exchanges, assignments and wish lists |
 | sayings | https://sayings.billdingsoftware.com/mcp | My family memberships and their sayings |
 | school | https://school.family.billdingsoftware.com/mcp | Lunch menus |

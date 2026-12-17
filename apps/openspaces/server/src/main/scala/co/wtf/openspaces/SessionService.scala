@@ -18,7 +18,8 @@ import WebSocketMessageFromServer.*
 
 /** connected: authenticated channels, mapped to the user their ticket was issued for. */
 private case class ChannelRegistry(
-  connected: Map[OpenSpacesServerChannel, Person],
+  // Schedule viewers receive schedule broadcasts but have no actor for writes.
+  connected: Map[OpenSpacesServerChannel, Option[Person]],
   pending: Map[OpenSpacesServerChannel, Vector[WebSocketMessageFromServer]],
 )
 
@@ -70,7 +71,7 @@ case class SessionService(
       case LocationActionMessage(locationAction) =>
         // Only the connection's own user may share their location; ignore anything else.
         channelRegistry.get.flatMap { reg =>
-          ZIO.when(reg.connected.get(channel).contains(locationAction.actor))(
+          ZIO.when(reg.connected.get(channel).flatten.contains(locationAction.actor))(
             handleLocationAction(channel, locationAction),
           ).unit
         }
@@ -295,12 +296,16 @@ case class SessionService(
       activities = reloadedActivityState.activities.size,
     )
 
+  private def scheduleMessage(message: WebSocketMessageFromServer): Boolean = message match
+    case _: DiscussionActionConfirmedMessage | _: ActivityActionConfirmedMessage | _: LightningTalkActionConfirmedMessage => true
+    case _ => false
+
   private def handleTicket(
     ticket: Ticket,
     channel: OpenSpacesServerChannel,
   ): ZIO[Any, Throwable, Unit] =
     defer:
-      val person = authenticatedTicketService
+      val grant = authenticatedTicketService
         .use(ticket)
         .mapError(new Exception(_))
         .run
@@ -329,9 +334,9 @@ case class SessionService(
             // Send the authoritative snapshots last so any queued stale deltas
             // (for example after out-of-band DB edits followed by a reload)
             // cannot override the fresh state on newly authenticated clients.
-            queued ++ initialMessages,
+            (queued ++ initialMessages).filter(m => !grant._2 || scheduleMessage(m)),
             reg.copy(
-              connected = reg.connected + (channel -> person),
+              connected = reg.connected + (channel -> Option.unless(grant._2)(grant._1)),
               pending = reg.pending - channel,
             ),
           )
@@ -398,7 +403,7 @@ case class SessionService(
           val updatedPending =
             reg.pending.view.mapValues(buffer => buffer :+ message).toMap
           (
-            reg.connected.keySet,
+            reg.connected.collect { case (ch, actor) if actor.nonEmpty || scheduleMessage(message) => ch }.toSet,
             reg.copy(pending = updatedPending),
           )
         )
@@ -557,7 +562,7 @@ case class SessionService(
     action: ActorAction,
   ): Task[Boolean] =
     import neotype.unwrap
-    channelRegistry.get.map(_.connected.get(channel)).flatMap {
+    channelRegistry.get.map(_.connected.get(channel).flatten).flatMap {
       case Some(user) if user == action.actor => isAuthorizedFor(user, action)
       case _                                  => ZIO.succeed(false)
     }

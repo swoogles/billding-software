@@ -175,7 +175,7 @@ object McpSpec extends ZIOSpecDefault:
         owner   <- ZIO.serviceWithZIO[co.wtf.openspaces.auth.AuthenticatedTicketService](_.use(Ticket(java.util.UUID.fromString(ticket)))).either
       yield assertTrue(
         content.flatMap(c => field(c, "url")).contains(Json.Str("wss://openspaces.test/discussions")),
-        owner == Right(Person("alice")), // bound to the caller, like the web app's tickets
+        owner == Right((Person("alice"), true)), // bound to the caller, like the web app's tickets
       )
     },
     test("schedule_state sends the shared snapshot, for the caller") {
