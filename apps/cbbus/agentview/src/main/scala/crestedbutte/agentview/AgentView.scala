@@ -45,7 +45,7 @@ object AgentView:
               ),
               div(
                 cls := "AgentView-actions",
-                span(cls := "AgentView-hint", "Scroll the times for other buses"),
+                span(cls := "AgentView-hint", "Tap a time to switch"),
                 a(
                   cls := "button AgentView-save",
                   href <-- chosen.signal.map(c => saveUrl(c.getOrElse(s))),

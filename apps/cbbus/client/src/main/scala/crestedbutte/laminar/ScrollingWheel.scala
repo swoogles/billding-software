@@ -62,6 +62,27 @@ object ScrollingWheel {
     // Animation loop for momentum scrolling
     var animationId: Option[Int] = None
 
+    // A press that barely moves is a tap: it picks the time it landed on. Taps work even where a
+    // drag can't, such as inside an AI chat whose own scrolling claims vertical drags.
+    val tapSlopPx = 8.0
+    var pressStartY = 0.0
+
+    def isTap(endY: Double): Boolean = math.abs(endY - pressStartY) < tapSlopPx
+
+    def selectTapped(clientY: Double, wheel: dom.Element): Unit = {
+      val slot = math.floor((clientY - wheel.getBoundingClientRect().top) / itemHeight).toInt
+      val index = selectedIndex.now() + math.max(0, math.min(visibleItems - 1, slot)) - 1
+      if (index >= 0 && index < items.length && index != selectedIndex.now()) {
+        animationId.foreach(dom.window.cancelAnimationFrame)
+        velocity.set(0.0)
+        scrollPosition.set(index * itemHeight.toDouble)
+        selectedIndex.set(index)
+      }
+      else startMomentumAnimation()
+    }
+
+    def wheelOf(e: dom.Event): dom.Element = e.currentTarget.asInstanceOf[dom.Element]
+
     def startMomentumAnimation(): Unit = {
       animationId.foreach(dom.window.cancelAnimationFrame)
 
@@ -154,6 +175,7 @@ object ScrollingWheel {
       onMouseDown --> Observer { (e: dom.MouseEvent) =>
         if (!isCurrentlyLocked.now()) {
           isDragging.set(true)
+          pressStartY = e.clientY
           lastTouchY.set(e.clientY)
           lastTouchTime.set(dom.window.performance.now())
           velocity.set(0.0)
@@ -180,10 +202,10 @@ object ScrollingWheel {
           lastTouchTime.set(currentTime)
         }
       },
-      onMouseUp --> Observer { (_: dom.MouseEvent) =>
-        if (!isCurrentlyLocked.now()) {
+      onMouseUp --> Observer { (e: dom.MouseEvent) =>
+        if (!isCurrentlyLocked.now() && isDragging.now()) {
           isDragging.set(false)
-          startMomentumAnimation()
+          if (isTap(e.clientY)) selectTapped(e.clientY, wheelOf(e)) else startMomentumAnimation()
         }
       },
       onMouseLeave --> Observer { (_: dom.MouseEvent) =>
@@ -199,6 +221,7 @@ object ScrollingWheel {
           e.preventDefault()
           isDragging.set(true)
           val touch = e.touches(0)
+          pressStartY = touch.clientY
           lastTouchY.set(touch.clientY)
           lastTouchTime.set(dom.window.performance.now())
           velocity.set(0.0)
@@ -231,7 +254,8 @@ object ScrollingWheel {
         if (!isCurrentlyLocked.now() && allowVerticalDrag.now()) {
           e.preventDefault()
           isDragging.set(false)
-          startMomentumAnimation()
+          val endY = e.changedTouches(0).clientY
+          if (isTap(endY)) selectTapped(endY, wheelOf(e)) else startMomentumAnimation()
         }
       },
     )

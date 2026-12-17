@@ -180,6 +180,10 @@ body {
 .scrolling-wheel-container {
     overflow: hidden;
     position: relative;
+    /* The wheel handles its own vertical drags; say so before the first touchmove, so an
+       embedding page (an AI chat's view) is less likely to claim the gesture for itself. */
+    touch-action: none;
+    overscroll-behavior: contain;
     height: 180px;
     --wheel-item-height: 60px;
     --wheel-container-height: 180px;
