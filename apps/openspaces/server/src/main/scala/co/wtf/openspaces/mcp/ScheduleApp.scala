@@ -43,7 +43,7 @@ final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
       prefersBorder = Some(true),
     )
 
-  /** The view: the app's stylesheet and script, resolved against the app's URL. */
+  /** The view: the app's stylesheet and script, by absolute URL, since a host may block `<base>`. */
   val html: String =
     s"""<!doctype html>
        |<html lang="en">
@@ -52,7 +52,7 @@ final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
        |<meta name="viewport" content="width=device-width, initial-scale=1">
        |<base href="$base/">
        |<title>OpenSpaces schedule</title>
-       |<link rel="stylesheet" href="styles.css">
+       |<link rel="stylesheet" href="$base/styles.css">
        |<style>
        |  .AgentView-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; }
        |  .AgentView-title { font-weight: 700; font-size: 1.1rem; }
@@ -63,8 +63,8 @@ final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
        |</style>
        |</head>
        |<body>
-       |<div id="app" data-prefix="$toolPrefix"></div>
-       |<script src="agentview.js"></script>
+       |<div id="app" data-prefix="$toolPrefix" data-app-url="$base/"></div>
+       |<script src="$base/agentview.js"></script>
        |</body>
        |</html>
        |""".stripMargin

@@ -19,7 +19,7 @@ object AgentView:
 
   def main(args: Array[String]): Unit =
     val bridge = HostBridge(dom.window.parent)
-    val appUrl = dom.document.baseURI.stripSuffix("/")
+    val appUrl = Option(dom.document.getElementById("app").getAttribute("data-app-url")).getOrElse(dom.document.baseURI).stripSuffix("/")
     val segment = Var(Option.empty[RouteSegment])
     val chosen = Var(Option.empty[RouteSegment])
     val problem = Var(Option.empty[String])

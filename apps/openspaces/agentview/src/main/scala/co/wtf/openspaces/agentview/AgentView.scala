@@ -48,7 +48,7 @@ object AgentView:
     val snapshot = Var(Option.empty[ScheduleSnapshot])
     val status = Var[Status](Status.Connecting)
     val bridge = HostBridge(dom.window.parent)
-    val appUrl = dom.document.baseURI
+    val appUrl = Option(dom.document.getElementById("app").getAttribute("data-app-url")).getOrElse(dom.document.baseURI)
 
     val viewer = Var(Person(""))
     // Seeded from the snapshot, then kept current by the live updates the web app also gets.

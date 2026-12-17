@@ -18,7 +18,9 @@ object CbBusApp extends HostedApp:
   override val agentTools = CbBusTools.all
   override val agentViews = List(AppView("next-bus", "The trip as the CB Buses app shows it, with other departure times", nextBusView))
 
-  /** The page `next_bus`'s view runs: the PWA's stylesheets and `agentview.js`, nothing else. */
+  /** The page `next_bus`'s view runs: the PWA's stylesheets and `agentview.js`, nothing else.
+    * Script and stylesheets use absolute URLs: a host may block `<base>`, which then leaves the
+    * view blank (Claude on Android did). `data-app-url` tells the script where the app lives. */
   private def nextBusView(base: String): String =
     s"""<!doctype html>
        |<html lang="en">
@@ -27,9 +29,9 @@ object CbBusApp extends HostedApp:
        |<meta name="viewport" content="width=device-width, initial-scale=1">
        |<base href="$base/">
        |<title>CB Buses</title>
-       |<link rel="stylesheet" href="styling/popup_nojs.css">
-       |<link rel="stylesheet" href="platform.css">
-       |<link rel="stylesheet" href="styling/style.css">
+       |<link rel="stylesheet" href="$base/styling/popup_nojs.css">
+       |<link rel="stylesheet" href="$base/platform.css">
+       |<link rel="stylesheet" href="$base/styling/style.css">
        |<style>
        |  /* The app fills the screen; a view is as tall as its content, or reporting its size would grow it forever. */
        |  html, body, #app { margin: 0; min-height: 0 !important; height: auto !important; }
@@ -41,8 +43,8 @@ object CbBusApp extends HostedApp:
        |</style>
        |</head>
        |<body>
-       |<div id="app"></div>
-       |<script src="agentview.js"></script>
+       |<div id="app" data-app-url="$base"></div>
+       |<script src="$base/agentview.js"></script>
        |</body>
        |</html>
        |""".stripMargin
