@@ -146,14 +146,14 @@ object Prefs:
   */
 object Butte:
   /** When this content was last brought up to date (shown at the bottom of the page). */
-  val updated = "2026-12-11"
+  val updated = "2026-12-17"
 
   val Uprising = "uprising"
   val Disco    = "roller-disco"
 
   val pieces: List[Piece] = List(
     Piece(Uprising, "Uprising", "Theatrical Lyrical", "Sundays 5:30–6:45 PM"),
-    Piece(Disco, "Roller Disco", "Roller Disco", "Fridays 5:15–6:30 PM"),
+    Piece(Disco, "Roller Disco", "Roller Disco", "Fridays 5:00–6:15 PM"),
   )
 
   val Gunnison = Place("Gunnison Arts Center", "Gunnison, CO")
@@ -170,7 +170,7 @@ object Butte:
   val events: List[Event] = (
     rehearsals(Uprising, "Uprising", "17:30", "18:45",
       List("2026-12-13", "2026-12-20", "2026-12-27", "2027-01-10", "2027-01-17", "2027-01-24", "2027-02-07")) ++
-    rehearsals(Disco, "Roller Disco", "17:15", "18:30",
+    rehearsals(Disco, "Roller Disco", "17:00", "18:15",
       List("2026-12-18", "2026-12-25", "2027-01-01", "2027-01-08", "2027-01-15", "2027-01-22", "2027-01-29", "2027-02-05", "2027-02-12")) ++
     List(
       Event("first-showing", "First Showing", Kind.Showing, at("2027-01-03", "12:00"), at("2027-01-03", "15:00"), Center,
