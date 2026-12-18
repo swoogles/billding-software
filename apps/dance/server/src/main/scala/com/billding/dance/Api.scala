@@ -15,13 +15,13 @@ import javax.sql.DataSource
 object Api:
   val MaxBody: Int = 64 * 1024
 
-  def routes(ds: DataSource): Task[Routes[Any, Response]] =
+  def routes(ds: DataSource, youtube: YouTubeLookup = YouTubeLookup.Live): Task[Routes[Any, Response]] =
     UserDocs.open(ds, table = "people").map { docs =>
       val leaders = Leaders(ds)
       val routes = Routes(Method.GET / "" -> handler(DanceApp.web.page))
         ++ CalendarFile.routes
         ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
-        ++ Videos.routes(Videos(ds), leaders)
+        ++ Videos.routes(Videos(ds), leaders, youtube)
         ++ Todos.routes(Todos(ds), leaders)
         ++ CueSheets.routes(CueSheets(ds), Songs(ds), leaders)
         ++ Leaders.routes(leaders)

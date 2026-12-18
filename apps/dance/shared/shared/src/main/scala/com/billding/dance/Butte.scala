@@ -31,38 +31,50 @@ final case class Event(
   def involves(chosen: Set[String]): Boolean = pieces.isEmpty || pieces.exists(chosen)
 
 /** A teaching video for a piece (a YouTube id, optionally starting partway in), added on the page
-  * by an admin or a grant holder: a title, and a description of what to look for in it.
+  * by a leader pasting its link: the title and description come from YouTube.
   */
 final case class Video(id: String, piece: String, title: String, youtube: String, startSeconds: Int = 0, description: String = "")
     derives JsonCodec
 
-/** What the add and edit forms send: the YouTube link as pasted. */
-final case class VideoForm(piece: String, link: String, title: String, description: String = "") derives JsonCodec
+/** What the add and edit forms send: the piece and the YouTube link as pasted. */
+final case class VideoForm(piece: String, link: String) derives JsonCodec
 
-/** Every video, and whether the person asking may add, edit and remove them: `leads` are the
-  * pieces they may post for (all of them for admins and grant holders).
+/** Every video, in the leaders' order, and whether the person asking may add, edit, reorder and
+  * remove them: `leads` are the pieces they may post for (all of them for admins and grant holders).
   */
 final case class VideoList(videos: List[Video], canEdit: Boolean, recentIds: Set[String] = Set.empty, leads: Set[String] = Set.empty)
     derives JsonCodec
 
-object Video:
-  val MaxTitle       = 120
-  val MaxDescription = 2000
+/** What YouTube says about a video. */
+final case class YouTubeDetails(title: String, description: String = "")
 
-  /** The video this form describes (trimmed), or what's wrong with it. */
-  def from(id: String, f: VideoForm): Either[List[String], Video] =
-    val title = f.title.trim
-    val desc  = f.description.trim
-    val link  = YouTube.parse(f.link)
+object Video:
+  val MaxTitle       = 200
+  val MaxDescription = 5000
+
+  /** The piece and YouTube id (with start) this form names, or what's wrong with it. */
+  def check(f: VideoForm): Either[List[String], (String, Int)] =
+    val link = YouTube.parse(f.link)
     List(
       Option.when(Butte.piece(f.piece).isEmpty)("pick a piece"),
       Option.when(link.isEmpty)("that doesn't look like a YouTube link"),
-      Option.when(title.isEmpty)("give it a title"),
-      Option.when(title.length > MaxTitle)(s"a title is at most $MaxTitle characters"),
-      Option.when(desc.length > MaxDescription)(s"a description is at most $MaxDescription characters"),
     ).flatten match
-      case Nil      => Right(Video(id, f.piece, title, link.get._1, link.get._2, desc))
+      case Nil      => Right(link.get)
       case problems => Left(problems)
+
+  /** The video this form describes, titled and described as YouTube has it. */
+  def from(id: String, f: VideoForm, details: YouTubeDetails): Either[List[String], Video] =
+    check(f).map { (youtube, start) =>
+      val title = details.title.trim.take(MaxTitle)
+      Video(id, f.piece, if title.isEmpty then "Untitled video" else title, youtube, start, details.description.trim.take(MaxDescription))
+    }
+
+  /** The video `id` trades places with to move one up (-1) or down (+1) among `showing`; None
+    * at either end.
+    */
+  def neighbour(showing: List[String], id: String, by: Int): Option[String] =
+    val i = showing.indexOf(id)
+    Option.when(i >= 0 && showing.indices.contains(i + by))(showing(i + by))
 
 /** YouTube links as people paste them: watch, youtu.be, shorts, live and embed links, with an
   * optional start time (t=90, t=1m30s, start=90), or a bare video id.

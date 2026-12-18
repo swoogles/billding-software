@@ -37,12 +37,25 @@ object ButteSpec extends ZIOSpecDefault:
         YouTube.parse("https://www.youtube.com/watch?v=short") == None,
       )
     },
-    test("a video needs a real piece, a YouTube link and a title; the rest is trimmed") {
-      val ok = Video.from("v1", VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ", "  Counts 1–32 ", " Watch the arms "))
-      val bad = Video.from("v2", VideoForm("ballet", "https://vimeo.com/1", " ", ""))
+    test("a video needs a real piece and a YouTube link; its title and description are YouTube's") {
+      val details = YouTubeDetails("  Counts 1–32 ", " Watch the arms ")
+      val ok = Video.from("v1", VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=5"), details)
+      val bad = Video.from("v2", VideoForm("ballet", "https://vimeo.com/1"), details)
+      val blank = Video.from("v3", VideoForm(Butte.Uprising, "dQw4w9WgXcQ"), YouTubeDetails(" "))
       assertTrue(
-        ok == Right(Video("v1", Butte.Uprising, "Counts 1–32", "dQw4w9WgXcQ", 0, "Watch the arms")),
-        bad.left.toOption.get.size == 3,
+        ok == Right(Video("v1", Butte.Uprising, "Counts 1–32", "dQw4w9WgXcQ", 5, "Watch the arms")),
+        bad.left.toOption.get.size == 2,
+        blank.toOption.get.title == "Untitled video",
+      )
+    },
+    test("a video moves past its neighbour among those showing, not off either end") {
+      val showing = List("a", "b", "c")
+      assertTrue(
+        Video.neighbour(showing, "b", -1) == Some("a"),
+        Video.neighbour(showing, "b", 1) == Some("c"),
+        Video.neighbour(showing, "a", -1) == None,
+        Video.neighbour(showing, "c", 1) == None,
+        Video.neighbour(showing, "z", 1) == None,
       )
     },
     test("the rehearsal counts match the calendar") {

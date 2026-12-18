@@ -73,7 +73,11 @@
 .video-preview .video-caption { display: grid; justify-items: start; gap: 0.3rem; min-width: 0; }
 .video-new { margin-left: 0.45rem; color: var(--accent); font-weight: 700; }
 .video strong { margin-right: 0.35rem; }
-.video-description { margin: 0.35rem 0 0; white-space: pre-line; }
+.video-description { margin: 0.35rem 0 0; white-space: pre-line; cursor: pointer;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.video-description.open { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
+.move-video { min-width: var(--tap); font-size: 1.1rem; }
+.move-video:disabled { opacity: 0.35; }
 .video-actions { display: flex; gap: 1rem; margin-top: 0.25rem; }
 .remove-video { color: var(--danger); }
 .video-form textarea { width: 100%; }

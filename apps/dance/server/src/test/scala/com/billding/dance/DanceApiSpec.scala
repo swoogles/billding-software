@@ -9,7 +9,13 @@ import com.billding.platform.testkit.Calls.call
 import zio.test.*
 
 object DanceApiSpec extends ZIOSpecDefault:
-  private val routes = TestDatabase.pool(DanceApp.Schema).flatMap(Api.routes)
+  /** YouTube as the tests see it: every id is a video, except "privat00000". */
+  private object FakeYouTube extends YouTubeLookup:
+    def details(id: String) = id match
+      case "privat00000" => ZIO.none
+      case _             => ZIO.some(YouTubeDetails(s"Title of $id", s"About $id"))
+
+  private val routes = TestDatabase.pool(DanceApp.Schema).flatMap(Api.routes(_, FakeYouTube))
 
   private val withDb = if TestDatabase.available then TestAspect.identity else TestAspect.ignore
 
@@ -33,6 +39,13 @@ object DanceApiSpec extends ZIOSpecDefault:
       yield assertTrue(next.contains("2026-12-20"), next.contains("Gunnison Arts Center"),
         count == """{"remaining":6}""", showing.contains("First Showing"), last == "null",
         player.contains("?piece=uprising#music"))
+    },
+    test("a watch page's description is read with its escapes; a page without one gives none") {
+      val page = "\"videoId\":\"x\",\"shortDescription\":\"Counts 1\\u201332 \\\"slow\\\"\\nThen fast\",\"isCrawlable\":true"
+      assertTrue(
+        YouTubeLookup.description(page) == "Counts 1–32 \"slow\"\nThen fast",
+        YouTubeLookup.description("<html>consent</html>") == "",
+      )
     },
     test("anyone signed in, at dance.<domain>") {
       assertTrue(DanceApp.access == Access.SignedIn, DanceApp.subdomain == "dance")
@@ -99,7 +112,7 @@ object DanceApiSpec extends ZIOSpecDefault:
     } @@ withDb,
     test("anyone can watch; only grant holders and admins add, edit, remove and restore videos") {
       ZIO.scoped(routes.flatMap { r =>
-        val form = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=75", " Counts 1–32 ", "Watch the arms")
+        val form = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=75")
         for
           visitor <- call(r, Method.GET, "/api/videos", None)
           anon    <- call(r, Method.POST, "/api/videos", None, form.toJson)
@@ -108,7 +121,7 @@ object DanceApiSpec extends ZIOSpecDefault:
           v        = added._2.fromJson[Video].toOption.get
           seen    <- call(r, Method.GET, "/api/videos", ana)
           leader  <- call(r, Method.GET, "/api/videos", bill, granted = true)
-          edited  <- call(r, Method.PUT, s"/api/videos/${v.id}", bill, form.copy(title = "Counts 33–64").toJson, admin = true)
+          edited  <- call(r, Method.PUT, s"/api/videos/${v.id}", bill, form.copy(link = "https://youtu.be/other000001").toJson, admin = true)
           badLink <- call(r, Method.PUT, s"/api/videos/${v.id}", bill, form.copy(link = "https://vimeo.com/1").toJson, admin = true)
           gone    <- call(r, Method.PUT, "/api/videos/nope", bill, form.toJson, admin = true)
           noDel   <- call(r, Method.DELETE, s"/api/videos/${v.id}", ana)
@@ -123,10 +136,10 @@ object DanceApiSpec extends ZIOSpecDefault:
           anon._1 == Status.Unauthorized,
           dancer._1 == Status.Forbidden,
           added._1 == Status.Ok,
-          v == Video(v.id, Butte.Uprising, "Counts 1–32", "dQw4w9WgXcQ", 75, "Watch the arms"),
+          v == Video(v.id, Butte.Uprising, "Title of dQw4w9WgXcQ", "dQw4w9WgXcQ", 75, "About dQw4w9WgXcQ"),
           seen._2.fromJson[VideoList] == Right(VideoList(List(v), canEdit = false, recentIds = Set(v.id))),
           leader._2.fromJson[VideoList].toOption.get.canEdit,
-          edited._1 == Status.Ok, edited._2.fromJson[Video].toOption.get.title == "Counts 33–64",
+          edited._1 == Status.Ok, edited._2.fromJson[Video].toOption.get.title == "Title of other000001",
           badLink._1 == Status.BadRequest, badLink._2.contains("YouTube"),
           gone._1 == Status.NotFound,
           noDel._1 == Status.Forbidden,
@@ -134,8 +147,57 @@ object DanceApiSpec extends ZIOSpecDefault:
           after._2.fromJson[VideoList] == Right(VideoList(Nil, canEdit = false)),
           noUndo._1 == Status.Forbidden,
           undone._1 == Status.NoContent,
-          back._2.fromJson[VideoList].toOption.get.videos.map(_.title) == List("Counts 33–64"),
+          back._2.fromJson[VideoList].toOption.get.videos.map(_.title) == List("Title of other000001"),
           twice._1 == Status.NotFound,
+        )
+      })
+    } @@ withDb,
+    test("a private video is refused; if YouTube is down, an edit keeps the saved title") {
+      ZIO.scoped(Ref.make(false).flatMap { down =>
+        val youtube = new YouTubeLookup:
+          def details(id: String) = down.get.flatMap(d => if d then ZIO.fail(YouTubeLookup.Unreachable("oembed", 0)) else FakeYouTube.details(id))
+        TestDatabase.pool(DanceApp.Schema).flatMap(Api.routes(_, youtube)).flatMap { r =>
+          def form(id: String, piece: String = Butte.Uprising) = VideoForm(piece, s"https://youtu.be/$id").toJson
+          for
+            priv    <- call(r, Method.POST, "/api/videos", ana, form("privat00000"), granted = true)
+            added   <- call(r, Method.POST, "/api/videos", ana, form("dQw4w9WgXcQ"), granted = true)
+            v        = added._2.fromJson[Video].toOption.get
+            _       <- down.set(true)
+            offline <- call(r, Method.POST, "/api/videos", ana, form("aaaaaaaaaaa"), granted = true)
+            moved   <- call(r, Method.PUT, s"/api/videos/${v.id}", ana, form("dQw4w9WgXcQ", Butte.Disco), granted = true)
+          yield assertTrue(
+            priv._1 == Status.BadRequest, priv._2.contains("public or unlisted"),
+            offline._1 == Status.BadGateway,
+            moved._1 == Status.Ok,
+            moved._2.fromJson[Video] == Right(v.copy(piece = Butte.Disco)),
+          )
+        }
+      })
+    } @@ withDb,
+    test("leaders reorder videos by trading neighbours; new ones go last") {
+      ZIO.scoped(routes.flatMap { r =>
+        def add(id: String) = call(r, Method.POST, "/api/videos", ana, VideoForm(Butte.Uprising, id).toJson, granted = true)
+          .map(_._2.fromJson[Video].toOption.get.id)
+        def order = call(r, Method.GET, "/api/videos", None).map(_._2.fromJson[VideoList].toOption.get.videos.map(_.youtube))
+        def swap(a: String, b: String, who: Option[String] = ana, granted: Boolean = true) =
+          call(r, Method.POST, s"/api/videos/$a/swap/$b", who, granted = granted).map(_._1)
+        for
+          a       <- add("aaaaaaaaaaa")
+          b       <- add("bbbbbbbbbbb")
+          c       <- add("ccccccccccc")
+          first   <- order
+          up      <- swap(c, b)
+          second  <- order
+          dancer  <- swap(a, b, granted = false)
+          missing <- swap(a, "nope")
+          third   <- order
+        yield assertTrue(
+          first == List("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"),
+          up == Status.NoContent,
+          second == List("aaaaaaaaaaa", "ccccccccccc", "bbbbbbbbbbb"),
+          dancer == Status.Forbidden,
+          missing == Status.NotFound,
+          third == second,
         )
       })
     } @@ withDb,
@@ -180,7 +242,7 @@ object DanceApiSpec extends ZIOSpecDefault:
         val cara  = Some("cara.leads@gmail.com")   // how she signs in
         val typed = "Cara.Leads@GOOGLEMAIL.com"     // how the admin typed it
         val cues  = CueSheet(List(Cue("c1", "Intro", 1.0)))
-        val video = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ", "Opening")
+        val video = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ")
         for
           _         <- call(r, Method.GET, "/api/videos", cara)  // she has opened the app
           notAdmin  <- call(r, Method.GET, "/api/leaders", bill, granted = true)

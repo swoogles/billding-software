@@ -442,7 +442,7 @@ object Main:
             div(child <-- shown.map { ids =>
               val mine  = leadPieces(videoList.now().flatMap(_.toOption).map(_.leads), "")
               val piece = mine.find(p => ids(p.id)).orElse(mine.headOption).getOrElse(Butte.pieces.head)
-              videoForm(Draft(None, piece.id, "", "", ""))
+              videoForm(Draft(None, piece.id, ""))
             })
         },
       )
@@ -513,8 +513,8 @@ object Main:
     private var openedVideos = stored(OpenedVideosKey).flatMap(_.fromJson[Set[String]].toOption).getOrElse(Set.empty)
 
     /** The add or edit form as it stands: `id` is None for a new video. */
-    private case class Draft(id: Option[String], piece: String, link: String, title: String, description: String):
-      def form: VideoForm = VideoForm(piece, link, title, description)
+    private case class Draft(id: Option[String], piece: String, link: String):
+      def form: VideoForm = VideoForm(piece, link)
 
     private def loadVideos(): Unit = Http.get[VideoList]("/api/videos").foreach(r => videoList.set(Some(r)))
 
@@ -530,18 +530,33 @@ object Main:
               if listed.isEmpty then Text.muted(
                 if list.videos.isEmpty then "No videos yet. The leaders' teaching videos will show up here for the pieces you pick."
                 else "No videos for the pieces showing.")
-              else div(cls := "videos", listed.map(v =>
-                draft match
-                  case Some(d) if d.id.contains(v.id) => videoForm(d)
-                  case _                              => video(v, list)
-              )),
+              else
+                val showing = listed.map(_.id)
+                div(cls := "videos", listed.map(v =>
+                  draft match
+                    case Some(d) if d.id.contains(v.id) => videoForm(d)
+                    case _                              => video(v, list, showing)
+                ))
             )
         },
       )
 
     private def startEditing(v: Video): Unit =
       videoNotice.clear()
-      editing.set(Some(Draft(Some(v.id), v.piece, YouTube.watchUrl(v), v.title, v.description)))
+      editing.set(Some(Draft(Some(v.id), v.piece, YouTube.watchUrl(v))))
+
+    /** Trade places with the neighbour among the videos showing: at once here, then saved. */
+    private def move(v: Video, other: String): Unit =
+      videoList.update(_.map(_.map { list =>
+        val ids = list.videos.map(_.id)
+        val (i, j) = (ids.indexOf(v.id), ids.indexOf(other))
+        if i < 0 || j < 0 then list
+        else list.copy(videos = list.videos.updated(i, list.videos(j)).updated(j, list.videos(i)))
+      }))
+      Http.act(s"/api/videos/${v.id}/swap/$other").foreach {
+        case Left(err) => videoNotice.fail(err); loadVideos()
+        case Right(_)  => videoNotice.clear()
+      }
 
     /** Gone at once, for everyone; Undo puts it back where it was. */
     private def remove(v: Video): Unit =
@@ -580,14 +595,7 @@ object Main:
           Field("YouTube link",
             input(typ := "url", required := true, placeholder := "https://youtu.be/…", defaultValue := start.link,
               onInput.mapToValue --> set((d, s) => d.copy(link = s))),
-            hint = "Unlisted videos work. A start time in the link (…?t=1m30s) is kept."),
-          Field("Title",
-            input(typ := "text", required := true, maxLength := Video.MaxTitle, placeholder := "Counts 1–32, slowed down",
-              defaultValue := start.title, onInput.mapToValue --> set((d, s) => d.copy(title = s)))),
-          Field("What's important about it",
-            textArea(rows := 4, maxLength := Video.MaxDescription, placeholder := "Watch the arms on 5–8; we start facing upstage.",
-              defaultValue := start.description, onInput.mapToValue --> set((d, s) => d.copy(description = s))),
-            hint = "Optional. Shown under the video."),
+            hint = "The title and description come from YouTube. Unlisted videos work; a start time in the link (…?t=1m30s) is kept."),
           submission.controls(if start.id.isEmpty then "Add video" else "Save",
             () => if start.id.isEmpty then closeCreate() else editing.set(None),
           ),
@@ -598,7 +606,7 @@ object Main:
       )
 
     /** The thumbnail and title share a tap target. Only the player needs the full width. */
-    private def video(v: Video, list: VideoList): HtmlElement =
+    private def video(v: Video, list: VideoList, showing: List[String]): HtmlElement =
       val playing = Var(false)
       val resume = Playback.resume(v)
       val isNew = list.recentIds(v.id) && !openedVideos(v.id) && resume.isEmpty
@@ -641,9 +649,22 @@ object Main:
               withShare(caption(preview = false)),
             )
         },
-        Option.when(v.description.nonEmpty)(p(cls := "video-description", v.description)),
+        Option.when(v.description.nonEmpty) {
+          // YouTube descriptions run long: three lines until tapped.
+          val open = Var(false)
+          p(cls := "video-description", cls("open") <-- open.signal, title := "Show all",
+            onClick --> (_ => open.update(!_)), v.description)
+        },
         if list.leads(v.piece) then
-          div(cls := "video-actions", Button.quiet("Edit", aria.label := s"Edit $name", onClick --> (_ => startEditing(v))))
+          def arrow(symbol: String, label: String, by: Int) =
+            val other = Video.neighbour(showing, v.id, by)
+            Button.quiet(symbol, cls := "move-video", aria.label := s"$label: $name", disabled := other.isEmpty,
+              onClick --> (_ => other.foreach(move(v, _))))
+          div(cls := "video-actions",
+            Button.quiet("Edit", aria.label := s"Edit $name", onClick --> (_ => startEditing(v))),
+            arrow("↑", "Move up", -1),
+            arrow("↓", "Move down", 1),
+          )
         else emptyNode,
       )
 
