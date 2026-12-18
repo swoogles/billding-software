@@ -26,6 +26,7 @@ object SayingsApp extends HostedApp:
   )
   // People in the family group can start a family without an invite, and join ours automatically.
   override val grantGroups: Set[String] = Set("family")
+  override val grantGives  = "Lets them start a family (anyone signed in can join one by invite)"
 
   /** Installable, so a saying can be written down from the Home Screen the moment it's said. */
   val web = WebApp(

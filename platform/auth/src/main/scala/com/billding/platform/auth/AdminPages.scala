@@ -33,9 +33,12 @@ final class AdminPages(core: AuthCore, centralEmail: Request => UIO[Option[Strin
       groups.map(g =>
         GrantOption(s"group:$g", s"${g.capitalize} group", apps.filter(_.groups.contains(g)).map(_.displayName).sorted.mkString(", "))
       ) ++
-      // An app anyone signed in can open only gets a switch if a grant gives something there.
-      apps.filter(app => !app.anyoneSignedIn || app.grantGives.nonEmpty).sortBy(_.displayName).map(app =>
-        GrantOption(s"app:${app.name}", app.displayName, if app.anyoneSignedIn then app.grantGives else "Just this app")
+      // Every app gets a switch, so a new app shows up here without anyone remembering to add it.
+      apps.sortBy(_.displayName).map(app =>
+        GrantOption(s"app:${app.name}", app.displayName,
+          if !app.anyoneSignedIn then "Just this app"
+          else if app.grantGives.nonEmpty then app.grantGives
+          else "Anyone signed in can already open it")
       )
 
   private def describe(targets: Set[String]): String =

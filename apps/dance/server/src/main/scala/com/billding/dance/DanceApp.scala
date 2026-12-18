@@ -29,6 +29,7 @@ object DanceApp extends HostedApp:
     AppRead.get("list_videos", "Teaching videos for each piece.", "/api/videos"),
   )
   override val openToVisitors = true
+  override val grantGives     = "Makes them a leader of every piece (or pick single pieces in Dance → Settings)"
 
   val web = WebApp(
     folder          = "dance",
