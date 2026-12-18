@@ -54,10 +54,6 @@
 /* Each piece keeps its color in Settings and the quick selector. */
 .piece-toggle { margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--line); }
 .piece-toggle .settings-toggle-text > span:first-child { color: var(--piece, var(--fg)); font-weight: 700; }
-label.my-piece { display: flex; gap: 0.75rem; margin: 0; padding: 0.75rem 0; cursor: pointer; border-top: 1px solid var(--line); }
-label.my-piece input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: var(--accent); }
-.my-piece strong { color: var(--piece, var(--fg)); }
-.my-piece .hint { display: block; margin: 0; }
 
 .videos { display: grid; gap: 0.85rem; }
 .video { min-width: 0; overflow-wrap: anywhere; }

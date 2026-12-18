@@ -13,8 +13,8 @@ import scala.scalajs.js.Thenable.Implicits.*
 import scala.util.Try
 
 /** Move the Butte, in three tabs: Home (the countdown, what's next, to-dos, links), Practice
-  * (the rehearsal music player or the videos) and Schedule. The Pieces sheet filters all three
-  * on this device. Settings saves which pieces you perform in. The schedule comes from Butte (shared code).
+  * (the rehearsal music player or the videos) and Schedule. The Pieces tab is where you say which
+  * pieces you dance in, and the page shows those pieces. The schedule comes from Butte (shared code).
   */
 object Main:
 
@@ -95,22 +95,12 @@ object Main:
     private val chosen: Signal[Set[String]] = prefs.map(_.map(_.pieces).getOrElse(Set.empty)).distinct
 
     // --- which pieces the page shows -------------------------------------------------------
-    // Settings saves which pieces you dance in. The Pieces sheet overrides what's visible
-    // on this device. Changing a piece in Settings resets that piece's override.
+    // The pieces you dance in, picked on the Pieces tab. Before you've picked any, every piece.
 
-    private val ShowingKey = "dance.showing"
-    private val OldHiddenKey = "dance.hidden-pieces"
     private def stored(key: String): Option[String] = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
-    private val switched = Var(
-      stored(ShowingKey).flatMap(_.fromJson[Map[String, Boolean]].toOption)
-        .orElse(stored(OldHiddenKey).flatMap(_.fromJson[Set[String]].toOption).map(_.map(_ -> false).toMap))
-        .getOrElse(Map.empty[String, Boolean])
-    )
-    private def switch(f: Map[String, Boolean] => Map[String, Boolean]): Unit =
-      // Laminar can defer the signal update until the click handler returns.
-      val next = f(switched.now())
-      switched.set(next)
-      Try(dom.window.localStorage.setItem(ShowingKey, next.toJson)): Unit
+
+    // Left over from the old per-device "Pieces to show" filter.
+    Try { dom.window.localStorage.removeItem("dance.showing"); dom.window.localStorage.removeItem("dance.hidden-pieces") }
 
     private lazy val canEdit: Signal[Boolean] = videoList.signal.map(_.flatMap(_.toOption).exists(_.canEdit)).distinct
 
@@ -130,25 +120,24 @@ object Main:
     }
 
     /** The pieces whose dates, videos, to-dos and links the page shows. */
-    private lazy val shown: Signal[Set[String]] = chosen.combineWith(canEdit, switched.signal).map { (c, edit, sw) =>
-      Butte.pieces.map(_.id).filter(id => sw.getOrElse(id, edit || c.isEmpty || c(id))).toSet
-    }.distinct
+    private lazy val shown: Signal[Set[String]] =
+      chosen.map(c => if c.isEmpty then Butte.pieces.map(_.id).toSet else c).distinct
 
     private def perform(id: String, on: Boolean): Unit =
       saved.update(p => p.copy(pieces = if on then p.pieces + id else p.pieces - id, chosen = true))
-      switch(_ - id)
 
     private val piecesOpen = Var(false)
 
     private def pieceSelector: HtmlElement =
-      Sheet("Pieces to show", piecesOpen.signal, () => piecesOpen.set(false),
-        Text.hint("Only changes this device. The pieces you perform in stay the same."),
+      Sheet("Your pieces", piecesOpen.signal, () => piecesOpen.set(false),
+        Text.hint("Turn on the pieces you dance in. The page shows their dates, videos and to-dos."),
         Butte.pieces.map { piece =>
-          Settings.toggle(piece.name, shown.map(_(piece.id)), on => switch(_ + (piece.id -> on)), piece.when)
+          Settings.toggle(piece.name, chosen.map(_(piece.id)), on => perform(piece.id, on),
+            if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}")
             .amend(cls := s"piece-toggle piece-${piece.id}")
         },
-        child.maybe <-- shown.map(ids => Option.when(ids.isEmpty)(
-          Text.hint("Only items for everyone are visible.")
+        child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
+          Text.hint("Sign in to keep your pieces on all your devices.")
         )),
       )
 
@@ -172,17 +161,6 @@ object Main:
     private def tag(p: Piece): HtmlElement = span(cls := s"pill piece-tag piece-${p.id}", p.name)
 
     private lazy val settings: Settings = Settings()(
-      Settings.section("Which pieces are you in?",
-        Butte.pieces.map { piece =>
-          label(cls := s"check my-piece piece-${piece.id}",
-            input(typ := "checkbox", checked <-- chosen.map(_(piece.id)), onClick.mapToChecked --> (on => perform(piece.id, on))),
-            span(
-              strong(piece.name),
-              span(cls := "hint", if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}"),
-            ),
-          )
-        },
-      ),
       LeaderAdmin.view,
       Settings.section("Account",
         child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
@@ -221,7 +199,7 @@ object Main:
             case Part.Videos   => videos
             case Part.Music    => Music.view(practicePieces, () => tabs.go(Part.Home))
             case Part.Schedule => div(
-              child <-- now.signal.combineWith(chosen, shown).map((t, c, sh) => pieceCards(t, c.intersect(sh))),
+              child <-- now.signal.combineWith(chosen).map((t, c) => pieceCards(t, c)),
               child.maybe <-- shown.map(ids => CalendarFeed.forPieces(ids).map(subscription)),
               schedule,
               Text.muted(cls := "footer",
@@ -263,7 +241,7 @@ object Main:
         h3("Which pieces are you in?"),
         Text.muted("Pick yours and the page shows just their dates, videos and to-dos."),
         Actions(
-          Button.primary("Pick your pieces", onClick --> (_ => settings.open())),
+          Button.primary("Pick your pieces", onClick --> (_ => piecesOpen.set(true))),
           Button("Skip", onClick --> (_ => saved.update(_.copy(chosen = true)))),
         ),
       )
@@ -348,7 +326,7 @@ object Main:
         }),
       )
 
-    /** Subscribe once to the pieces shown on Schedule. Later changes to the filter are local. */
+    /** Subscribe once to your pieces. Changing pieces later needs a new subscription. */
     private def subscription(feed: CalendarFeed): HtmlElement =
       val open = Var(false)
       val copied = Var(false)
