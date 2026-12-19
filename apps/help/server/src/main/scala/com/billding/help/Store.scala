@@ -96,9 +96,19 @@ final class Store(ds: DataSource, vault: Vault):
           old.copy(library = lib)
         case Change.Record(pick) =>
           val branch = old.library.branches.lift(pick.group).getOrElse(reject("Choose a feeling."))
-          val word = branch.words.lift(pick.word).getOrElse(reject("Choose a word."))
+          val word = pick.text.map(_.trim) match
+            case Some(own) =>
+              if own.isEmpty || own.length > 22 then reject("Use a word of up to 22 characters.")
+              Feelings.pool(old.library, pick.group).find(_.equalsIgnoreCase(own)).getOrElse(own)
+            case None => branch.words.lift(pick.word).getOrElse(reject("Choose a word."))
           old.copy(moments = Moment(word, branch.label, now.toEpochMilli) :: old.moments)
         case Change.Forget(at) => old.copy(moments = old.moments.filterNot(_.at == at))
+        case Change.Note(at, prompt, note) =>
+          if !old.moments.exists(_.at == at) then reject("Check-in not found.", Status.NotFound)
+          if prompt.length > 200 || note.length > 500 then reject("Keep the note to 500 characters.")
+          val text = Option(note.trim).filter(_.nonEmpty)
+          old.copy(moments = old.moments.map(m =>
+            if m.at == at then m.copy(prompt = text.map(_ => prompt.trim), note = text) else m))
         case Change.RemoveDocument(id) =>
           if !old.documents.exists(_.id == id) then reject("Document not found.", Status.NotFound)
           statement(c, "DELETE FROM documents WHERE owner=? AND id=?", owner, UUID.fromString(id))(_.executeUpdate())

@@ -60,3 +60,13 @@ main h1 { font-family: Georgia, serif; font-size: 2rem; font-weight: 500; letter
 }
 .specific .choice { --tone: var(--accent); }
 .specific .motif { display: none; }
+
+.specific .choice { min-height: clamp(3.75rem, 10svh, 5.5rem); padding: .5rem .35rem; overflow-wrap: anywhere; }
+.word-tools { display: flex; justify-content: center; flex-wrap: wrap; gap: .25rem 1rem; }
+.own-word { display: flex; gap: .5rem; max-width: 28rem; margin: 0 auto .5rem; }
+.own-word input { flex: 1; min-width: 0; }
+.reflect { display: grid; gap: .6rem; padding: 1rem 0 .25rem; border-top: 1px solid var(--line); }
+.reflect .prompt { font: italic 1.2rem/1.4 Georgia, serif; margin: 0; }
+.reflect .note { min-height: 4.5rem; width: 100%; }
+.reflect .kept, .history-note p { margin: 0; white-space: pre-wrap; }
+.history-note { margin-top: .5rem; padding-left: .75rem; border-left: 3px solid var(--line); }

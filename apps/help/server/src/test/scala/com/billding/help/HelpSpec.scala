@@ -69,15 +69,17 @@ object HelpSpec extends ZIOSpecDefault:
               .flatMap(_.body.asString).mapError(_.getMessage)))
           options <- HelpTools.all.head.run(ctx, Map.empty)
           revision = options.fromJson[zio.json.ast.Json.Obj].toOption.get.get("revision").flatMap(_.asString).get
-          args = Map("group" -> "Good", "word" -> "Hopeful", "revision" -> revision)
+          word = options.fromJson[zio.json.ast.Json.Obj].toOption.get.get("groups").flatMap(_.asArray).get.head
+            .asObject.get.get("words").flatMap(_.asArray).get.head.asString.get
+          args = Map("group" -> "Good", "word" -> word, "revision" -> revision)
           save = HelpTools.all.last
           bad <- save.run(ctx, args.updated("group", "Down")).either
           moment <- save.run(ctx, args)
           replay <- save.run(ctx, args).either
           mine <- call(r, Method.GET, "/api/me", a)
           other <- call(r, Method.GET, "/api/me", b)
-        yield assertTrue(!options.contains("friends"), !options.contains("cards"), options.contains("Hopeful"),
-          bad.isLeft, replay.isLeft, moment.contains("Hopeful"), read(mine).moments.size == 1, read(other).moments.isEmpty)
+        yield assertTrue(!options.contains("friends"), !options.contains("cards"), Feelings.pool(Library(), 0).contains(word),
+          !Feelings.pool(Library(), 2).contains(word), bad.isLeft, replay.isLeft, moment.contains(word), read(mine).moments.size == 1, read(other).moments.isEmpty)
       }
     } @@ withDb,
     test("check-ins are private, revisions guard stale writes and invalid choices are rejected") {
@@ -96,6 +98,24 @@ object HelpSpec extends ZIOSpecDefault:
           foreign <- call(r, Method.PUT, "/api/me/" + read(saved).revision, b, json(Change.Edit(Library())))
         yield assertTrue(anon._1 == Status.Unauthorized, invalid._1 == Status.BadRequest, stale._1 == Status.Conflict,
           read(saved).moments.head.word == "Hopeful", saved == back, read(other).moments.isEmpty, foreign._1 == Status.Conflict)
+      }
+    } @@ withDb,
+    test("check-ins take any pool or personal word and keep an optional reflection note") {
+      ZIO.scoped {
+        for
+          ds <- TestDatabase.pool("help")
+          r <- HelpApp.build(ds, vault, context)
+          initial <- call(r, Method.GET, "/api/me", a)
+          long <- call(r, Method.PUT, "/api/me/" + read(initial).revision, a, json(Change.Record(CheckIn(2, 0, Some("x" * 23)))))
+          pooled <- call(r, Method.PUT, "/api/me/" + read(initial).revision, a, json(Change.Record(CheckIn(2, 0, Some(" wistful ")))))
+          own <- call(r, Method.PUT, "/api/me/" + read(pooled).revision, a, json(Change.Record(CheckIn(0, 0, Some("Sparkly")))))
+          at = read(own).moments.head.at
+          missing <- call(r, Method.PUT, "/api/me/" + read(own).revision, a, json(Change.Note(at + 1, "Q?", "hi")))
+          noted <- call(r, Method.PUT, "/api/me/" + read(own).revision, a, json(Change.Note(at, "What helped?", " A walk. ")))
+        yield assertTrue(long._1 == Status.BadRequest, read(pooled).moments.head.word == "Wistful",
+          read(pooled).moments.head.group == "Down", read(own).moments.head.word == "Sparkly",
+          missing._1 == Status.NotFound, read(noted).moments.head.note.contains("A walk."),
+          read(noted).moments.head.prompt.contains("What helped?"))
       }
     } @@ withDb,
     test("extract a PDF, enforce ownership, and remove its highlights with it") {

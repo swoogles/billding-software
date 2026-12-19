@@ -4,7 +4,7 @@ import zio.json.*
 
 final case class Branch(label: String, words: List[String]) derives JsonCodec
 final case class Friend(name: String, phone: String) derives JsonCodec
-final case class Moment(word: String, group: String, at: Long) derives JsonCodec
+final case class Moment(word: String, group: String, at: Long, prompt: Option[String] = None, note: Option[String] = None) derives JsonCodec
 final case class Highlight(text: String, group: Option[Int], document: Option[String]) derives JsonCodec
 final case class Document(id: String, name: String) derives JsonCodec
 final case class Reminder(time: String, zone: String, push: Boolean) derives JsonCodec
@@ -47,11 +47,13 @@ final case class State(
   reminder: Option[Reminder] = None,
 ) derives JsonCodec
 
-final case class CheckIn(group: Int, word: Int) derives JsonCodec
+/** `text` names a word from the wider pool or the person's own words; without it `word` indexes the group's four words. */
+final case class CheckIn(group: Int, word: Int, text: Option[String] = None) derives JsonCodec
 
 enum Change derives JsonCodec:
   case Edit(library: Library)
   case Record(pick: CheckIn)
   case Forget(at: Long)
+  case Note(at: Long, prompt: String, note: String)
   case RemoveDocument(id: String)
   case Daily(schedule: Option[Schedule])

@@ -77,6 +77,8 @@ object Main:
     close()
     group.set(None)
     result.set(None)
+    reroll.set(0)
+    naming.set(false)
     daily.set(false)
     tab.set(t)
     dom.window.scrollTo(0, 0)
@@ -119,37 +121,64 @@ object Main:
     else open("Call a friend", Text.muted("Add someone you trust in Settings."),
       primary("Open settings") { close(); settings.open() })
 
-  private def checkIn(s: State) = div(cls := "check",
-    child <-- group.signal.combineWith(result.signal).map {
-      case (_, Some((word, suggestion))) =>
-        div(cls := "answer", role := "status", span(cls := "eyebrow", "Check-in saved"), h1(word),
+  private val reroll = Var(0)
+  private val naming = Var(false)
+
+  private def checkIn(s: State) =
+    val seed = Feelings.seed(s.moments.size, (js.Date.now() / 86400000).toLong)
+    val recent = s.moments.take(5).map(_.word).toSet
+    def save(g: Int, word: String): Unit =
+      daily.set(false)
+      change(s, Change.Record(CheckIn(g, 0, Some(word)))) { saved =>
+        naming.set(false)
+        result.set(Some(saved.moments.head.word -> saved.library.suggest(Some(g), saved.moments.size)))
+      }
+    div(cls := "check", child <-- group.signal.combineWith(result.signal, reroll.signal, naming.signal).map {
+      case (Some(g), Some((word, suggestion)), _, _) =>
+        val moment = s.moments.head
+        val prompt = Feelings.prompt(g, word, seed)
+        val note = textArea(cls := "note", maxLength := 500, placeholder := "A line or two, only if you want…", aria.label := prompt)
+        div(cls := "answer", span(cls := "eyebrow", role := "status", "Check-in saved"), h1(word),
+          div(cls := "reflect", p(cls := "prompt", moment.prompt.getOrElse(prompt)),
+            moment.note.fold(div(cls := "stack", note, action("Keep note") {
+              if note.ref.value.trim.isEmpty then error.set("Write a few words first.")
+              else state.now().foreach(now => change(now, Change.Note(moment.at, prompt, note.ref.value))(_ => ()))
+            }))(n => div(p(cls := "kept", n), Text.hint("Kept with this check-in.")))),
           suggestion.map(c => quote(s, c)).getOrElse(div(cls := "quote", "You can take a moment here.")),
           primary("Done")(go(Tab.Now)),
           Button.quiet("Undo check-in", disabled <-- busy.signal, onClick --> (_ =>
-            change(s, Change.Forget(s.moments.head.at))(_ => go(Tab.Now)))),
+            state.now().foreach(now => change(now, Change.Forget(moment.at))(_ => go(Tab.Now))))),
         )
-      case (selection, None) =>
-        val chosen = selection.map(s.library.branches)
-        val words = chosen.fold(s.library.branches.map(_.label))(_.words)
+      case (None, _, _, _) =>
         div(
-          div(cls := "steps", span(cls := "filled"), span(cls("filled") := chosen.isDefined)),
-          h1(if chosen.isEmpty then "How are you feeling?" else "Which word fits best?"),
-          Text.muted(chosen.fold("Pick the closest one.")(b => b.label + " · Tap a word to save.")),
-          div(cls := "choices", cls("specific") := chosen.isDefined, words.zipWithIndex.map { (word, i) =>
+          div(cls := "steps", span(cls := "filled"), span()),
+          h1(Feelings.opening(seed)),
+          Text.muted(Feelings.nudge(seed)),
+          div(cls := "choices", s.library.branches.zipWithIndex.map { (b, i) =>
             Button(cls := "choice", disabled <-- busy.signal,
-              span(cls := "motif", aria.hidden := true, List("☼", "≈", "☾", "✳")(i)), span(word),
-              onClick --> { _ =>
-                daily.set(false)
-                selection match
-                  case None => group.set(Some(i))
-                  case Some(g) =>
-                    change(s, Change.Record(CheckIn(g, i))) { saved =>
-                      result.set(Some(word -> saved.library.suggest(Some(g), saved.moments.size)))
-                    }
-              })
+              span(cls := "motif", aria.hidden := true, List("☼", "≈", "☾", "✳")(i)), span(Feelings.name(i, b.label, seed)),
+              onClick --> { _ => daily.set(false); reroll.set(0); naming.set(false); group.set(Some(i)) })
           }),
-          chosen.fold(Button.quiet("Call a friend", onClick --> (_ => call(s))))(_ =>
-            Button.quiet("Back", onClick --> (_ => group.set(None)))),
+          Button.quiet("Call a friend", onClick --> (_ => call(s))),
+        )
+      case (Some(g), None, turn, own) =>
+        val words = Feelings.sample(s.library, g, seed + turn * 104729, recent)
+        val typed = input(typ := "text", maxLength := 22, placeholder := "Your word", aria.label := "Your word")
+        div(
+          div(cls := "steps", span(cls := "filled"), span(cls := "filled")),
+          h1(Feelings.narrower(seed + turn)),
+          Text.muted(Feelings.name(g, s.library.branches(g).label, seed) + " · Tap a word to save."),
+          div(cls := "choices specific", words.map { word =>
+            Button(cls := "choice", disabled <-- busy.signal, span(word), onClick --> (_ => save(g, word)))
+          }),
+          if own then div(cls := "own-word", typed, primary("Save") {
+            val w = typed.ref.value.trim
+            if w.isEmpty then error.set("Write a word first.") else save(g, w)
+          }, onMountCallback(_ => typed.ref.focus()))
+          else div(cls := "word-tools",
+            Button.quiet("↻ Other words", onClick --> (_ => reroll.update(_ + 1))),
+            Button.quiet("My own word", onClick --> (_ => naming.set(true)))),
+          Button.quiet("Back", onClick --> (_ => group.set(None))),
         )
     })
 
@@ -171,7 +200,8 @@ object Main:
     else div(s.moments.map { m =>
       Card(div(cls := "between", strong(m.word),
         remove("Remove this check-in?")(change(s, Change.Forget(m.at))(_ => ()))),
-        Text.hint(m.group + " · " + new js.Date(m.at.toDouble).toLocaleString()))
+        Text.hint(m.group + " · " + new js.Date(m.at.toDouble).toLocaleString()),
+        m.note.map(n => div(cls := "history-note", m.prompt.map(q => Text.hint(q)), p(n))))
     }))
 
   private def cards(s: State) = div(h1("Cards"),
