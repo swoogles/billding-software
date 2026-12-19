@@ -228,8 +228,9 @@ body.editing-formations { overflow: hidden; }
 .editor-empty h2 { margin: 0; text-transform: none; letter-spacing: 0; font-size: 1.05rem; color: var(--fg); }
 .editor-empty p { margin: 0; color: var(--muted); }
 .editor-empty .button { justify-content: flex-start; }
-.editor-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 0.4rem; }
-.editor-actions .button { min-width: 0; padding: 0 0.5rem; }
+.editor-actions { display: flex; gap: 0.4rem; }
+.editor-actions .button { flex: 1; min-width: 0; padding: 0 0.5rem; }
+.editor-actions .button.editor-icon { flex: none; width: 2.75rem; }
 .editor-settings { position: absolute; left: 1rem; right: 1rem; bottom: calc(4rem + var(--safe-bottom)); z-index: 6; display: none;
   flex-direction: column; gap: 0.75rem; padding: 1rem; border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
@@ -253,4 +254,14 @@ body.editing-formations { overflow: hidden; }
 .editor-counts-row { display: flex; align-items: center; gap: 0.3rem; }
 .editor-at { display: flex; align-items: center; gap: 0.3rem; margin-right: 0.3rem; }
 .editor-at select { width: auto; min-height: 2rem; padding: 0 0.4rem; font-size: 0.9rem; }
-.stage-swap { position: absolute; top: 0.3rem; right: 0.3rem; z-index: 3; }
+/* Picks are cleared (and two swapped) from a slim column beside the stage, so nothing covers a dancer. */
+.editor-stage-row { display: flex; gap: 0.35rem; align-items: stretch; }
+.editor-stage-row .editor-stage { flex: 1; min-width: 0; }
+.editor-side { width: 2rem; flex: none; display: flex; flex-direction: column; gap: 0.35rem; }
+.editor-side-button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem;
+  border: 1px solid var(--accent); border-radius: 0.6rem; background: none; color: inherit; font: inherit; font-weight: 700;
+  font-size: 0.8rem; padding: 0.3rem 0; cursor: pointer; }
+.editor-side-button:disabled { border-color: color-mix(in srgb, var(--fg) 15%, transparent); color: color-mix(in srgb, var(--fg) 30%, transparent); cursor: default; }
+.editor-side-word { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -0.1em; line-height: 1; }
+.editor-side-count { font-size: 0.7rem; opacity: 0.75; }
+.editor-side-button:disabled .editor-side-count { visibility: hidden; }

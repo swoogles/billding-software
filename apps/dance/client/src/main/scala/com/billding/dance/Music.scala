@@ -306,7 +306,9 @@ private[dance] object Music:
                                  cueList(activeId, playable = false))
         case Song.Failed(m) => div(Text.error(m), Button("Try again", onClick --> (_ => open(piece.now()))))
         case Song.Ready(_)  => div(
-                                 child <-- piece.signal.distinct.map(id => StageMap.view(id, () => Some(audio.currentTime))),
+                                 child <-- piece.signal.distinct.map(id => StageMap.view(id, () => Some(audio.currentTime),
+                                   Some(FormationEditor.Sound(() => audio.pause(), t => { seek(t); play() },
+                                     () => Option.when(!audio.paused)(audio.currentTime))))),
                                  child <-- editing.signal.map(if _ then editor else cueList(activeId, playable = true)),
                                  playBar(activeId),
                                )

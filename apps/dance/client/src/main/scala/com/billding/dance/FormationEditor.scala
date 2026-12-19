@@ -17,7 +17,7 @@ import scala.util.Try
 object FormationEditor:
   /** How the trackpad feels, kept on this phone. `speed`: stage squares a slide across the pad moves, halved. */
   final case class Settings(speed: Int = 4, boost: Boolean = true, snapLive: Boolean = true, ghost: Boolean = true,
-      buzz: Boolean = true) derives JsonCodec:
+      buzz: Boolean = true, sound: Boolean = true) derives JsonCodec:
     def feel: Trackpad.Feel = Trackpad.Feel(unitsPerWidth = speed * 2.0, boost = boost, step = 0.5, snapWhileSliding = snapLive, buzz = buzz)
 
   private val SettingsKey = "dance.trackpad"
@@ -28,16 +28,21 @@ object FormationEditor:
   private def spotsOf(s: SectionSpots): Spots = s.spots.map((d, _) => d -> s.spot(d))
   private def time(t: Double) = f"${(t / 60).toInt}%d:${(t % 60).toInt}%02d"
 
-  /** Opens the editor over the whole page; `closed` runs when the leader is done. */
-  def open(piece: String, closed: () => Unit): Unit =
-    if dom.document.querySelector(".editor") == null then show(piece, closed)
+  /** The song, where the page has one: the editor pauses it on opening, and plays a section while previewing. */
+  final case class Sound(pause: () => Unit, playFrom: Double => Unit, now: () => Option[Double])
 
-  private def show(piece: String, closed: () => Unit): Unit =
+  /** Opens the editor over the whole page; `closed` runs when the leader is done. */
+  def open(piece: String, closed: () => Unit, sound: Option[Sound] = None): Unit =
+    if dom.document.querySelector(".editor") == null then
+      sound.foreach(_.pause())
+      show(piece, closed, sound)
+
+  private def show(piece: String, closed: () => Unit, sound: Option[Sound]): Unit =
     val host = dom.document.createElement("div")
     dom.document.body.appendChild(host)
     dom.document.body.classList.add("editing-formations")
     var flush: () => Unit = () => ()
-    lazy val root: RootNode = render(host, view(piece, f => flush = f, () => {
+    lazy val root: RootNode = render(host, view(piece, sound, f => flush = f, () => {
       flush()
       root.unmount(); host.parentNode.removeChild(host)
       dom.document.body.classList.remove("editing-formations")
@@ -45,7 +50,7 @@ object FormationEditor:
     }))
     root: Unit
 
-  private def view(piece: String, onFlush: (() => Unit) => Unit, close: () => Unit): HtmlElement =
+  private def view(piece: String, sound: Option[Sound], onFlush: (() => Unit) => Unit, close: () => Unit): HtmlElement =
     val name  = Butte.piece(piece).map(_.name).getOrElse(piece)
     val state = Var(Option.empty[Either[String, (StageSheet, MusicSheet)]])
     def load(): Unit =
@@ -63,7 +68,7 @@ object FormationEditor:
             Text.note("Mark this song's sections first (Practice → Music → the song's cues). Each section then gets a formation.")))
           else sheet.blocking match
             case None    => starting(piece, name, sheet, music, close, s => state.set(Some(Right((s, music)))))
-            case Some(b) => editing(piece, name, b, music.sheet, onFlush, close)
+            case Some(b) => editing(piece, name, b, music.sheet, sound, onFlush, close)
       },
     )
 
@@ -103,7 +108,7 @@ object FormationEditor:
       child.maybe <-- problem.signal.map(_.map(Text.error(_))),
     ))
 
-  private def editing(piece: String, name: String, start: Blocking, sheet: CueSheet, onFlush: (() => Unit) => Unit,
+  private def editing(piece: String, name: String, start: Blocking, sheet: CueSheet, sound: Option[Sound], onFlush: (() => Unit) => Unit,
       close: () => Unit): HtmlElement =
     val S        = svg
     val cues     = sheet.cues.sortBy(_.at).toVector
@@ -123,6 +128,8 @@ object FormationEditor:
     val toast    = Toast()
     val status   = Var("")
     var frame    = 0
+    val playing  = Var(false)                 // a preview is running
+    var resume   = 0                          // the formation to come back to when it ends
 
     def cue = cues(cur.now())
     def sectionAt(i: Int) = blocking.now().sections.get(cues(i).id)
@@ -171,8 +178,8 @@ object FormationEditor:
       val p = part.now()
       change(cue.id, _.map(s => s.withPart(p, f(s.part(p)))))
 
-    def go(i: Int): Unit = { cur.set(i); part.set(0); shown.set(None); chooser.close() }
-    def goPart(p: Int): Unit = { part.set(p); shown.set(None); chooser.close() }
+    def go(i: Int): Unit = { stop(); cur.set(i); part.set(0); shown.set(None); chooser.close() }
+    def goPart(p: Int): Unit = { stop(); part.set(p); shown.set(None); chooser.close() }
     def toggle(n: String): Unit = picked.update(p => if p.contains(n) then p.filterNot(_ == n) else p :+ n)
 
     // A sub-formation: where it starts in the section, adding one, taking one away.
@@ -227,24 +234,38 @@ object FormationEditor:
         }
       }
 
+    def stop(): Unit =
+      dom.window.cancelAnimationFrame(frame)
+      if playing.now() then
+        playing.set(false); shown.set(None); part.set(resume)
+        if settings.now().sound then sound.foreach(_.pause())
+
+    /** The whole section, a → b → c, as dancers will see it, with its music unless muted. */
     def preview(): Unit =
-      val (i, p) = (cur.now(), part.now())
-      (partNow, before(i, p)) match
-        case (None, _)              => toast.show("No formation here yet")
-        case (_, None)              => toast.show("Nothing before this to move from")
-        case (Some(to), Some(prev)) =>
-          dom.window.cancelAnimationFrame(frame)
-          val (a, b) = (spotsOf(prev), spotsOf(to))
-          val ms = to.counts * sheet.beat * 1000
+      stop()
+      val i = cur.now()
+      val b = blocking.now()
+      (sectionAt(i), b.plan(sheet)) match
+        case (None, _) | (_, None) => toast.show("No formation here yet")
+        case (Some(s), Some(plan)) =>
+          val from  = cues(i).at
+          val parts = s.parts.map(x => from + x.at * sheet.beat)
+          val last  = parts.last + s.last.counts * sheet.beat + 0.6
+          val end   = cues.lift(i + 1).fold(last)(n => math.min(n.at, last))
+          val music = sound.filter(_ => settings.now().sound)
+          music.foreach(_.playFrom(from))
           val t0 = dom.window.performance.now()
-          def tick(now: Double): Unit =
-            val k = math.min(1, (now - t0) / ms)
-            val e = if k < 0.5 then 2 * k * k else 1 - math.pow(-2 * k + 2, 2) / 2
-            shown.set(Some(dancers.map(d => d -> (a(d)._1 + (b(d)._1 - a(d)._1) * e, a(d)._2 + (b(d)._2 - a(d)._2) * e)).toMap))
-            if k < 1 then frame = dom.window.requestAnimationFrame(tick) else shown.set(None)
-          toast.show(if p > 0 then s"From ${letter(p - 1)}, over ${to.counts} counts"
-            else s"From ${cues(filledBefore(i).get).name}, over ${to.counts} counts")
-          frame = dom.window.requestAnimationFrame(tick)
+          // With music, the song's own clock leads, so the dots stay on the beat.
+          def clock(): Double = music.flatMap(_.now()).filter(t => t >= from - 1 && t <= end + 1)
+            .getOrElse(from + (dom.window.performance.now() - t0) / 1000)
+          def tick(): Unit =
+            val t = clock()
+            shown.set(Some(plan.at(t).spots))
+            val p = parts.lastIndexWhere(_ <= t + 0.01).max(0)
+            if p != part.now() then part.set(p)
+            if t < end then frame = dom.window.requestAnimationFrame(_ => tick()) else stop()
+          resume = part.now(); playing.set(true); part.set(0); chooser.close()
+          frame = dom.window.requestAnimationFrame(_ => tick())
 
     def undo(): Unit = history.undo() match
       case None => toast.show("Nothing to undo")
@@ -304,19 +325,28 @@ object FormationEditor:
           S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n))
       },
     )
-    val swap = child.maybe <-- picked.signal.map(p => Option.when(p.size == 2)(
-      Button(cls := "small stage-swap", s"Swap ${p(0)} ↔ ${p(1)}", onClick.stopPropagation --> { _ =>
-        val List(a, b) = picked.now(): @unchecked
-        here(_.swapped(a, b)); toast.show(s"Swapped ${nameOf(a)} and ${nameOf(b)}")
-      })))
-    stageWrap.amend(svgEl, chooser.view, swap, onClick --> (e => tapped(e, svgEl.ref, stageWrap.ref)))
+    stageWrap.amend(svgEl, chooser.view, onClick --> (e => tapped(e, svgEl.ref, stageWrap.ref)))
+    // Beside the stage, never on it, so no button hides a dancer: how many are picked and Clear, and Swap when two are.
+    val side = div(cls := "editor-side",
+      button(typ := "button", cls := "editor-side-button", disabled <-- picked.signal.map(_.isEmpty),
+        aria.label <-- picked.signal.map(p => s"Clear the picks (${p.size} picked)"),
+        span(cls := "editor-side-count", child.text <-- picked.signal.map(_.size.toString)),
+        span(cls := "editor-side-word", "CLEAR"),
+        onClick --> (_ => { picked.set(Nil); chooser.close() })),
+      child.maybe <-- picked.signal.map(_.size == 2).distinct.map(two => Option.when(two)(
+        button(typ := "button", cls := "editor-side-button", aria.label := "Swap the two picked dancers",
+          span(cls := "editor-side-word", "SWAP"),
+          onClick --> { _ =>
+            val List(a, b) = picked.now(): @unchecked
+            here(_.swapped(a, b)); toast.show(s"Swapped ${nameOf(a)} and ${nameOf(b)}")
+          }))))
 
     val empty = section.map(_.isEmpty).distinct
     def walk = Blocking.Counts.map(c => button(typ := "button", cls := "button small count",
       cls("on") <-- current.map(_.exists(_.counts == c)), c.toString, onClick --> (_ => here(_.copy(counts = c)))))
 
     div(cls := "editor-frame",
-      onUnmountCallback(_ => dom.window.cancelAnimationFrame(frame)),
+      onUnmountCallback(_ => stop()),
       div(cls := "editor-head",
         div(span(cls := "editor-title", name),
           span(cls := "editor-detail", child.text <-- cur.signal.combineWith(section, part.signal).map { (i, s, p) =>
@@ -329,7 +359,7 @@ object FormationEditor:
       div(cls := "editor-subs", cls("invisible") <-- empty, subStrip,
         button(typ := "button", cls := "strip-card empty editor-add", aria.label := "Add a formation later in this section",
           span(cls := "strip-plus", "+"), onClick --> (_ => addPart()))),
-      stageWrap,
+      div(cls := "editor-stage-row", stageWrap, side),
       div(cls := "editor-counts", cls("invisible") <-- empty,
         child <-- part.signal.combineWith(section).map((p, s) => (p, s.map(_.parts.map(_.at)))).distinct.map {
           case (0, _) => span(cls := "editor-counts-row", span("Walk in"), walk, span("counts"))
@@ -362,9 +392,13 @@ object FormationEditor:
       },
       div(cls := "editor-actions",
         Button("Undo", disabled <-- history.canUndo.map(!_), onClick --> (_ => undo())),
-        Button("Clear", disabled <-- picked.signal.map(_.isEmpty), onClick --> (_ => { picked.set(Nil); chooser.close() })),
-        Button("Preview", disabled <-- empty, onClick --> (_ => preview())),
-        Button("⚙", aria.label := "Trackpad settings", aria.expanded <-- open.signal, onClick --> (_ => open.update(!_)))),
+        Button(child.text <-- playing.signal.map(if _ then "■ Stop" else "Preview"), cls("primary") <-- playing.signal,
+          disabled <-- empty, onClick --> (_ => if playing.now() then stop() else preview())),
+        Option.when(sound.nonEmpty)(Button(cls := "editor-icon", child.text <-- settings.signal.map(st => if st.sound then "🔊" else "🔇"),
+          aria.label <-- settings.signal.map(st => if st.sound then "Music plays in previews (tap to mute)" else "Previews are silent (tap for music)"),
+          aria.pressed <-- settings.signal.map(_.sound.toString),
+          onClick --> { _ => stop(); setSettings(st => st.copy(sound = !st.sound)) })),
+        Button(cls := "editor-icon", "⚙", aria.label := "Trackpad settings", aria.expanded <-- open.signal, onClick --> (_ => open.update(!_)))),
       div(cls := "editor-settings", cls("open") <-- open.signal, role := "dialog", aria.label := "Trackpad settings",
         label(cls := "editor-setting", "Speed",
           input(typ := "range", minAttr := "2", maxAttr := "14", stepAttr := "1", controlled(

@@ -727,7 +727,10 @@ object Main:
                     Button.quiet(label, cls("active") <-- speed.signal.map(_ == s), aria.label := s"Play at $label speed",
                       onClick --> (_ => speed.set(s)))))),
               // Where everyone is, in step: the video's time is this far into the song.
-              v.songOffset.map(o => StageMap.view(v.piece, () => player.map(_.currentTime + o))),
+              v.songOffset.map(o => StageMap.view(v.piece, () => player.map(_.currentTime + o),
+                Some(FormationEditor.Sound(() => player.foreach(_.pause()),
+                  t => player.foreach { p => p.currentTime = math.max(0, t - o); p.play(): Unit },
+                  () => player.filterNot(_.paused).map(_.currentTime + o))))),
             )
           case other =>
             button(typ := "button", cls := "video-preview", disabled := v.processing,

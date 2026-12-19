@@ -42,7 +42,7 @@ object StageMap:
   /** `clock`: seconds into the song right now, or None when there's nothing to follow. It's read on
     * every frame while the map is on screen, so the dots move smoothly even at half speed.
     */
-  def view(piece: String, clock: () => Option[Double]): HtmlElement =
+  def view(piece: String, clock: () => Option[Double], sound: Option[FormationEditor.Sound] = None): HtmlElement =
     val sheet   = Var(stored(planKey(piece)).flatMap(_.fromJson[StageSheet].toOption).map(_.copy(canEdit = false)))
     val me      = Var(stored(meKey(piece)).getOrElse(""))
     val now     = Var(clock().getOrElse(0.0))
@@ -67,7 +67,7 @@ object StageMap:
           case Left(e)  => problem.set(Some(s"Formations not uploaded: $e"))
       }
 
-    def edit(): Unit = FormationEditor.open(piece, () => load())
+    def edit(): Unit = FormationEditor.open(piece, () => load(), sound)
 
     def uploader(label: String): HtmlElement =
       val pick = input(typ := "file", accept := ".json,application/json", display := "none",
