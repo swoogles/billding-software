@@ -218,6 +218,7 @@ object FormationEditor:
       }
 
     def drag(): Option[Trackpad.Drag] =
+      chooser.close() // a finger on the pad means the picking is done
       partNow.flatMap { s =>
         val who = picked.now()
         Option.when(who.nonEmpty) {
