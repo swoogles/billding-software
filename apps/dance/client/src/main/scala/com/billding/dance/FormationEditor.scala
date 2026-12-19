@@ -355,15 +355,19 @@ object FormationEditor:
 
     /** Ways to start the formation being edited over: (title, what it takes, the spots, the toast). */
     val restarts: Signal[List[(String, String, Option[Map[String, List[Double]]], String)]] =
-      blocking.signal.combineWith(cur.signal, part.signal).map { (_, i, p) =>
+      blocking.signal.combineWith(cur.signal, part.signal, picked.signal).map { (_, i, p, who) =>
+        // With dancers picked, the copies move only them; everyone else stays where they are.
+        val mine  = sectionAt(i).fold(Map.empty[String, List[Double]])(_.part(p).spots)
+        def only(to: Map[String, List[Double]]) = if who.isEmpty then to else mine ++ to.filter((d, _) => who.contains(d))
+        val whom  = if who.isEmpty then "" else s" · the ${who.size} picked"
         val prev = if p > 0 then letter(p - 1) else filledBefore(i).fold("")(j => s"where ${cues(j).name} ends")
         val next = if sectionAt(i).exists(_.parts.size > p + 1) then letter(p + 1)
           else filledAfter(i).fold("")(j => s"where ${cues(j).name} starts")
         List(
-          ("Copy previous", before(i, p).fold("Nothing before it")(_ => prev),
-            before(i, p).map(_.spots), s"Copied $prev"),
+          ("Copy previous", before(i, p).fold("Nothing before it")(_ => prev + whom),
+            before(i, p).map(b => only(b.spots)), s"Copied $prev$whom"),
           ("Spread into grid", "Number order, evenly spaced", Some(Blocking.grid(stage, dancers)), "Spread into a grid"),
-          ("Copy next", after(i, p).fold("Nothing after it")(_ => next), after(i, p).map(_.spots), s"Copied $next"),
+          ("Copy next", after(i, p).fold("Nothing after it")(_ => next + whom), after(i, p).map(a => only(a.spots)), s"Copied $next$whom"),
         )
       }
 
@@ -395,6 +399,23 @@ object FormationEditor:
         onContextMenu.preventDefault --> (_ => ()),
         onClick.useCapture --> (e => if fired then { fired = false; e.stopPropagation(); e.preventDefault() }),
       )
+
+    /** One chip per group, to pick or unpick a whole group in one tap. None with a single group. */
+    def groupChips(empty: Signal[Boolean]): Modifier[HtmlElement] =
+      val order = Groups.order(start.teams)
+      Option.when(order.size > 1)(div(cls := "editor-pick-groups", cls("invisible") <-- empty, span("Pick"),
+        order.zipWithIndex.map { (g, i) =>
+          val members = start.teams(g).sorted.map(_.toString)
+          val in      = picked.signal.map(p => members.count(p.contains))
+          button(typ := "button", cls := "editor-pick-group", cls("on") <-- in.map(_ == members.size),
+            aria.label <-- in.map(n => if n == members.size then s"Unpick group $g" else s"Pick group $g"),
+            span(cls := "editor-pick-dot", styleAttr := s"background:${StageMap.colour(i)}"), g,
+            small(child.text <-- in.map(n => if n == members.size then s"${members.size} ✓" else if n > 0 then s"$n/${members.size}" else s"${members.size}")),
+            onClick --> { _ =>
+              val p = picked.now()
+              picked.set(if members.forall(p.contains) then p.filterNot(members.contains) else p ++ members.filterNot(p.contains))
+            })
+        })).fold[Modifier[HtmlElement]](emptyMod)(identity)
 
     def setSettings(f: Settings => Settings): Unit =
       settings.update(f); Try(dom.window.localStorage.setItem(SettingsKey, settings.now().toJson)): Unit
@@ -494,6 +515,7 @@ object FormationEditor:
         button(typ := "button", cls := "strip-card empty editor-add", aria.label := "Add a formation later in this section",
           span(cls := "strip-plus", "+"), onClick --> (_ => addPart()))),
       div(cls := "editor-stage-row", stageWrap, side),
+      groupChips(empty),
       div(cls := "editor-counts", cls("invisible") <-- empty,
         child <-- part.signal.combineWith(section, settings.signal.map(_.songTimes)).map((p, s, t) => (p, s.map(_.parts.map(_.at)), t)).distinct.map {
           case (0, _, _) => span(cls := "editor-counts-row", span("Walk in"), walk, span("counts"))

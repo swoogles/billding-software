@@ -300,3 +300,12 @@ body.editing-formations { overflow: hidden; }
 .editor-side-word { writing-mode: vertical-rl; text-orientation: upright; letter-spacing: -0.1em; line-height: 1; }
 .editor-side-count { font-size: 0.7rem; opacity: 0.75; }
 .editor-side-button:disabled .editor-side-count { visibility: hidden; }
+
+/* Pick a whole group in one tap */
+.editor-pick-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+.editor-pick-group { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2rem; padding: 0 0.7rem; border-radius: 999px;
+  border: 1px solid var(--line); background: transparent; color: var(--fg); font-weight: 600; font-size: 0.9rem; }
+.editor-pick-group small { font-weight: 400; color: var(--muted); }
+.editor-pick-group.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.editor-pick-group.on small { color: inherit; }
+.editor-pick-dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; }
