@@ -706,12 +706,14 @@ object Main:
         child <-- state.signal.map {
           case State.Playing(url) =>
             val speed = Var(1.0)
+            var player = Option.empty[dom.html.Video]
             div(
               videoTag(
                 src := url, showControls := true, autoplay := true, playsInline := true,
                 onMountUnmountCallback(
                   ctx => {
                     val el = ctx.thisNode.ref.asInstanceOf[dom.html.Video]
+                    player = Some(el)
                     resume.foreach(t => el.currentTime = t)
                     Playback.track(v, el)
                   },
@@ -724,6 +726,8 @@ object Main:
                   List(1.0 -> "1×", 0.75 -> "¾×", 0.5 -> "½×").map((s, label) =>
                     Button.quiet(label, cls("active") <-- speed.signal.map(_ == s), aria.label := s"Play at $label speed",
                       onClick --> (_ => speed.set(s)))))),
+              // Where everyone is, in step: the video's time is this far into the song.
+              v.songOffset.map(o => StageMap.view(v.piece, () => player.map(_.currentTime + o))),
             )
           case other =>
             button(typ := "button", cls := "video-preview", disabled := v.processing,

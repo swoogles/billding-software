@@ -1,0 +1,108 @@
+package com.billding.dance
+
+import com.billding.platform.client.{Button, Http, Text}
+import com.raquo.laminar.api.L.{*, given}
+import org.scalajs.dom
+import zio.json.*
+
+import scala.concurrent.ExecutionContext.Implicits.global
+import scala.util.Try
+
+/** A small map of the stage under a video or the song, with every dancer's dot gliding between the
+  * piece's formations (StagePlan) in step with it. Each person picks which dot is them, and it's
+  * drawn bigger. The plan is kept on the phone, so it works offline once seen.
+  */
+object StageMap:
+  private def planKey(piece: String) = s"dance.stage.$piece"
+  private def meKey(piece: String)   = s"dance.stage.me.$piece"
+  private def stored(key: String) = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
+  private def store(key: String, value: String) = Try(dom.window.localStorage.setItem(key, value)): Unit
+
+  private val Colours = Map("X" -> "#4FC3F7", "O" -> "#FFB74D")
+
+  /** `clock`: seconds into the song right now, or None when there's nothing to follow. It's read on
+    * every frame while the map is on screen, so the dots move smoothly even at half speed.
+    */
+  def view(piece: String, clock: () => Option[Double]): HtmlElement =
+    val sheet   = Var(stored(planKey(piece)).flatMap(_.fromJson[StageSheet].toOption).map(_.copy(canEdit = false)))
+    val me      = Var(stored(meKey(piece)).getOrElse(""))
+    val now     = Var(clock().getOrElse(0.0))
+    val problem = Var(Option.empty[String])
+    val busy    = Var(false)
+    var frame   = 0
+
+    def load(): Unit = Http.get[StageSheet](s"/api/stage/$piece").foreach {
+      case Right(s) => sheet.set(Some(s)); store(planKey(piece), s.copy(canEdit = false).toJson)
+      case Left(_)  => ()
+    }
+    def tick(): Unit =
+      clock().foreach(t => if t != now.now() then now.set(t))
+      frame = dom.window.requestAnimationFrame(_ => tick())
+
+    def upload(file: dom.File): Unit =
+      busy.set(true); problem.set(None)
+      file.text().toFuture.flatMap(text => Http.put[StageSheet](s"/api/stage/$piece", text)).foreach { r =>
+        busy.set(false)
+        r match
+          case Right(s) => sheet.set(Some(s)); store(planKey(piece), s.copy(canEdit = false).toJson)
+          case Left(e)  => problem.set(Some(s"Formations not uploaded: $e"))
+      }
+
+    def uploader(label: String): HtmlElement =
+      val pick = input(typ := "file", accept := ".json,application/json", display := "none",
+        onChange.mapToFiles --> (_.headOption.foreach(upload)))
+      span(pick, Button.quiet(child.text <-- busy.signal.map(if _ then "Uploading…" else label), disabled <-- busy.signal,
+        onClick --> (_ => pick.ref.click())))
+
+    div(cls := "stage-map",
+      onMountUnmountCallback(_ => { load(); tick() }, _ => dom.window.cancelAnimationFrame(frame)),
+      child <-- sheet.signal.map {
+        case None => emptyNode
+        case Some(StageSheet(_, None, edit)) =>
+          if edit then div(cls := "stage-empty",
+            Text.hint("Upload this piece's formations (piece.flat.numbered.json from dance-formations) to show the stage here, in step."),
+            uploader("Upload formations"))
+          else emptyNode
+        case Some(StageSheet(_, Some(plan), edit)) => drawn(plan, edit, now.signal, me, v => { me.set(v); store(meKey(piece), v) }, uploader)
+      },
+      child.maybe <-- problem.signal.map(_.map(m => Text.error(m))),
+    )
+
+  private def drawn(plan: StagePlan, edit: Boolean, now: Signal[Double], me: Var[String], pick: String => Unit,
+      uploader: String => HtmlElement): HtmlElement =
+    val S = svg
+    val st = plan.stage
+    val (w, d, wing) = (st.half_width, st.half_depth, st.wing)
+    val moment = now.map(plan.at)
+    def grid(cross: Boolean, at: Double, from: Double, to: Double) =
+      val kind = if at == 0 then "stage-centre" else "stage-grid"
+      if cross then S.line(S.x1 := s"$at", S.x2 := s"$at", S.y1 := s"$from", S.y2 := s"$to", S.cls := kind)
+      else S.line(S.y1 := s"$at", S.y2 := s"$at", S.x1 := s"$from", S.x2 := s"$to", S.cls := kind)
+    div(
+      S.svg(S.cls := "stage", S.viewBox := s"${-w - wing} ${-d - 0.3} ${2 * (w + wing)} ${2 * d + 1.4}",
+        S.role := "img", S.svgAttr("aria-label", com.raquo.laminar.codecs.StringAsIsCodec, None) := "The stage, seen from the audience",
+        // Wings, then the stage and its grid, then which way the audience is.
+        S.rect(S.x := s"${-w - wing}", S.y := s"${-d}", S.width := s"${2 * (w + wing)}", S.height := s"${2 * d}", S.cls := "stage-wing"),
+        S.rect(S.x := s"${-w}", S.y := s"${-d}", S.width := s"${2 * w}", S.height := s"${2 * d}", S.cls := "stage-floor"),
+        (math.ceil(-w).toInt to math.floor(w).toInt).map(i => grid(cross = true, i, -d, d)),
+        (math.ceil(-d).toInt to math.floor(d).toInt).map(i => grid(cross = false, i, -w, w)),
+        S.text(S.x := "0", S.y := s"${d + 0.8}", S.cls := "stage-audience", S.textAnchor := "middle", "audience"),
+        plan.dancers.map { n =>
+          val mine = me.signal.map(_ == n)
+          S.g(S.cls := "stage-dancer", S.cls("me") <-- mine,
+            S.transform <-- moment.map(_.spots(n)).map((u, v) => s"translate($u $v)"),
+            S.circle(S.r <-- mine.map(if _ then "0.55" else "0.4"), S.fill := Colours.getOrElse(plan.teamOf(n), "#FFFFFF")),
+            S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n),
+          )
+        },
+      ),
+      div(cls := "stage-caption",
+        span(cls := "stage-formation", child.text <-- moment.map(m => m.moving.fold(m.formation)(to => s"${m.formation} → $to"))),
+        select(cls := "stage-me", aria.label := "Which dancer are you?",
+          option(value := "", "Which one are you?", selected := me.now().isEmpty),
+          plan.dancers.map(n => option(value := n, s"${plan.label(n)} (#$n)", selected := me.now() == n)),
+          onChange.mapToValue --> pick,
+        ),
+        Option.when(edit)(uploader("Replace formations")),
+      ),
+    )

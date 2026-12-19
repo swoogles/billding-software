@@ -220,6 +220,34 @@ object DanceApiSpec extends ZIOSpecDefault:
           )
       })
     } @@ withDb,
+    test("a piece's leaders upload its formations; signed-in dancers read them") {
+      ZIO.scoped(routes.flatMap { r =>
+        val path = s"/api/stage/${Butte.Uprising}"
+        val file = """{"stage":{"half_width":7,"half_depth":5,"wing":2},"teams":{"X":[1],"O":[2]},"variant":null,
+          |"formations":[{"name":"Open","hold":4,"transition":2,"dancers":{"1":[-1,0],"2":[1,0]}},
+          |{"name":"Close","hold":4,"transition":0,"dancers":{"1":[0,1],"2":[0,-1]}}]}""".stripMargin
+        for
+          anon    <- call(r, Method.GET, path, None)
+          before  <- call(r, Method.GET, path, ana)
+          dancer  <- call(r, Method.PUT, path, ana, file)
+          garbage <- call(r, Method.PUT, path, bill, """{"formations":"nope"}""", granted = true)
+          saved   <- call(r, Method.PUT, path, bill, file, granted = true)
+          after   <- call(r, Method.GET, path, ana)
+          other   <- call(r, Method.GET, s"/api/stage/${Butte.Disco}", ana)
+        yield
+          val read = after._2.fromJson[StageSheet].toOption.get
+          assertTrue(
+            anon._1 == Status.Unauthorized,
+            before._2.fromJson[StageSheet].toOption.get == StageSheet(Butte.Uprising, None, canEdit = false),
+            dancer._1 == Status.Forbidden,
+            garbage._1 == Status.BadRequest, garbage._2.contains("piece.flat.numbered.json"),
+            saved._1 == Status.Ok,
+            !read.canEdit, read.plan.map(_.formations.map(_.name)).contains(List("Open", "Close")),
+            read.plan.get.at(5).spots("1") == (-0.5, 0.5),
+            other._2.fromJson[StageSheet].toOption.get.plan.isEmpty,
+          )
+      })
+    } @@ withDb,
     test("an admin picks piece leaders, who post only for their own pieces") {
       ZIO.scoped(withVideos.flatMap { (r, videos) =>
         val cara  = Some("cara.leads@gmail.com")   // how she signs in
