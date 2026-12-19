@@ -509,6 +509,11 @@ object Main:
     private val videoList    = Var(Option.empty[Either[String, VideoList]])
     private val editing      = Var(Option.empty[Draft])
     private val videoNotice  = Notice()
+    /** The video (and moment or loop) a shared link opened, until its player takes it. */
+    private val linkedClip: Var[Option[(String, Clip)]] = Var(Try {
+      val q = new dom.URLSearchParams(dom.window.location.search)
+      Clip.parse(k => Option(q.get(k)))
+    }.toOption.flatten)
     /** The videos this phone keeps (id → version). */
     private val onPhone      = Var(Map.empty[String, String])
 
@@ -541,7 +546,9 @@ object Main:
           case (None, _, _)                    => Text.muted("Loading videos…")
           case (Some(Left(err)), _, _)         => Text.error(s"Couldn't load the videos: $err")
           case (Some(Right(list)), sh, draft) =>
-            val listed = list.videos.filter(v => sh(v.piece))
+            // A shared link's video shows even when its piece isn't one of yours.
+            val linked = linkedClip.now().map(_._1)
+            val listed = list.videos.filter(v => sh(v.piece) || linked.contains(v.id))
             div(
               if listed.isEmpty then Text.muted(
                 if list.videos.isEmpty then "No videos yet. The leaders' rehearsal videos will show up here for the pieces you pick."
@@ -551,7 +558,7 @@ object Main:
                 div(cls := "videos", listed.map(v =>
                   draft match
                     case Some(d) if d.id == v.id => editForm(d)
-                    case _                       => video(v, list, showing)
+                    case _                       => video(v, list, showing, linkedClip.now().collect { case (id, c) if id == v.id => c })
                 ))
             )
         },
@@ -670,7 +677,7 @@ object Main:
     /** The poster and title share a tap target: the first tap downloads the video to the phone
       * (once), then it plays from there. Only the player needs the full width.
       */
-    private def video(v: Video, list: VideoList, showing: List[String]): HtmlElement =
+    private def video(v: Video, list: VideoList, showing: List[String], clip: Option[Clip]): HtmlElement =
       enum State:
         case Idle
         case Getting(progress: Double)
@@ -691,6 +698,12 @@ object Main:
             state.set(State.Playing(dom.URL.createObjectURL(blob)))
           case scala.util.Failure(e) => state.set(State.Failed(e.getMessage))
         }
+      // A shared link: take it once, so a reload of the list doesn't start it again, and fetch the video.
+      clip.foreach { _ =>
+        linkedClip.set(None)
+        Try(dom.window.history.replaceState(null, "", dom.window.location.pathname + dom.window.location.hash))
+        play()
+      }
       def caption: HtmlElement =
         span(cls := "video-caption", strong(v.title),
           span(Butte.piece(v.piece).map(tag), Option.when(isNew)(small(cls := "video-new", "New"))),
@@ -707,6 +720,13 @@ object Main:
           case State.Playing(url) =>
             val speed = Var(1.0)
             var player = Option.empty[dom.html.Video]
+            // Looping a part to drill it: `mark` is its start while waiting for the end.
+            val loop  = Var(clip.flatMap(c => c.to.map(c.from -> _)))
+            val mark  = Var(Option.empty[Double])
+            var frame = 0
+            def now: Double = player.fold(0.0)(_.currentTime)
+            def jump(t: Double): Unit = player.foreach(_.currentTime = math.max(0, t))
+            def shared: Clip = loop.now().fold(Clip(mark.now().getOrElse(math.floor(now))))((a, b) => Clip(a, Some(b)))
             div(
               videoTag(
                 src := url, showControls := true, autoplay := true, playsInline := true,
@@ -714,10 +734,15 @@ object Main:
                   ctx => {
                     val el = ctx.thisNode.ref.asInstanceOf[dom.html.Video]
                     player = Some(el)
-                    resume.foreach(t => el.currentTime = t)
+                    clip.fold(resume.foreach(t => el.currentTime = t))(c => el.currentTime = c.from)
                     Playback.track(v, el)
+                    def tick(): Unit =
+                      loop.now().foreach((a, b) => Clip.loopBack(el.currentTime, a, b).foreach(t => el.currentTime = t))
+                      frame = dom.window.requestAnimationFrame(_ => tick())
+                    tick()
+                    if clip.isDefined then dom.window.setTimeout(() => el.scrollIntoView(false), 300): Unit
                   },
-                  _ => dom.URL.revokeObjectURL(url),
+                  _ => { dom.window.cancelAnimationFrame(frame); dom.URL.revokeObjectURL(url) },
                 ),
                 inContext(el => speed.signal --> (s => el.ref.asInstanceOf[dom.html.Video].playbackRate = s)),
               ),
@@ -725,7 +750,10 @@ object Main:
                 div(cls := "video-speeds", role := "group", aria.label := "Speed",
                   List(1.0 -> "1×", 0.75 -> "¾×", 0.5 -> "½×").map((s, label) =>
                     Button.quiet(label, cls("active") <-- speed.signal.map(_ == s), aria.label := s"Play at $label speed",
-                      onClick --> (_ => speed.set(s)))))),
+                      onClick --> (_ => speed.set(s)))),
+                  ShareApp.link("Share a link to this part", s"${v.title} · ${shared.label}",
+                    dom.window.location.origin + "/" + Clip.query(v.id, shared)))),
+              loopRow(loop, mark, () => now, jump, () => player.foreach(_.play(): Unit)),
               // Where everyone is, in step: the video's time is this far into the song.
               v.songOffset.map(o => StageMap.view(v.piece, () => player.map(_.currentTime + o),
                 Some(FormationEditor.Sound(() => player.foreach(_.pause()),
@@ -760,6 +788,36 @@ object Main:
           )
         else emptyNode,
       )
+
+    /** Drilling a part: mark where it starts, then where it ends, and it plays round and round. */
+    private def loopRow(loop: Var[Option[(Double, Double)]], mark: Var[Option[Double]], now: () => Double,
+        jump: Double => Unit, play: () => Unit): HtmlElement =
+      def end(label: String, value: ((Double, Double)) => Double, set: (Double, Double, Double) => (Double, Double)) =
+        span(cls := "video-loop-end", aria.label := label,
+          Button(cls := "small video-loop-nudge", "−", aria.label := s"$label half a second earlier",
+            onClick --> (_ => loop.update(_.map(l => set(l._1, l._2, -Clip.Nudge))))),
+          span(cls := "video-loop-time", child.text <-- loop.signal.map(_.fold("")(l => Clip.time(value(l))))),
+          Button(cls := "small video-loop-nudge", "+", aria.label := s"$label half a second later",
+            onClick --> (_ => loop.update(_.map(l => set(l._1, l._2, Clip.Nudge))))))
+      div(cls := "video-loop",
+        child <-- loop.signal.map(_.isDefined).combineWith(mark.signal).distinct.map {
+          case (true, _) => div(cls := "video-loop-row",
+            span(cls := "video-loop-icon", aria.hidden := true, "⟲"),
+            end("Loop start", _._1, (a, b, d) => (math.max(0, math.min(a + d, b - Clip.Shortest)), b)),
+            span("–"),
+            end("Loop end", _._2, (a, b, d) => (a, math.max(b + d, a + Clip.Shortest))),
+            Button(cls := "small video-loop-stop", "✕", aria.label := "Stop looping", onClick --> (_ => loop.set(None))))
+          case (false, Some(a)) => div(cls := "video-loop-row",
+            span(s"⟲ Loop from ${Clip.time(a)}"),
+            Button.primary(cls := "small", "…to here", onClick --> { _ =>
+              val b = now()
+              val (from, to) = if b >= a + Clip.Shortest then (a, b) else (a, a + 8)
+              mark.set(None); loop.set(Some(from -> to)); jump(from); play()
+            }),
+            Button(cls := "small", "Cancel", onClick --> (_ => mark.set(None))))
+          case _ => div(cls := "video-loop-row",
+            Button(cls := "small", "⟲ Loop from here", onClick --> (_ => mark.set(Some(now())))))
+        })
 
     // --- to-dos ----------------------------------------------------------------------------
 

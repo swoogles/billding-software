@@ -309,3 +309,11 @@ body.editing-formations { overflow: hidden; }
 .editor-pick-group.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 .editor-pick-group.on small { color: inherit; }
 .editor-pick-dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; }
+
+/* Looping a part of a video */
+.video-loop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.2rem 0 0.4rem; font-size: 0.9rem; }
+.video-loop-icon { color: var(--accent); font-size: 1.2rem; }
+.video-loop-end { display: inline-flex; align-items: center; gap: 0.1rem; }
+.video-loop-nudge, .video-loop-stop { min-width: 2.2rem; padding: 0 0.4rem; font-weight: 700; }
+.video-loop-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.9rem; text-align: center; }
+.video-loop-stop { margin-left: auto; }
