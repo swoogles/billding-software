@@ -21,7 +21,7 @@ object FormationEditor:
     */
   final case class Settings(speed: Int = 4, boost: Boolean = true, snapLive: Boolean = true, ghost: Boolean = true,
       buzz: Boolean = true, sound: Boolean = true, aroundStage: Boolean = false, turnSnap: Boolean = false,
-      snapTwist: Boolean = true) derives JsonCodec:
+      snapTwist: Boolean = true, songTimes: Boolean = false) derives JsonCodec:
     def feel: Trackpad.Feel = Trackpad.Feel(unitsPerWidth = speed * 2.0, boost = boost, step = 0.5, snapWhileSliding = snapLive, buzz = buzz,
       turnStep = if turnSnap then math.toRadians(15) else 0)
 
@@ -32,6 +32,8 @@ object FormationEditor:
   private type Spots = Map[String, (Double, Double)]
   private def spotsOf(s: SectionSpots): Spots = s.spots.map((d, _) => d -> s.spot(d))
   private def time(t: Double) = f"${(t / 60).toInt}%d:${(t % 60).toInt}%02d"
+  /** To the tenth of a second, for lining a formation up with a video's clock. */
+  private def fineTime(t: Double) = { val d = math.round(t * 10); f"${d / 600}%d:${(d % 600) / 10}%02d.${d % 10}%d" }
 
   /** The song, where the page has one: the editor pauses it on opening, and plays a section while previewing. */
   final case class Sound(pause: () => Unit, playFrom: Double => Unit, now: () => Option[Double])
@@ -411,7 +413,11 @@ object FormationEditor:
     val subStrip = Strip("Formations in this section",
       section.map(_.fold(List.empty[(Int, Sub)])(_.parts.toList.zipWithIndex.map(_.swap))), (i: Int, _: Sub) => i, part.signal) { (i, item) =>
       // Tapping the card being edited again (it wears a ⋯), or holding any card, offers to start it over.
-      Strip.card(letter(i), item.map(x => if x._2.at == 0 then "start" else s"count ${x._2.at}").distinct, part.signal.map(_ == i),
+      // Counts by default; song times (to match a video's clock) when the leader asks for them in ⚙.
+      val said = item.combineWith(cur.signal, settings.signal.map(_.songTimes)).map { (_, sub, j, times) =>
+        if times then fineTime(cues(j).at + sub.at * sheet.beat) else if sub.at == 0 then "start" else s"count ${sub.at}"
+      }.distinct
+      Strip.card(letter(i), said, part.signal.map(_ == i),
         item.map(x => Some(mini(SectionSpots(x._2.spots)))),
         () => if part.now() == i && !playing.now() then starting.set(true) else goPart(i)
       ).amend(held(i), aria.hasPopup := true,
@@ -471,9 +477,10 @@ object FormationEditor:
       onUnmountCallback(_ => stop()),
       div(cls := "editor-head",
         div(span(cls := "editor-title", name),
-          span(cls := "editor-detail", child.text <-- cur.signal.combineWith(section, part.signal).map { (i, s, p) =>
+          span(cls := "editor-detail", child.text <-- cur.signal.combineWith(section, part.signal, settings.signal.map(_.songTimes)).map { (i, s, p, fine) =>
             val at = cues(i).at + s.flatMap(_.parts.lift(p)).fold(0)(_.at) * sheet.beat
-            if s.exists(_.parts.size > 1) then s"${cues(i).name} · ${letter(p)} · ${time(at)}" else s"${cues(i).name} · ${time(at)}"
+            val t  = if fine then fineTime(at) else time(at)
+            if s.exists(_.parts.size > 1) then s"${cues(i).name} · ${letter(p)} · $t" else s"${cues(i).name} · $t"
           }),
           span(cls := "editor-status", child.text <-- status.signal)),
         Button.primary(cls := "small", "Done", onClick --> (_ => close()))),
@@ -483,16 +490,17 @@ object FormationEditor:
           span(cls := "strip-plus", "+"), onClick --> (_ => addPart()))),
       div(cls := "editor-stage-row", stageWrap, side),
       div(cls := "editor-counts", cls("invisible") <-- empty,
-        child <-- part.signal.combineWith(section).map((p, s) => (p, s.map(_.parts.map(_.at)))).distinct.map {
-          case (0, _) => span(cls := "editor-counts-row", span("Walk in"), walk, span("counts"))
-          case (p, ats) =>
+        child <-- part.signal.combineWith(section, settings.signal.map(_.songTimes)).map((p, s, t) => (p, s.map(_.parts.map(_.at)), t)).distinct.map {
+          case (0, _, _) => span(cls := "editor-counts-row", span("Walk in"), walk, span("counts"))
+          case (p, ats, times) =>
             val taken = ats.getOrElse(Vector.empty)
             val mine  = taken.lift(p).getOrElse(1)
             span(cls := "editor-counts-row",
-              label(cls := "editor-at", "At count",
+              label(cls := "editor-at", if times then "At" else "At count",
                 select(aria.label := "Starts this many counts into the section",
                   (1 until roomIn(cur.now())).filter(n => n == mine || !taken.contains(n)).map(n =>
-                    option(value := n.toString, n.toString, selected := n == mine)),
+                    option(value := n.toString, if times then s"$n · ${fineTime(cues(cur.now()).at + n * sheet.beat)}" else n.toString,
+                      selected := n == mine)),
                   onChange.mapToValue --> (v => v.toIntOption.foreach(startAt)))),
               span("walk"), walk)
         }),
@@ -534,6 +542,8 @@ object FormationEditor:
           input(typ := "checkbox", checked <-- settings.signal.map(_.boost), onClick.mapToChecked --> (c => setSettings(_.copy(boost = c))))),
         label(cls := "editor-setting", "Snap while sliding (off: on lift)",
           input(typ := "checkbox", checked <-- settings.signal.map(_.snapLive), onClick.mapToChecked --> (c => setSettings(_.copy(snapLive = c))))),
+        label(cls := "editor-setting", "Song times on formations (not counts)",
+          input(typ := "checkbox", checked <-- settings.signal.map(_.songTimes), onClick.mapToChecked --> (c => setSettings(_.copy(songTimes = c))))),
         label(cls := "editor-setting", "Show the section before, faintly",
           input(typ := "checkbox", checked <-- settings.signal.map(_.ghost), onClick.mapToChecked --> (c => setSettings(_.copy(ghost = c))))),
         label(cls := "editor-setting", "Turn and pinch around",

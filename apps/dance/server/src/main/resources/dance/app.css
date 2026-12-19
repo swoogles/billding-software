@@ -286,7 +286,7 @@ body.editing-formations { overflow: hidden; }
 .editor-subs .strip-title { text-align: center; font-size: 0.8rem; margin-top: 0.1rem; }
 .editor-subs .strip-detail { text-align: center; font-size: 0.65rem; }
 .editor-add { flex: none; display: grid; place-items: center; align-self: stretch; margin-bottom: 0.15rem; }
-.editor-counts-row { display: flex; align-items: center; gap: 0.3rem; }
+.editor-counts-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
 .editor-at { display: flex; align-items: center; gap: 0.3rem; margin-right: 0.3rem; }
 .editor-at select { width: auto; min-height: 2rem; padding: 0 0.4rem; font-size: 0.9rem; }
 /* Picks are cleared (and two swapped) from a slim column beside the stage, so nothing covers a dancer. */
