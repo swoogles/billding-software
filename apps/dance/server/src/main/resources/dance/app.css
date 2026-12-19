@@ -220,6 +220,27 @@ body.editing-formations { overflow: hidden; }
 .editor-counts .count.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .invisible { visibility: hidden; }
 .editor-pad { flex: 1; min-height: 7rem; }
+/* Nobody picked: the pad offers to start the formation over (grid, copy before, copy after). */
+.editor-pad-idle { display: flex; flex-direction: column; justify-content: center; gap: 0.6rem; padding: 0.75rem;
+  border: 1.5px dashed var(--line); border-radius: 16px; text-align: center; color: var(--muted); }
+.editor-restarts { display: flex; flex-direction: column; }
+.editor-restarts.row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+.editor-restart { display: grid; grid-template-columns: 4rem minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 0.75rem;
+  align-items: center; text-align: left; padding: 0.6rem 0.25rem; min-height: 3.5rem; border: 0; border-top: 1px solid var(--line);
+  background: none; color: var(--fg); font: inherit; cursor: pointer; }
+.editor-restart-picture { grid-row: 1 / 3; }
+.editor-restart-picture svg { display: block; width: 100%; height: auto; }
+.editor-restart-title { font-weight: 600; }
+.editor-restart-detail { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-restart:disabled { opacity: 0.4; cursor: default; }
+.editor-restarts.row .editor-restart { display: flex; flex-direction: column; align-items: stretch; gap: 0.2rem; text-align: center;
+  padding: 0.45rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.editor-restarts.row .editor-restart-title { font-size: 0.8rem; line-height: 1.2; }
+.editor-restarts.row .editor-restart-detail { font-size: 0.7rem; white-space: normal; line-height: 1.2; }
+.editor-restart-for { margin: 0 0 0.25rem; color: var(--muted); font-size: 0.85rem; }
+.editor-subs .strip-card { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.editor-more { position: absolute; top: 2px; right: 2px; width: 1.1rem; height: 1.1rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 700; line-height: 1; pointer-events: none; }
 .trackpad-hint { font-size: 0.9rem; }
 .trackpad-hint b { color: var(--fg); }
 .trackpad-hint.small { font-size: 0.78rem; }

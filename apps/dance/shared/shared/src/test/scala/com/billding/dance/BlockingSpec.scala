@@ -76,6 +76,22 @@ object BlockingSpec extends ZIOSpecDefault:
         Blocking.problems(fresh).isEmpty,
       )
     },
+    test("the grid puts everyone in number order, 1 at the back left, apart and on the stage") {
+      val roster = (1 to 18).map(_.toString).toList.reverse
+      val g      = Blocking.grid(stage, roster)
+      val b      = Blocking.start(stage, 12, 6, None)
+      val big    = Blocking.grid(StageSize(1, 1, 0), (1 to 60).map(_.toString).toList)
+      val pts    = g.values.map(p => (p(0), p(1))).toList
+      val gaps   = for (a, i) <- pts.zipWithIndex; (c, j) <- pts.zipWithIndex if i < j yield math.hypot(a._1 - c._1, a._2 - c._2)
+      assertTrue(
+        g.keySet == roster.toSet, pts.distinct.size == 18, gaps.min >= 1.0,
+        g("1")(1) == g.values.map(_(1)).min, g("1")(0) == g.values.map(_(0)).min, g("2")(0) > g("1")(0),
+        g("18")(1) == g.values.map(_(1)).max,
+        Blocking.sectionProblems(b, SectionSpots(Blocking.grid(stage, b.dancers))).isEmpty,
+        big.values.map(_.toList).toSet.size == 60, Blocking.sectionProblems(Blocking.start(StageSize(1, 1, 0), 40, 20, None),
+          SectionSpots(big)).isEmpty,
+      )
+    },
     test("a section that leaves someone out, or puts them off the stage, is refused") {
       val b = Blocking(stage, teams)
       assertTrue(

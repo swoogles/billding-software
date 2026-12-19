@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Button, History, Http, Nearest, Strip, Text, Toast, Trackpad}
+import com.billding.platform.client.{Button, History, Http, Nearest, Sheet, Strip, Text, Toast, Trackpad}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -124,6 +124,7 @@ object FormationEditor:
     val part     = Var(0)                     // which of the section's formations: 0 its own, then b, c…
     val settings = Var(loadSettings)
     val open     = Var(false)                 // the settings sheet
+    val starting = Var(false)                 // the sheet for starting a formation over
     val history  = History[(String, Option[SectionSpots])]()
     val toast    = Toast()
     val status   = Var("")
@@ -145,6 +146,11 @@ object FormationEditor:
     /** The formation just before this one: the section's previous one, or where the last filled section ends. */
     def before(i: Int, p: Int): Option[SectionSpots] =
       if p > 0 then sectionAt(i).map(_.part(p - 1)) else filledBefore(i).flatMap(sectionAt).map(_.last)
+
+    /** The formation just after this one: the section's next one, or where the next filled section starts. */
+    def after(i: Int, p: Int): Option[SectionSpots] =
+      sectionAt(i).flatMap(_.parts.lift(p + 1)).map(x => SectionSpots(x.spots, x.counts))
+        .orElse(filledAfter(i).flatMap(sectionAt).map(_.part(0)))
 
     // Saving: each section a moment after its last change, by itself.
     val timers   = scala.collection.mutable.Map.empty[String, Int]
@@ -277,6 +283,49 @@ object FormationEditor:
         if i != cur.now() then go(i)
         else goPart(sectionAt(i).fold(0)(s => math.min(p, s.parts.size - 1)))
 
+    /** Ways to start the formation being edited over: (title, what it takes, the spots, the toast). */
+    val restarts: Signal[List[(String, String, Option[Map[String, List[Double]]], String)]] =
+      blocking.signal.combineWith(cur.signal, part.signal).map { (_, i, p) =>
+        val prev = if p > 0 then letter(p - 1) else filledBefore(i).fold("")(j => s"where ${cues(j).name} ends")
+        val next = if sectionAt(i).exists(_.parts.size > p + 1) then letter(p + 1)
+          else filledAfter(i).fold("")(j => s"where ${cues(j).name} starts")
+        List(
+          ("Spread into grid", "Number order, evenly spaced", Some(Blocking.grid(stage, dancers)), "Spread into a grid"),
+          ("Copy previous", before(i, p).fold("Nothing before it")(_ => prev),
+            before(i, p).map(_.spots), s"Copied $prev"),
+          ("Copy next", after(i, p).fold("Nothing after it")(_ => next), after(i, p).map(_.spots), s"Copied $next"),
+        )
+      }
+
+    def restart(to: Map[String, List[Double]], said: String): Unit =
+      stop(); chooser.close(); starting.set(false)
+      here(_.copy(spots = to))
+      toast.show(s"$said (Undo brings it back)")
+
+    def restartButtons(mods: Modifier[HtmlElement]*): HtmlElement =
+      div(cls := "editor-restarts", mods,
+        children <-- restarts.map(_.map { (title, detail, to, said) =>
+          button(typ := "button", cls := "editor-restart", disabled := to.isEmpty,
+            div(cls := "editor-restart-picture", to.map(s => mini(SectionSpots(s)))),
+            span(cls := "editor-restart-title", title), span(cls := "editor-restart-detail", detail),
+            onClick --> (_ => to.foreach(restart(_, said))))
+        }))
+
+    /** Holding a finger on a formation's card: open its start-over sheet, without the tap that follows. */
+    def held(i: Int): Modifier[HtmlElement] =
+      var timer = 0; var fired = false; var x0 = 0.0; var y0 = 0.0
+      def cancel(): Unit = dom.window.clearTimeout(timer)
+      Seq[Modifier[HtmlElement]](
+        onPointerDown --> { e =>
+          fired = false; x0 = e.clientX; y0 = e.clientY; cancel()
+          timer = dom.window.setTimeout(() => { fired = true; goPart(i); starting.set(true) }, 500)
+        },
+        onPointerMove --> (e => if math.hypot(e.clientX - x0, e.clientY - y0) > 10 then cancel()),
+        onPointerUp --> (_ => cancel()), onPointerCancel --> (_ => cancel()), onPointerLeave --> (_ => cancel()),
+        onContextMenu.preventDefault --> (_ => ()),
+        onClick.useCapture --> (e => if fired then { fired = false; e.stopPropagation(); e.preventDefault() }),
+      )
+
     def setSettings(f: Settings => Settings): Unit =
       settings.update(f); Try(dom.window.localStorage.setItem(SettingsKey, settings.now().toJson)): Unit
 
@@ -298,8 +347,13 @@ object FormationEditor:
     // The section's own formations, a, b, c…, under the sections.
     val subStrip = Strip("Formations in this section",
       section.map(_.fold(List.empty[(Int, Sub)])(_.parts.toList.zipWithIndex.map(_.swap))), (i: Int, _: Sub) => i, part.signal) { (i, item) =>
+      // Tapping the card being edited again (it wears a ⋯), or holding any card, offers to start it over.
       Strip.card(letter(i), item.map(x => if x._2.at == 0 then "start" else s"count ${x._2.at}").distinct, part.signal.map(_ == i),
-        item.map(x => Some(mini(SectionSpots(x._2.spots)))), () => goPart(i))
+        item.map(x => Some(mini(SectionSpots(x._2.spots)))),
+        () => if part.now() == i && !playing.now() then starting.set(true) else goPart(i)
+      ).amend(held(i), aria.hasPopup := true,
+        child.maybe <-- part.signal.map(_ == i).distinct.map(on => Option.when(on)(
+          span(cls := "editor-more", aria.hidden := true, "⋯"))))
     }
 
     val spots: Signal[Option[Spots]] = shown.signal.combineWith(current).map((sh, s) => sh.orElse(s.map(spotsOf)))
@@ -375,11 +429,15 @@ object FormationEditor:
                   onChange.mapToValue --> (v => v.toIntOption.foreach(startAt)))),
               span("walk"), walk)
         }),
-      child <-- empty.map {
-        case false => Trackpad(() => settings.now().feel, () => drag(), () => toast.show("Tap a dancer on the stage first"),
+      child <-- empty.combineWith(picked.signal.map(_.isEmpty)).distinct.map {
+        // Nobody picked: the pad has nothing to move, so it offers a fresh start instead.
+        case (false, true) => div(cls := "editor-pad editor-pad-idle",
+          span(cls := "trackpad-hint", b("Tap dancers on the stage"), " to move them, or start this one over:"),
+          restartButtons(cls := "row"))
+        case (false, false) => Trackpad(() => settings.now().feel, () => drag(), () => toast.show("Tap a dancer on the stage first"),
           cls := "editor-pad", span(cls := "trackpad-hint", b("Slide anywhere here"), br(), "the picked dancers follow"),
           span(cls := "trackpad-hint small", "tap an edge to nudge half a square"))
-        case true =>
+        case (true, _) =>
           val i = cur.now()
           div(cls := "editor-empty",
             h2(s"${cues(i).name} has no formation yet"),
@@ -423,5 +481,9 @@ object FormationEditor:
           })
         },
         a(href := "/stage-sheet.pdf", target := "_blank", "Print a stage sheet")),
+      Sheet("Start over", starting.signal, () => starting.set(false),
+        p(cls := "editor-restart-for", child.text <-- cur.signal.combineWith(section, part.signal).map((i, s, p) =>
+          (if s.exists(_.parts.size > 1) then s"${cues(i).name}, formation ${letter(p)}" else cues(i).name) + " · Undo brings the old one back")),
+        restartButtons()).amend(cls := "editor-restart-sheet"),
       toast.view,
     )

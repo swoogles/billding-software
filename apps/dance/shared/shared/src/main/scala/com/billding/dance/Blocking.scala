@@ -106,6 +106,22 @@ object Blocking:
     }.toMap
     Blocking(stage, teams, first.map(c => c.id -> SectionSpots(spots)).toMap)
 
+  /** Everyone in rows across the stage in number order, 1 at the back on the left, spread evenly
+    * over the floor so each dancer is easy to tap: a blank slate to rebuild a formation from.
+    * Spots land on half squares when there's room for it.
+    */
+  def grid(stage: StageSize, dancers: List[String]): Map[String, List[Double]] =
+    val ds   = dancers.distinct.sortBy(d => (d.toIntOption.getOrElse(Int.MaxValue), d))
+    val n    = math.max(1, ds.size)
+    val (w, d) = (stage.half_width * 2, stage.half_depth * 2)
+    val cols = math.min(n, math.max(1, math.ceil(math.sqrt(n * w / d)).toInt))
+    val rows = math.ceil(n.toDouble / cols).toInt
+    val (du, dv) = (w / cols, d / rows)
+    def snap(x: Double, gap: Double) = if gap >= 1 then math.round(x * 2) / 2.0 else x
+    ds.zipWithIndex.map { (dn, i) =>
+      dn -> List(snap(-stage.half_width + (i % cols + 0.5) * du, du), snap(-stage.half_depth + (i / cols + 0.5) * dv, dv))
+    }.toMap
+
   val MaxSubs = 25
 
   /** Why a section can't be saved, if it can't. */
