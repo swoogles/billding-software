@@ -18,8 +18,14 @@ object StageMap:
   private def stored(key: String) = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
   private def store(key: String, value: String) = Try(dom.window.localStorage.setItem(key, value)): Unit
 
-  val Colours = Map("X" -> "#4FC3F7", "O" -> "#FFB74D")
-  def colour(team: String): String = Colours.getOrElse(team, "#FFFFFF")
+  /** Group colours come from CSS (--group-0 to --group-4): deeper shades on light pages, brighter on dark. */
+  def colour(group: Int): String = s"var(--group-${group % Groups.Max})"
+  /** Each dancer's colour, by the order of their group. */
+  def colours(teams: Map[String, List[Int]]): Map[String, String] =
+    val at = Groups.index(teams)
+    teams.toList.flatMap((t, ns) => ns.map(_.toString -> colour(at(t)))).toMap
+  /** An SVG fill that follows the theme (a plain fill attribute can't read a CSS variable). */
+  def fill(c: String) = svg.svgAttr("style", com.raquo.laminar.codecs.StringAsIsCodec, None) := s"fill:$c"
 
   /** The SVG box that fits the stage, its wings and the audience label. */
   def viewBox(st: StageSize): String = s"${-st.half_width - st.wing} ${-st.half_depth - 0.3} ${2 * (st.half_width + st.wing)} ${2 * st.half_depth + 1.4}"
@@ -95,6 +101,7 @@ object StageMap:
       edit: () => Unit): HtmlElement =
     val S = svg
     val moment = now.map(plan.at)
+    val colourOf = colours(plan.teams)
     div(
       S.svg(S.cls := "stage", S.viewBox := viewBox(plan.stage),
         S.role := "img", S.svgAttr("aria-label", com.raquo.laminar.codecs.StringAsIsCodec, None) := "The stage, seen from the audience",
@@ -103,7 +110,7 @@ object StageMap:
           val mine = me.signal.map(_ == n)
           S.g(S.cls := "stage-dancer", S.cls("me") <-- mine,
             S.transform <-- moment.map(_.spots(n)).map((u, v) => s"translate($u $v)"),
-            S.circle(S.r <-- mine.map(if _ then "0.55" else "0.4"), S.fill := colour(plan.teamOf(n))),
+            S.circle(S.r <-- mine.map(if _ then "0.55" else "0.4"), fill(colourOf(n))),
             S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n),
           )
         },

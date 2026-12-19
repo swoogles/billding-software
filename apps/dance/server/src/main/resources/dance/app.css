@@ -1,8 +1,12 @@
 /* Move the Butte: a purple accent over the shared tokens, plus the countdown, chips and schedule. */
-:root { --accent: #6a35d9; --uprising: #7a3ff2; --disco: #e0457b; }
+:root { --accent: #6a35d9; --uprising: #7a3ff2; --disco: #e0457b;
+  /* Dancer groups: deep enough to stand out on a light stage, light enough for dark numbers. */
+  --group-0: #2e9bd6; --group-1: #e08a00; --group-2: #e0457b; --group-3: #3fa34d; --group-4: #9575cd; }
 @media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3; }
+  :root:where(:not([data-theme='light'])) { --accent: #b9a0ff; --uprising: #b9a0ff; --disco: #ff8db3;
+    --group-0: #4fc3f7; --group-1: #ffb74d; --group-2: #f06292; --group-3: #66bb6a; --group-4: #b39ddb; }
 }
+:root[data-theme='dark'] { --group-0: #4fc3f7; --group-1: #ffb74d; --group-2: #f06292; --group-3: #66bb6a; --group-4: #b39ddb; }
 
 /* Share sits at the right edge of video rows. */
 .bar .bar-links { gap: 1rem; }
@@ -264,9 +268,14 @@ body.editing-formations { overflow: hidden; }
 .editor-setting input[type=range] { flex: 1; accent-color: var(--accent); }
 .editor-setting input[type=checkbox] { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
 .editor-start { display: flex; flex-direction: column; gap: 1rem; padding-top: 1rem; overflow-y: auto; }
-.editor-roster { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; align-items: end; }
-.editor-roster label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; color: var(--muted); }
-.editor-roster .button { grid-column: 1 / -1; }
+.editor-groups { display: flex; flex-direction: column; gap: 0.5rem; }
+.editor-groups-head, .editor-group { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) 5rem 2.5rem; gap: 0.5rem; align-items: center; }
+.editor-groups-head { font-size: 0.8rem; color: var(--muted); }
+.editor-groups-head span:first-child { grid-column: 2; }
+.editor-group input { min-width: 0; width: 100%; }
+.editor-group-swatch { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.45); }
+.editor-group-remove { min-height: 2.75rem; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.editor-group-remove:disabled { visibility: hidden; }
 .stage-empty > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 /* Sub-formations: a smaller strip of the section's a, b, c… under the sections, with + to add one. */
 .editor-subs { display: flex; align-items: stretch; gap: 0.4rem; padding-left: 1rem; min-height: 0; }

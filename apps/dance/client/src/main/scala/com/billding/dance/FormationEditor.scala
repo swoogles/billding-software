@@ -53,22 +53,28 @@ object FormationEditor:
   private def view(piece: String, sound: Option[Sound], onFlush: (() => Unit) => Unit, close: () => Unit): HtmlElement =
     val name  = Butte.piece(piece).map(_.name).getOrElse(piece)
     val state = Var(Option.empty[Either[String, (StageSheet, MusicSheet)]])
+    val again = Var(false)                    // the leaders asked to set the piece up from scratch
+    var flushNow: () => Unit = () => ()
     def load(): Unit =
       Http.get[StageSheet](s"/api/stage/$piece").zip(Http.get[MusicSheet](s"/api/music/$piece")).foreach { (a, b) =>
         state.set(Some(for s <- a; m <- b yield (s, m)))
       }
     load()
     div(cls := "editor", role := "dialog", aria.label := s"Formations for $name",
-      child <-- state.signal.map {
-        case None              => frame(name, "", close)(Text.muted("Loading…"))
-        case Some(Left(e))     => frame(name, "", close)(Text.error(e))
-        case Some(Right((sheet, music))) =>
+      child <-- state.signal.combineWith(again.signal).map {
+        case (None, _)          => frame(name, "", close)(Text.muted("Loading…"))
+        case (Some(Left(e)), _) => frame(name, "", close)(Text.error(e))
+        case (Some(Right((sheet, music))), redo) =>
           val cues = music.sheet.cues.sortBy(_.at)
           if cues.isEmpty then frame(name, "", close)(div(cls := "editor-start",
             Text.note("Mark this song's sections first (Practice → Music → the song's cues). Each section then gets a formation.")))
-          else sheet.blocking match
-            case None    => starting(piece, name, sheet, music, close, s => state.set(Some(Right((s, music)))))
-            case Some(b) => editing(piece, name, b, music.sheet, sound, onFlush, close)
+          // Every section empty is the same as never started: set the dancers up again.
+          else sheet.blocking.filter(b => b.sections.nonEmpty && !redo) match
+            case None => starting(piece, name, sheet, music, close, sheet.blocking,
+              Option.when(redo)(() => { state.set(None); again.set(false); load() }),
+              s => { state.set(Some(Right((s, music)))); again.set(false) })
+            case Some(b) => editing(piece, name, b, music.sheet, sound, f => { flushNow = f; onFlush(f) }, close,
+              () => { flushNow(); again.set(true) })
       },
     )
 
@@ -79,42 +85,68 @@ object FormationEditor:
         Button.primary(cls := "small", "Done", onClick --> (_ => close()))),
       content)
 
-  /** No formations yet: start from an uploaded file, or from a roster in rows. */
+  /** No formations yet, or starting the piece over: from an uploaded file, or from groups of dancers.
+    * `previous` fills in the groups the piece had; `back` (when starting over) keeps its formations.
+    */
   private def starting(piece: String, name: String, sheet: StageSheet, music: MusicSheet, close: () => Unit,
-      started: StageSheet => Unit): HtmlElement =
+      previous: Option[Blocking], back: Option[() => Unit], started: StageSheet => Unit): HtmlElement =
     val problem = Var(Option.empty[String])
-    val x = Var("12"); val o = Var("6")
+    val groups  = Var(previous.filter(_.teams.nonEmpty)
+      .fold(List("A" -> "12"))(b => Groups.order(b.teams).map(t => t -> b.teams(t).size.toString)))
     def save(b: Blocking): Unit = Http.put[StageSheet](s"/api/stage/$piece/blocking", b.toJson).foreach {
       case Right(s) => started(s)
       case Left(e)  => problem.set(Some(e))
     }
-    val stage = sheet.plan.map(_.stage).getOrElse(StageSize(7, 5, 2))
+    def set(i: Int, f: ((String, String)) => (String, String)): Unit = groups.update(g => g.lift(i).fold(g)(r => g.updated(i, f(r))))
+    val stage = previous.map(_.stage).orElse(sheet.plan.map(_.stage)).getOrElse(StageSize(7, 5, 2))
+    def go(): Unit =
+      val g     = groups.now().map((n, c) => (n.trim, c.trim.toIntOption))
+      val total = g.flatMap(_._2).sum
+      if g.exists(_._1.isEmpty) then problem.set(Some("Give every group a name."))
+      else if g.map(_._1.toLowerCase).distinct.size != g.size then problem.set(Some("Give each group a different name."))
+      else if g.exists(_._2.forall(_ < 1)) then problem.set(Some("Every group needs at least one dancer."))
+      else if total > Blocking.MaxDancers then problem.set(Some(s"Up to ${Blocking.MaxDancers} dancers in all."))
+      else save(Blocking.start(stage, g.map((n, c) => n -> c.getOrElse(0)), music.sheet.cues.sortBy(_.at).headOption))
     frame(name, "", close)(div(cls := "editor-start",
-      p("Each section of the song gets a formation. Pick dancers on the stage, then slide on the pad under it to move them."),
-      sheet.plan.map(plan => div(
+      p(if back.isDefined then "Start this piece over: say who's in it, and the first section puts everyone in rows."
+        else "Each section of the song gets a formation. Pick dancers on the stage, then slide on the pad under it to move them."),
+      Option.when(back.isEmpty)(sheet.plan.map(plan => div(
         Button.primary("Start from the uploaded formations", onClick --> (_ => save(Blocking.from(plan, music.sheet)))),
-        Text.hint("Every section starts where the uploaded file has everyone at that moment."))),
-      div(cls := "editor-roster",
-        label("Team X dancers", input(typ := "number", inContext(el => onInput.mapTo(el.ref.value) --> x), value <-- x.signal,
-          minAttr := "0", maxAttr := "40")),
-        label("Team O dancers", input(typ := "number", inContext(el => onInput.mapTo(el.ref.value) --> o), value <-- o.signal,
-          minAttr := "0", maxAttr := "40")),
-        Button(if sheet.plan.isEmpty then "Start" else "Start fresh instead", onClick --> { _ =>
-          (x.now().toIntOption, o.now().toIntOption) match
-            case (Some(a), Some(b)) if a >= 0 && b >= 0 && a + b > 0 && a + b <= Blocking.MaxDancers =>
-              save(Blocking.start(stage, a, b, music.sheet.cues.sortBy(_.at).headOption))
-            case _ => problem.set(Some(s"Say how many dancers are on each team (up to ${Blocking.MaxDancers} in all)."))
+        Text.hint("Every section starts where the uploaded file has everyone at that moment.")))).flatten,
+      div(cls := "editor-groups",
+        span(cls := "editor-groups-head", span("Group"), span("Dancers")),
+        children <-- groups.signal.map(_.indices.toList).split(identity) { (i, _, _) =>
+          val row = groups.signal.map(_.lift(i).getOrElse("" -> ""))
+          div(cls := "editor-group",
+            span(cls := "editor-group-swatch", aria.hidden := true, styleAttr := s"background:${StageMap.colour(i)}"),
+            input(typ := "text", maxLength := Groups.MaxName, aria.label := s"Group ${i + 1} name",
+              value <-- row.map(_._1), onInput.mapToValue --> (v => set(i, (_, c) => (v, c)))),
+            input(typ := "number", minAttr := "1", maxAttr := Blocking.MaxDancers.toString, inputMode := "numeric",
+              aria.label <-- row.map(r => s"Dancers in ${if r._1.trim.isEmpty then s"group ${i + 1}" else r._1}"),
+              value <-- row.map(_._2), onInput.mapToValue --> (v => set(i, (n, _) => (n, v)))),
+            button(typ := "button", cls := "editor-group-remove", aria.label := s"Remove group ${i + 1}", "✕",
+              disabled <-- groups.signal.map(_.size <= 1), onClick --> (_ => groups.update(_.patch(i, Nil, 1)))))
+        },
+        child.maybe <-- groups.signal.map(g => Option.when(g.size < Groups.Max)(
+          Button.quiet("+ Add a group", onClick --> (_ => groups.update(g => g :+ (Groups.nextName(g.map(_._1)) -> "6")))))),
+        Text.hint(child.text <-- groups.signal.map { g =>
+          val total = g.flatMap(_._2.trim.toIntOption).sum
+          s"$total dancer${if total == 1 then "" else "s"} · numbered 1 to $total, group by group · up to ${Groups.Max} groups"
         })),
+      Option.when(back.isDefined)(Text.note("Starting replaces every formation in this piece.")),
+      if back.isDefined then Button.danger("Start over with these dancers", onClick --> (_ => go()))
+      else Button(if sheet.plan.isEmpty then "Start" else "Start fresh instead", onClick --> (_ => go())),
+      back.map(b => Button.quiet("Keep the current formations", onClick --> (_ => b()))),
       child.maybe <-- problem.signal.map(_.map(Text.error(_))),
     ))
 
   private def editing(piece: String, name: String, start: Blocking, sheet: CueSheet, sound: Option[Sound], onFlush: (() => Unit) => Unit,
-      close: () => Unit): HtmlElement =
+      close: () => Unit, startOver: () => Unit): HtmlElement =
     val S        = svg
     val cues     = sheet.cues.sortBy(_.at).toVector
     val stage    = start.stage
     val dancers  = start.dancers
-    val teamOf   = start.teams.toList.flatMap((t, ns) => ns.map(_.toString -> t)).toMap
+    val colourOf = StageMap.colours(start.teams)
     val nameOf   = start.teams.toList.flatMap((t, ns) => ns.sorted.zipWithIndex.map((n, i) => n.toString -> s"$t${i + 1}")).toMap
     val blocking = Var(start)
     val cur      = Var(cues.indexWhere(c => start.sections.contains(c.id)).max(0))
@@ -206,7 +238,7 @@ object FormationEditor:
     }
 
     lazy val chooser: Nearest.Chooser[String] = Nearest.Chooser[String](n => n,
-      n => styleAttr := s"background:${StageMap.colour(teamOf(n))};color:#111", n => picked.now().contains(n), toggle)
+      n => styleAttr := s"background:${colourOf(n)};color:#111", n => picked.now().contains(n), toggle)
 
     // A tap on the stage picks the nearest dancer; several under the finger, and it asks which.
     def tapped(e: dom.MouseEvent, svgEl: dom.svg.SVG, wrap: dom.Element): Unit =
@@ -335,7 +367,7 @@ object FormationEditor:
           S.height := s"${2 * stage.half_depth}", S.cls := "stage-wing"),
         S.rect(S.x := s"${-stage.half_width}", S.y := s"${-stage.half_depth}", S.width := s"${2 * stage.half_width}",
           S.height := s"${2 * stage.half_depth}", S.cls := "stage-floor"),
-        dancers.map(d => S.circle(S.cx := s"${s.spot(d)._1}", S.cy := s"${s.spot(d)._2}", S.r := "0.55", S.fill := StageMap.colour(teamOf(d)))))
+        dancers.map(d => S.circle(S.cx := s"${s.spot(d)._1}", S.cy := s"${s.spot(d)._2}", S.r := "0.55", StageMap.fill(colourOf(d)))))
 
     val strip = Strip("Song sections", blocking.signal.map(b => cues.toList.zipWithIndex.map((c, j) => (j, c, b.sections.get(c.id)))),
       (j: Int, _: Cue, _: Option[SectionSpots]) => j, cur.signal) { (j, item) =>
@@ -376,7 +408,7 @@ object FormationEditor:
           S.cls("picked") <-- isPicked,
           S.cls("hidden") <-- spots.map(_.isEmpty),
           S.transform <-- spots.map(_.flatMap(_.get(n)).fold("")((u, v) => s"translate($u $v)")),
-          S.circle(S.r <-- isPicked.map(if _ then "0.5" else "0.42"), S.fill := StageMap.colour(teamOf(n))),
+          S.circle(S.r <-- isPicked.map(if _ then "0.5" else "0.42"), StageMap.fill(colourOf(n))),
           S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n))
       },
     )
@@ -430,10 +462,10 @@ object FormationEditor:
               span("walk"), walk)
         }),
       child <-- empty.combineWith(picked.signal.map(_.isEmpty)).distinct.map {
-        // Nobody picked: the pad has nothing to move, so it offers a fresh start instead.
+        // Nobody picked: the pad has nothing to move. Starting over stays behind the ⋯ on the formation's card.
         case (false, true) => div(cls := "editor-pad editor-pad-idle",
-          span(cls := "trackpad-hint", b("Tap dancers on the stage"), " to move them, or start this one over:"),
-          restartButtons(cls := "row"))
+          span(cls := "trackpad-hint", b("Tap dancers on the stage"), br(), "then slide here to move them"),
+          span(cls := "trackpad-hint small", "⋯ on the formation’s card: grid, copy or remove"))
         case (false, false) => Trackpad(() => settings.now().feel, () => drag(), () => toast.show("Tap a dancer on the stage first"),
           cls := "editor-pad", span(cls := "trackpad-hint", b("Slide anywhere here"), br(), "the picked dancers follow"),
           span(cls := "trackpad-hint small", "tap an edge to nudge half a square"))
@@ -471,15 +503,7 @@ object FormationEditor:
           input(typ := "checkbox", checked <-- settings.signal.map(_.ghost), onClick.mapToChecked --> (c => setSettings(_.copy(ghost = c))))),
         label(cls := "editor-setting", "Buzz on each half square",
           input(typ := "checkbox", checked <-- settings.signal.map(_.buzz), onClick.mapToChecked --> (c => setSettings(_.copy(buzz = c))))),
-        child <-- part.signal.map {
-          case 0 => Button.danger("Empty this section", disabled <-- empty, onClick --> { _ =>
-            change(cue.id, _ => None); open.set(false); toast.show(s"${cue.name} emptied (Undo brings it back)")
-          })
-          case p => Button.danger(s"Remove formation ${letter(p)}", onClick --> { _ =>
-            change(cue.id, _.map(_.withoutPart(p))); goPart(p - 1); open.set(false)
-            toast.show(s"Removed ${letter(p)} (Undo brings it back)")
-          })
-        },
+        Button("Start this piece over…", onClick --> { _ => open.set(false); stop(); startOver() }),
         a(href := "/stage-sheet.pdf", target := "_blank", "Print a stage sheet")),
       Sheet("This formation", starting.signal, () => starting.set(false),
         p(cls := "editor-restart-for", child.text <-- cur.signal.combineWith(section, part.signal).map((i, s, p) =>

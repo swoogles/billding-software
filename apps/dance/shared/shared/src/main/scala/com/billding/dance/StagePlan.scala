@@ -11,7 +11,7 @@ final case class StagePlan(stage: StageSize, teams: Map[String, List[Int]], form
   /** Every dancer's number, in order. */
   val dancers: List[String] = teams.values.flatten.toList.sorted.map(_.toString)
 
-  /** Which team each dancer is on ("X", "O"). */
+  /** Which group each dancer is in. */
   val teamOf: Map[String, String] = teams.toList.flatMap((t, ns) => ns.map(_.toString -> t)).toMap
 
   /** What the group calls each dancer: their team and place in it ("X4", "O1"), as in Choreographic. */

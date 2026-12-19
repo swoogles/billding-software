@@ -67,7 +67,7 @@ object BlockingSpec extends ZIOSpecDefault:
       val up = StagePlan(stage, teams, List(Formation("One", 15, 0, Map("1" -> List(1, 1), "2" -> List(2, 2))),
         Formation("Two", 30, 0, Map("1" -> List(-1, -1), "2" -> List(-2, -2)))))
       val from = Blocking.from(up, sheet)
-      val fresh = Blocking.start(stage, 12, 6, sheet.cues.headOption)
+      val fresh = Blocking.start(stage, List("X" -> 12, "O" -> 6), sheet.cues.headOption)
       assertTrue(
         from.sections.keySet == Set("a", "b", "c", "d"),
         from.sections("b").spot("1") == (1.0, 1.0), from.sections("c").spot("1") == (-1.0, -1.0),
@@ -76,10 +76,24 @@ object BlockingSpec extends ZIOSpecDefault:
         Blocking.problems(fresh).isEmpty,
       )
     },
+    test("a roster takes one to five named groups, numbered on in order, each with its own colour slot") {
+      val one   = Blocking.start(stage, List("Skaters" -> 9), None)
+      val three = Blocking.start(stage, List("C" -> 2, "A" -> 3, "B" -> 4), sheet.cues.headOption)
+      val six   = Blocking.start(stage, List("A" -> 1, "B" -> 1, "C" -> 1, "D" -> 1, "E" -> 1, "F" -> 1), None)
+      assertTrue(
+        one.teams == Map("Skaters" -> (1 to 9).toList), Blocking.problems(one).isEmpty,
+        three.teams("C") == List(1, 2), three.teams("A") == List(3, 4, 5), three.teams("B") == List(6, 7, 8, 9),
+        Groups.order(three.teams) == List("C", "A", "B"), Groups.index(three.teams)("B") == 2,
+        Blocking.problems(three).isEmpty, three.sections("a").spots.size == 9,
+        Blocking.problems(six).exists(_.contains("groups")),
+        Blocking.problems(Blocking.start(stage, List(" " -> 2), None)).exists(_.contains("name")),
+        Groups.nextName(List("A", "b")) == "C",
+      )
+    },
     test("the grid puts everyone in number order, 1 at the back left, apart and on the stage") {
       val roster = (1 to 18).map(_.toString).toList.reverse
       val g      = Blocking.grid(stage, roster)
-      val b      = Blocking.start(stage, 12, 6, None)
+      val b      = Blocking.start(stage, List("X" -> 12, "O" -> 6), None)
       val big    = Blocking.grid(StageSize(1, 1, 0), (1 to 60).map(_.toString).toList)
       val pts    = g.values.map(p => (p(0), p(1))).toList
       val gaps   = for (a, i) <- pts.zipWithIndex; (c, j) <- pts.zipWithIndex if i < j yield math.hypot(a._1 - c._1, a._2 - c._2)
@@ -88,7 +102,7 @@ object BlockingSpec extends ZIOSpecDefault:
         g("1")(1) == g.values.map(_(1)).min, g("1")(0) == g.values.map(_(0)).min, g("2")(0) > g("1")(0),
         g("18")(1) == g.values.map(_(1)).max,
         Blocking.sectionProblems(b, SectionSpots(Blocking.grid(stage, b.dancers))).isEmpty,
-        big.values.map(_.toList).toSet.size == 60, Blocking.sectionProblems(Blocking.start(StageSize(1, 1, 0), 40, 20, None),
+        big.values.map(_.toList).toSet.size == 60, Blocking.sectionProblems(Blocking.start(StageSize(1, 1, 0), List("X" -> 40, "O" -> 20), None),
           SectionSpots(big)).isEmpty,
       )
     },

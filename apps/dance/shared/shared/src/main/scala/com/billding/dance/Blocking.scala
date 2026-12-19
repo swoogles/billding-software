@@ -92,12 +92,14 @@ object Blocking:
       c.id -> SectionSpots(m.spots.map((d, p) => d -> List(p._1, p._2)))
     }.toMap)
 
-  /** A new piece's roster: `x` dancers on one team and `o` on the other, the first section in
-    * rows across the stage.
+  /** A new piece's roster: each group (name, how many) numbered on from the one before, everyone
+    * in rows across the stage in the first section.
     */
-  def start(stage: StageSize, x: Int, o: Int, first: Option[Cue]): Blocking =
-    val teams   = Map("X" -> (1 to x).toList, "O" -> ((x + 1) to (x + o)).toList).filter(_._2.nonEmpty)
-    val all     = (1 to (x + o)).map(_.toString).toList
+  def start(stage: StageSize, groups: List[(String, Int)], first: Option[Cue]): Blocking =
+    val sized   = groups.filter(_._2 > 0)
+    val starts  = sized.scanLeft(1)(_ + _._2)
+    val teams   = sized.zip(starts).map { case ((g, n), from) => g -> (from until from + n).toList }.toMap
+    val all     = (1 until starts.last).map(_.toString).toList
     val perRow  = math.max(1, math.min(all.size, math.floor(stage.half_width * 2 / 1.5).toInt))
     val rows    = all.grouped(perRow).toList
     val spots = rows.zipWithIndex.flatMap { (row, r) =>
@@ -148,7 +150,9 @@ object Blocking:
     List(
       Option.when(b.dancers.isEmpty)("there are no dancers"),
       Option.when(b.dancers.size > MaxDancers)(s"at most $MaxDancers dancers"),
-      Option.when(b.dancers.distinct.size != b.dancers.size)("a dancer is on two teams"),
+      Option.when(b.dancers.distinct.size != b.dancers.size)("a dancer is in two groups"),
+      Option.when(b.teams.size > Groups.Max)(s"at most ${Groups.Max} groups"),
+      Option.when(b.teams.keys.exists(t => t.trim.isEmpty || t.length > Groups.MaxName))("a group needs a short name"),
       Option.when(!(b.stage.half_width > 0 && b.stage.half_width <= 30 && b.stage.half_depth > 0 && b.stage.half_depth <= 30
         && b.stage.wing >= 0 && b.stage.wing <= 10))("the stage size isn't sensible"),
       Option.when(b.sections.size > CueSheet.MaxCues)(s"at most ${CueSheet.MaxCues} sections"),
