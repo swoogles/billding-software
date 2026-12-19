@@ -81,14 +81,28 @@ final class Videos(ds: DataSource):
   def made(id: String, fileKey: String, posterKey: String, size: Long, offset: Option[Double], note: String): Task[Unit] =
     db("videos-made") { c =>
       val q = c.prepareStatement(
-        "UPDATE videos SET file_key = ?, poster_key = ?, size = ?, song_offset = ?, note = ?, state = 'ready', updated_at = now() WHERE id = ?")
+        "UPDATE videos SET file_key = ?, poster_key = ?, size = ?, song_offset = ?, note = ?, matcher = ?, state = 'ready', updated_at = now() WHERE id = ?")
       q.setString(1, fileKey); q.setString(2, posterKey); q.setLong(3, size)
-      q.setObject(4, offset.map(Double.box).orNull, java.sql.Types.DOUBLE); q.setString(5, note); q.setString(6, id)
+      q.setObject(4, offset.map(Double.box).orNull, java.sql.Types.DOUBLE); q.setString(5, note)
+      q.setInt(6, AudioSync.Version); q.setString(7, id)
       q.executeUpdate(): Unit
     }
 
+  /** Videos an older matcher couldn't line up go back in the queue, to be made again. */
+  def retryUnmatched: Task[Int] = db("videos-retry") { c =>
+    val q = c.prepareStatement(
+      """UPDATE videos SET state = 'processing', updated_at = now()
+        |WHERE state = 'ready' AND song_offset IS NULL AND matcher < ? AND removed_at IS NULL AND original_key IS NOT NULL
+        |  AND piece IN (SELECT piece FROM piece_songs)""".stripMargin)
+    q.setInt(1, AudioSync.Version)
+    q.executeUpdate()
+  }
+
+  /** A video that was already made keeps its copy (a retry that failed); a new one is marked failed. */
   def failed(id: String, note: String): Task[Unit] = db("videos-failed") { c =>
-    val q = c.prepareStatement("UPDATE videos SET state = 'failed', note = ?, updated_at = now() WHERE id = ?")
+    val q = c.prepareStatement(
+      """UPDATE videos SET state = CASE WHEN file_key IS NULL THEN 'failed' ELSE 'ready' END,
+        |  note = CASE WHEN file_key IS NULL THEN ? ELSE note END, updated_at = now() WHERE id = ?""".stripMargin)
     q.setString(1, note); q.setString(2, id)
     q.executeUpdate(): Unit
   }
@@ -139,7 +153,9 @@ final class VideoJobs(videos: Videos, songs: Songs, store: ObjectStore, mixer: S
     lock.withPermit(make(id, piece, original)).forkDaemon.unit
 
   def resume: UIO[Unit] =
-    videos.waiting.flatMap(ZIO.foreachDiscard(_)(start)).catchAll(e => ZIO.logWarning(s"dance-video-resume: ${e.getMessage}"))
+    (videos.retryUnmatched.flatMap(n => ZIO.logInfo(s"dance-video-retry: $n unmatched video(s) to try again").when(n > 0)) *>
+      videos.waiting.flatMap(ZIO.foreachDiscard(_)(start)))
+      .catchAll(e => ZIO.logWarning(s"dance-video-resume: ${e.getMessage}"))
 
   private def make(id: String, piece: String, original: String): UIO[Unit] =
     ZIO.acquireReleaseWith(ZIO.attemptBlocking(Files.createTempDirectory("dance-video")))(dir =>

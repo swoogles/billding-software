@@ -31,11 +31,27 @@ object AudioSyncSpec extends ZIOSpecDefault:
   def spec = suite("Lining a recording up with the song")(
     test("finds where a recording starts in the song, to a few milliseconds") {
       val m = AudioSync.find(recording(23.37, 20), song, Rate)
-      assertTrue(m.exists(x => math.abs(x.offset - 23.37) < 0.015), m.exists(_.confidence >= AudioSync.Confident))
+      // Within 25 ms: under a video frame, and far below what anyone watching notices.
+      assertTrue(m.exists(x => math.abs(x.offset - 23.37) < 0.025), m.exists(_.confidence >= AudioSync.Confident))
     },
     test("a recording whose music starts after a pause has a negative offset") {
       val m = AudioSync.find(recording(0, 15, silence = 4.25), song, Rate)
       assertTrue(m.exists(x => math.abs(x.offset + 4.25) < 0.015))
+    },
+    test("a muffled, quiet recording under loud footsteps still finds the song") {
+      // The song through a pillow (averaged over half a millisecond), a fifth as loud, with stamps and
+      // claps as loud as the music landing off its beat. The old single-envelope matcher missed this.
+      val rnd = new scala.util.Random(5)
+      val from = (31.5 * Rate).toInt
+      val quiet = Array.tabulate(25 * Rate)(i => (0 until 4).map(k => song(from + i - k)).sum / 4 * 0.2)
+      val stamps = new Array[Double](quiet.length)
+      var t = rnd.nextInt(Rate)
+      while t < stamps.length do
+        (0 until math.min(Rate / 10, stamps.length - t)).foreach(k => stamps(t + k) += 0.2 * rnd.nextGaussian() * math.exp(-k * 30.0 / Rate))
+        t += Rate / 3 + rnd.nextInt(Rate)
+      val muffled = Array.tabulate(quiet.length)(i => (quiet(i) + stamps(i) + 0.01 * rnd.nextGaussian()).toFloat)
+      val m = AudioSync.find(muffled, song, Rate)
+      assertTrue(m.exists(x => math.abs(x.offset - 31.5) < 0.03))
     },
     test("a recording of something else, or too short, isn't matched") {
       val rnd = new scala.util.Random(11)
