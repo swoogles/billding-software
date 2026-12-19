@@ -329,9 +329,9 @@ object FormationEditor:
     // Beside the stage, never on it, so no button hides a dancer: how many are picked and Clear, and Swap when two are.
     val side = div(cls := "editor-side",
       button(typ := "button", cls := "editor-side-button", disabled <-- picked.signal.map(_.isEmpty),
-        aria.label <-- picked.signal.map(p => s"Clear the picks (${p.size} picked)"),
+        aria.label <-- picked.signal.map(p => s"Unpick everyone (${p.size} picked)"),
         span(cls := "editor-side-count", child.text <-- picked.signal.map(_.size.toString)),
-        span(cls := "editor-side-word", "CLEAR"),
+        span(cls := "editor-side-word", "UNPICK"),
         onClick --> (_ => { picked.set(Nil); chooser.close() })),
       child.maybe <-- picked.signal.map(_.size == 2).distinct.map(two => Option.when(two)(
         button(typ := "button", cls := "editor-side-button", aria.label := "Swap the two picked dancers",
