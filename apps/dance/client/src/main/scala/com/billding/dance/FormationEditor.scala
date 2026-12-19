@@ -115,7 +115,9 @@ object FormationEditor:
       else if g.map(_._1.toLowerCase).distinct.size != g.size then problem.set(Some("Give each group a different name."))
       else if g.exists(_._2.forall(_ < 1)) then problem.set(Some("Every group needs at least one dancer."))
       else if total > Blocking.MaxDancers then problem.set(Some(s"Up to ${Blocking.MaxDancers} dancers in all."))
-      else save(Blocking.start(stage, g.map((n, c) => n -> c.getOrElse(0)), music.sheet.cues.sortBy(_.at).headOption))
+      else
+        val fresh = Blocking.start(stage, g.map((n, c) => n -> c.getOrElse(0)), music.sheet.cues.sortBy(_.at).headOption)
+        save(fresh.copy(names = Blocking.tidyNames(fresh, previous.fold(Map.empty[String, String])(_.names))))
     frame(name, "", close)(div(cls := "editor-start",
       p(if back.isDefined then "Start this piece over: say who's in it, and the first section puts everyone in rows."
         else "Each section of the song gets a formation. Pick dancers on the stage, then slide on the pad under it to move them."),
@@ -157,7 +159,11 @@ object FormationEditor:
     val stage    = start.stage
     val dancers  = start.dancers
     val colourOf = StageMap.colours(start.teams)
-    val nameOf   = start.teams.toList.flatMap((t, ns) => ns.sorted.zipWithIndex.map((n, i) => n.toString -> s"$t${i + 1}")).toMap
+    val labelOf  = start.teams.toList.flatMap((t, ns) => ns.sorted.zipWithIndex.map((n, i) => n.toString -> s"$t${i + 1}")).toMap
+    val names    = Var(start.names)            // what the leaders call each dancer, by number
+    val naming   = Var(false)                 // the sheet for naming them
+    /** A dancer's name, or their group and place ("X4") until they have one. */
+    def nameOf(n: String): String = names.now().get(n).map(_.trim).filter(_.nonEmpty).getOrElse(labelOf(n))
     val blocking = Var(start)
     // Where the video or song was when the leader tapped Edit, else the first section with a formation.
     val opening  = at.flatMap(start.whereAt(sheet, _))
@@ -216,7 +222,25 @@ object FormationEditor:
       timers.get(id).foreach(dom.window.clearTimeout)
       timers(id) = dom.window.setTimeout(() => send(id), 700)
       status.set("Saving…")
-    onFlush(() => timers.keys.toList.foreach { id => timers.get(id).foreach(dom.window.clearTimeout); send(id) })
+    // Names save on their own, a moment after the last keystroke.
+    var namesTimer = Option.empty[Int]
+    def sendNames(): Unit =
+      namesTimer = None
+      inFlight += 1; status.set("Saving…")
+      Http.put[StageSheet](s"/api/stage/$piece/names", names.now().toJson).foreach { r =>
+        inFlight -= 1
+        r match
+          case Left(e)  => status.set(s"Names not saved: $e")
+          case Right(_) => if inFlight == 0 && timers.isEmpty then status.set("Saved")
+      }
+    def nameLater(): Unit =
+      namesTimer.foreach(dom.window.clearTimeout)
+      namesTimer = Some(dom.window.setTimeout(() => sendNames(), 700))
+      status.set("Saving…")
+    onFlush { () =>
+      timers.keys.toList.foreach { id => timers.get(id).foreach(dom.window.clearTimeout); send(id) }
+      namesTimer.foreach { t => dom.window.clearTimeout(t); sendNames() }
+    }
 
     def change(id: String, f: Option[SectionSpots] => Option[SectionSpots], remember: Boolean = true): Unit =
       val before = blocking.now().sections.get(id)
@@ -474,6 +498,11 @@ object FormationEditor:
           S.circle(S.r <-- isPicked.map(if _ then "0.5" else "0.42"), StageMap.fill(colourOf(n))),
           S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n))
       },
+      // Only one dancer picked: their name over their dot, following it as it moves.
+      StageMap.nameTag(stage, picked.signal.combineWith(spots, names.signal).map {
+        case (List(n), sp, _) => sp.flatMap(_.get(n)).map((u, v) => (nameOf(n), colourOf(n), u, v))
+        case _                => None
+      }),
       S.g(S.cls := "stage-pivot", children <-- pivot.signal.map(_.toList.flatMap((u, v) => List(
         S.line(S.x1 := s"${u - 0.35}", S.x2 := s"${u + 0.35}", S.y1 := s"$v", S.y2 := s"$v"),
         S.line(S.x1 := s"$u", S.x2 := s"$u", S.y1 := s"${v - 0.35}", S.y2 := s"${v + 0.35}"),
@@ -537,7 +566,11 @@ object FormationEditor:
           span(cls := "trackpad-hint", b("Tap dancers on the stage"), br(), "then slide here to move them"),
           span(cls := "trackpad-hint small", "⋯ on the formation’s card: grid, copy or remove"))
         case (false, false) => Trackpad(() => settings.now().feel, () => drag(), () => toast.show("Tap a dancer on the stage first"),
-          () => twist(), cls := "editor-pad", span(cls := "trackpad-hint", b("Slide anywhere here"), br(), "the picked dancers follow"),
+          () => twist(), cls := "editor-pad", span(cls := "trackpad-hint", b("Slide anywhere here"), br(),
+            child.text <-- picked.signal.combineWith(names.signal).map {
+              case (List(n), _) => s"${nameOf(n)} (#$n) follows"
+              case _            => "the picked dancers follow"
+            }),
           span(cls := "trackpad-hint small", "two fingers turn or pinch · tap an edge to nudge"))
         case (true, _) =>
           val i = cur.now()
@@ -584,8 +617,20 @@ object FormationEditor:
           input(typ := "checkbox", checked <-- settings.signal.map(_.snapTwist), onClick.mapToChecked --> (c => setSettings(_.copy(snapTwist = c))))),
         label(cls := "editor-setting", "Buzz on each half square",
           input(typ := "checkbox", checked <-- settings.signal.map(_.buzz), onClick.mapToChecked --> (c => setSettings(_.copy(buzz = c))))),
+        Button("Name the dancers…", onClick --> { _ => open.set(false); naming.set(true) }),
         Button("Start this piece over…", onClick --> { _ => open.set(false); stop(); startOver() }),
         a(href := "/stage-sheet.pdf", target := "_blank", "Print a stage sheet")),
+      Sheet("Dancers", naming.signal, () => naming.set(false),
+        Text.hint("A name shows over a dancer when they're the only one picked, and under videos for whoever picks them."),
+        div(cls := "editor-names",
+          Groups.order(start.teams).flatMap(t => start.teams(t).sorted.map(_.toString)).map { n =>
+            label(cls := "editor-name",
+              span(cls := "editor-name-dot", aria.hidden := true, styleAttr := s"background:${colourOf(n)}", n),
+              span(cls := "editor-name-label", labelOf(n)),
+              input(typ := "text", maxLength := Blocking.MaxDancerName, placeholder := "Name", aria.label := s"Name for ${labelOf(n)} (#$n)",
+                value := names.now().getOrElse(n, ""),
+                onInput.mapToValue --> { v => names.update(m => if v.trim.isEmpty then m - n else m + (n -> v)); nameLater() }))
+          })).amend(cls := "editor-names-sheet"),
       Sheet("This formation", starting.signal, () => starting.set(false),
         p(cls := "editor-restart-for", child.text <-- cur.signal.combineWith(section, part.signal).map((i, s, p) =>
           (if s.exists(_.parts.size > 1) then s"${cues(i).name}, formation ${letter(p)}" else cues(i).name) + " · Undo brings the old one back")),

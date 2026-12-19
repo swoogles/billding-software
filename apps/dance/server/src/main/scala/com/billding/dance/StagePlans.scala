@@ -67,6 +67,14 @@ final class StagePlans(ds: DataSource):
     q.executeUpdate(): Unit
   }
 
+  /** The dancers' names, leaving the formations alone. */
+  def putNames(piece: String, names: Map[String, String], by: String): Task[Unit] = db("blocking-names") { c =>
+    val q = c.prepareStatement(
+      "UPDATE stage_blocking SET body = jsonb_set(body, ARRAY['names']::text[], ?::jsonb, true), updated_by = ?, updated_at = now() WHERE piece = ?")
+    q.setString(1, names.toJson); q.setString(2, by); q.setString(3, piece)
+    q.executeUpdate(): Unit
+  }
+
 object StagePlans:
   val MaxBytes: Int = 1024 * 1024
 
@@ -147,6 +155,19 @@ object StagePlans:
                    case Nil => ZIO.unit
                    case ps  => refuse(Status.BadRequest, s"That formation can't be saved: ${ps.mkString("; ")}.")
             _ <- plans.putSection(piece, cue, Some(s), me)
+          yield ()
+        }
+      ),
+      // The dancers' names, all at once: a blank name takes it away.
+      Method.PUT / "api" / "stage" / string("piece") / "names" -> handler((piece: String, r: Request) =>
+        editing("dance-blocking-names", r, piece) { me =>
+          for
+            b     <- plans.blocking(piece).someOrElseZIO(refuse(Status.Conflict, "Start this piece's formations first."))
+            names <- body[Map[String, String]](r, MaxBytes)
+            _     <- Blocking.nameProblems(b, names) match
+                       case Nil => ZIO.unit
+                       case ps  => refuse(Status.BadRequest, s"Those names can't be saved: ${ps.mkString("; ")}.")
+            _     <- plans.putNames(piece, Blocking.tidyNames(b, names), me)
           yield ()
         }
       ),

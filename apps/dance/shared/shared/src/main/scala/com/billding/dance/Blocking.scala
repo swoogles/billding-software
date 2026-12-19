@@ -47,8 +47,8 @@ final case class SectionSpots(spots: Map[String, List[Double]], counts: Int = 4,
   * cues, by id), some still empty. The stage map plays them as a StagePlan: each section's
   * formation is reached `counts` beats after the section starts.
   */
-final case class Blocking(stage: StageSize, teams: Map[String, List[Int]], sections: Map[String, SectionSpots] = Map.empty)
-    derives JsonCodec:
+final case class Blocking(stage: StageSize, teams: Map[String, List[Int]], sections: Map[String, SectionSpots] = Map.empty,
+    names: Map[String, String] = Map.empty) derives JsonCodec:
   def dancers: List[String] = teams.values.flatten.toList.sorted.map(_.toString)
 
   /** Every formation's moment in the song, in order: (when everyone starts walking to it, the
@@ -91,19 +91,32 @@ final case class Blocking(stage: StageSize, teams: Map[String, List[Int]], secti
         val hold = next.fold(0.0)(n => math.max(0, n._1 - from))
         (acc :+ Formation(name, hold, walk, spots), from + hold + walk)
       }
-      StagePlan(stage, teams, formations.toList)
+      StagePlan(stage, teams, formations.toList, names)
     }
 
 object Blocking:
   val Counts: List[Int] = List(2, 4, 8, 16)
   val MaxDancers = 60
+  val MaxDancerName = 24
+
+  /** Names as the leaders typed them, tidied: trimmed, blanks dropped, only for dancers in the piece. */
+  def tidyNames(b: Blocking, names: Map[String, String]): Map[String, String] =
+    val everyone = b.dancers.toSet
+    names.view.mapValues(_.trim).filter((d, n) => n.nonEmpty && everyone(d)).toMap
+
+  /** Why a set of names can't be saved, if it can't. */
+  def nameProblems(b: Blocking, names: Map[String, String]): List[String] =
+    List(
+      Option.when(names.keys.exists(d => !b.dancers.contains(d)))("a name is for a dancer who isn't in the piece"),
+      Option.when(names.values.exists(_.trim.length > MaxDancerName))(s"a name is at most $MaxDancerName characters"),
+    ).flatten
 
   /** Every section filled from an uploaded plan, as the stage stood when each section started. */
   def from(plan: StagePlan, sheet: CueSheet): Blocking =
     Blocking(plan.stage, plan.teams, sheet.cues.map { c =>
       val m = plan.at(c.at + 0.01)
       c.id -> SectionSpots(m.spots.map((d, p) => d -> List(p._1, p._2)))
-    }.toMap)
+    }.toMap, plan.names)
 
   /** A new piece's roster: each group (name, how many) numbered on from the one before, everyone
     * in rows across the stage in the first section.
@@ -170,4 +183,4 @@ object Blocking:
         && b.stage.wing >= 0 && b.stage.wing <= 10))("the stage size isn't sensible"),
       Option.when(b.sections.size > CueSheet.MaxCues)(s"at most ${CueSheet.MaxCues} sections"),
       Option.when(b.sections.keys.exists(k => k.isEmpty || k.length > 64))("a section has a bad id"),
-    ).flatten ++ b.sections.values.flatMap(sectionProblems(b, _)).toList.distinct
+    ).flatten ++ nameProblems(b, b.names) ++ b.sections.values.flatMap(sectionProblems(b, _)).toList.distinct

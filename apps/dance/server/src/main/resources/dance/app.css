@@ -317,3 +317,17 @@ body.editing-formations { overflow: hidden; }
 .video-loop-nudge, .video-loop-stop { min-width: 2.2rem; padding: 0 0.4rem; font-weight: 700; }
 .video-loop-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.9rem; text-align: center; }
 .video-loop-stop { margin-left: auto; }
+
+/* A dancer's name over their dot: one picked dancer in the editor, or "you" under a video. */
+.stage-name-tag { pointer-events: none; }
+.stage-name-tag.hidden { display: none; }
+.stage-name-pill { fill: #f5f5f7; stroke-width: 0.08; }
+.stage-name-text { fill: #111; font-size: 0.5px; font-weight: 700; }
+
+/* Naming the dancers. */
+.editor-names { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.6rem; }
+.editor-name { display: grid; grid-template-columns: 2rem 2.6rem 1fr; align-items: center; gap: 0.5rem; }
+.editor-name-dot { width: 1.8rem; height: 1.8rem; border-radius: 50%; display: grid; place-items: center;
+  color: #111; font-size: 0.8rem; font-weight: 700; }
+.editor-name-label { color: var(--muted); font-size: 0.9rem; }
+.editor-name input { width: 100%; min-width: 0; }

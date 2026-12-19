@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import zio.json.*
 import zio.test.*
 
 object BlockingSpec extends ZIOSpecDefault:
@@ -122,6 +123,20 @@ object BlockingSpec extends ZIOSpecDefault:
         Blocking.sectionProblems(b, at(0, 40)).nonEmpty,
         Blocking.sectionProblems(b, at(8.5, 0)).isEmpty, // in the wings is fine
         Blocking.sectionProblems(b, at(0, 0)).isEmpty,
+      )
+    },
+    test("dancers' names ride along to the stage map, and old saves without names still read") {
+      val b = Blocking(stage, teams, Map("a" -> at(0, 0)), names = Map("2" -> "Maya"))
+      val p = b.plan(sheet).get
+      val old = """{"stage":{"half_width":7,"half_depth":5,"wing":2},"teams":{"X":[1]},"sections":{}}""".fromJson[Blocking]
+      assertTrue(
+        p.nameOf("2").contains("Maya"), p.nameOf("1").isEmpty,
+        p.choice("2") == "Maya · O1 (#2)", p.choice("1") == "X1 (#1)",
+        old.map(_.names) == Right(Map.empty),
+        Blocking.tidyNames(b, Map("1" -> "  Sam ", "2" -> " ", "9" -> "Nobody")) == Map("1" -> "Sam"),
+        Blocking.nameProblems(b, Map("9" -> "Nobody")).nonEmpty,
+        Blocking.nameProblems(b, Map("1" -> "x" * 25)).nonEmpty,
+        Blocking.problems(b).isEmpty,
       )
     },
   )

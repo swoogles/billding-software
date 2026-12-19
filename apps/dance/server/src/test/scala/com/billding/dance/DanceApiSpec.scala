@@ -238,6 +238,9 @@ object DanceApiSpec extends ZIOSpecDefault:
           saved    <- call(r, Method.PUT, s"/api/stage/$p/sections/b", bill, verse, granted = true)
           seen     <- call(r, Method.GET, s"/api/stage/$p", ana)
           cleared  <- call(r, Method.DELETE, s"/api/stage/$p/sections/b", bill, "", granted = true)
+          badName  <- call(r, Method.PUT, s"/api/stage/$p/names", bill, """{"9":"Nobody"}""", granted = true)
+          dName    <- call(r, Method.PUT, s"/api/stage/$p/names", ana, """{"1":"Sam"}""")
+          named    <- call(r, Method.PUT, s"/api/stage/$p/names", bill, """{"1":" Sam ","2":""}""", granted = true)
         yield
           val plan = read(seen).plan.get
           assertTrue(
@@ -251,6 +254,10 @@ object DanceApiSpec extends ZIOSpecDefault:
             plan.at(11).spots("1") == (1.0, 0.0), // halfway through 4 counts at 120 bpm
             read(seen).blocking.map(_.sections.keySet).contains(Set("a", "b")),
             read(cleared).blocking.map(_.sections.keySet).contains(Set("a")),
+            badName._1 == Status.BadRequest, dName._1 == Status.Forbidden,
+            named._1 == Status.Ok, read(named).blocking.map(_.names).contains(Map("1" -> "Sam")),
+            read(named).plan.flatMap(_.nameOf("1")).contains("Sam"),
+            read(named).blocking.map(_.sections.keySet).contains(Set("a")),
           )
       })
     } @@ withDb,

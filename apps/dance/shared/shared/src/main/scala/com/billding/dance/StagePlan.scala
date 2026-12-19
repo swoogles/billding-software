@@ -7,7 +7,8 @@ import zio.json.*
   * the next one over `transition` seconds, from the start of the song. Positions are in stage
   * units from centre: `u` to the right as the audience sees it, `v` toward the audience.
   */
-final case class StagePlan(stage: StageSize, teams: Map[String, List[Int]], formations: List[Formation]) derives JsonCodec:
+final case class StagePlan(stage: StageSize, teams: Map[String, List[Int]], formations: List[Formation],
+    names: Map[String, String] = Map.empty) derives JsonCodec:
   /** Every dancer's number, in order. */
   val dancers: List[String] = teams.values.flatten.toList.sorted.map(_.toString)
 
@@ -17,6 +18,12 @@ final case class StagePlan(stage: StageSize, teams: Map[String, List[Int]], form
   /** What the group calls each dancer: their team and place in it ("X4", "O1"), as in Choreographic. */
   val label: Map[String, String] =
     teams.toList.flatMap((t, ns) => ns.sorted.zipWithIndex.map((n, i) => n.toString -> s"$t${i + 1}")).toMap
+
+  /** The name the leaders gave a dancer, if they gave one. */
+  def nameOf(d: String): Option[String] = names.get(d).map(_.trim).filter(_.nonEmpty)
+
+  /** How the list of dancers shows one: "Maya · X4 (#16)", or "X4 (#16)" without a name. */
+  def choice(d: String): String = nameOf(d).fold(s"${label(d)} (#$d)")(n => s"$n · ${label(d)} (#$d)")
 
   private val starts: Vector[Double] = formations.scanLeft(0.0)((t, f) => t + f.hold + f.transition).toVector
 
