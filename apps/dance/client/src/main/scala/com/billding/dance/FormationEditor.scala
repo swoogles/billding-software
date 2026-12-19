@@ -235,10 +235,11 @@ object FormationEditor:
           S.height := s"${2 * stage.half_depth}", S.cls := "stage-floor"),
         dancers.map(d => S.circle(S.cx := s"${s.spot(d)._1}", S.cy := s"${s.spot(d)._2}", S.r := "0.55", S.fill := StageMap.colour(teamOf(d)))))
 
-    val strip = Strip("Song sections",
-      blocking.signal.combineWith(cur.signal).map((b, i) => cues.toList.zipWithIndex.map((c, j) =>
-        Strip.card(c.name, time(c.at), j == i, !b.sections.contains(c.id), b.sections.get(c.id).map(mini), () => go(j)))),
-      cur.signal)
+    val strip = Strip("Song sections", blocking.signal.map(b => cues.toList.zipWithIndex.map((c, j) => (j, c, b.sections.get(c.id)))),
+      (j: Int, _: Cue, _: Option[SectionSpots]) => j, cur.signal) { (j, item) =>
+      val c = cues(j)
+      Strip.card(c.name, time(c.at), cur.signal.map(_ == j), item.map(_._3).distinct.map(_.map(mini)), () => go(j))
+    }
 
     val spots: Signal[Option[Spots]] = shown.signal.combineWith(section).map((sh, s) => sh.orElse(s.map(spotsOf)))
     val ghosts: Signal[List[(Double, Double, Boolean)]] =

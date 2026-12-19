@@ -10,9 +10,12 @@ import scala.scalajs.js
   * Build each card with `Strip.card`.
   */
 object Strip:
-  def apply(label: String, cards: Signal[List[HtmlElement]], current: Signal[Int]): HtmlElement =
+  /** One card per item, kept as the items change (only what changed is redrawn, so the row never
+    * loses its place); `key` says which item is which. Build each card with `Strip.card`.
+    */
+  def apply[A, K](label: String, items: Signal[List[A]], key: A => K, current: Signal[Int])(render: (K, Signal[A]) => HtmlElement): HtmlElement =
     div(cls := "strip", role := "list", aria.label := label,
-      children <-- cards,
+      children <-- items.split(key)((k, _, a) => render(k, a)),
       inContext(el => current.changes.delay(0) --> { i =>
         Option(el.ref.children(i)).foreach { c =>
           val smooth = !dom.window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -22,13 +25,15 @@ object Strip:
       }),
     )
 
-  /** One card: `picture` on top, then its title and a small second line. `empty` draws it dashed,
-    * for a part that has nothing in it yet.
+  /** One card: `picture` on top (None draws it dashed with a +, for a part with nothing in it
+    * yet), then its title and a small second line.
     */
-  def card(title: String, detail: String, current: Boolean, empty: Boolean, picture: Modifier[HtmlElement], pick: () => Unit): HtmlElement =
-    button(typ := "button", role := "listitem", cls := "strip-card", cls("current") := current, cls("empty") := empty,
-      aria.label := (if empty then s"$title, empty" else title), aria.current := (if current then "true" else "false"),
-      div(cls := "strip-picture", if empty then span(cls := "strip-plus", "+") else picture),
+  def card(title: String, detail: String, current: Signal[Boolean], picture: Signal[Option[Element]], pick: () => Unit): HtmlElement =
+    val empty = picture.map(_.isEmpty)
+    button(typ := "button", role := "listitem", cls := "strip-card", cls("current") <-- current, cls("empty") <-- empty,
+      aria.label <-- empty.map(e => if e then s"$title, empty" else title),
+      aria.current <-- current.map(c => if c then "true" else "false"),
+      div(cls := "strip-picture", child <-- picture.map(_.getOrElse(span(cls := "strip-plus", "+")))),
       span(cls := "strip-title", title), span(cls := "strip-detail", detail),
       onClick --> (_ => pick()))
 
