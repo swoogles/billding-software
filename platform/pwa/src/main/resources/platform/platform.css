@@ -182,3 +182,50 @@ input.switch:checked::after { transform: translateX(1.25rem); }
 .bottom-tab-create:active .bottom-tab-create-icon { transform: scale(0.95); }
 body:has(.bottom-tabs) main { padding-bottom: calc(5.5rem + var(--safe-bottom)); }
 body:has(.bottom-tabs) .undo-host { bottom: calc(5rem + var(--safe-bottom)); }
+
+/* Trackpad (platform/client): slide anywhere to move what's picked; faint arrows mark the nudge edges. */
+.trackpad { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem;
+  min-height: 7.5rem; border-radius: 16px; border: 1px dashed color-mix(in srgb, var(--muted) 55%, transparent); color: var(--muted);
+  text-align: center; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: repeating-linear-gradient(0deg, transparent 0 31px, color-mix(in srgb, var(--line) 50%, transparent) 31px 32px),
+    repeating-linear-gradient(90deg, transparent 0 31px, color-mix(in srgb, var(--line) 50%, transparent) 31px 32px), var(--surface); }
+.trackpad.live { border-style: solid; border-color: var(--accent); }
+.trackpad > :not(.trackpad-edge) { pointer-events: none; }
+.trackpad-edge { position: absolute; font-size: 1.1rem; line-height: 1; color: color-mix(in srgb, var(--muted) 70%, transparent); pointer-events: none; }
+.trackpad-edge.left { left: 0.5rem; top: 50%; transform: translateY(-50%); }
+.trackpad-edge.right { right: 0.5rem; top: 50%; transform: translateY(-50%); }
+.trackpad-edge.up { top: 0.35rem; left: 50%; transform: translateX(-50%); }
+.trackpad-edge.down { bottom: 0.35rem; left: 50%; transform: translateX(-50%); }
+
+/* Nearest.Chooser (platform/client): which of the things under the finger. */
+.chooser { position: absolute; z-index: 5; display: flex; gap: 0.35rem; padding: 0.35rem; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  transform: translate(-50%, calc(-100% - 10px)); }
+.chooser-option { min-width: var(--tap); min-height: 2.5rem; padding: 0 0.5rem; border-radius: 10px; border: 2px solid transparent;
+  font: inherit; font-weight: 700; cursor: pointer; }
+.chooser-option.on { border-color: var(--fg); }
+
+/* Strip (platform/client): a snapping row of cards, the current one outlined; an empty one is dashed. */
+.strip { display: flex; gap: 0.5rem; overflow-x: auto; padding: 0.35rem 0 0.5rem; scroll-snap-type: x proximity; scrollbar-width: none; }
+.strip::-webkit-scrollbar { display: none; }
+.strip-card { flex: none; width: 5.4rem; padding: 0.25rem; border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--fg); font: inherit; text-align: left; scroll-snap-align: center; cursor: pointer; }
+.strip-card.current { border: 2px solid var(--accent); padding: calc(0.25rem - 1px); }
+.strip-card.empty { border-style: dashed; background: transparent; }
+.strip-picture { display: grid; place-items: center; min-height: 2.6rem; border-radius: 6px; overflow: hidden; }
+.strip-picture > * { display: block; width: 100%; height: auto; }
+.strip-plus { font-size: 1.4rem; color: var(--muted); text-align: center; }
+.strip-title { display: block; margin-top: 0.2rem; font-size: 0.75rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip-detail { display: block; font-size: 0.7rem; color: var(--muted); }
+
+/* Stepper (platform/client): ‹ label ›. */
+.stepper { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.stepper-arrow { min-width: var(--tap); padding: 0; font-size: 1.2rem; }
+.stepper-label { flex: 1; min-width: 4.5rem; text-align: center; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Toast (platform/client): a moment's message near the top. */
+.toast { position: fixed; left: 50%; top: calc(4rem + var(--safe-top)); z-index: 60; transform: translateX(-50%); max-width: 90vw;
+  padding: 0.4rem 0.9rem; border-radius: 999px; background: var(--fg); color: var(--bg); font-size: 0.9rem;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.toast.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }

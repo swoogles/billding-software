@@ -31,7 +31,7 @@ object Api:
         ++ Videos.routes(videos, leaders, storage)
         ++ Todos.routes(Todos(ds), leaders)
         ++ CueSheets.routes(CueSheets(ds), Songs(ds), leaders)
-        ++ StagePlans.routes(StagePlans(ds), leaders)
+        ++ StagePlans.routes(StagePlans(ds), CueSheets(ds), leaders)
         ++ Leaders.routes(leaders)
         ++ DanceApp.web.routes
       // Note who signs in, so the admin can pick leaders from a list.

@@ -18,7 +18,26 @@ object StageMap:
   private def stored(key: String) = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
   private def store(key: String, value: String) = Try(dom.window.localStorage.setItem(key, value)): Unit
 
-  private val Colours = Map("X" -> "#4FC3F7", "O" -> "#FFB74D")
+  val Colours = Map("X" -> "#4FC3F7", "O" -> "#FFB74D")
+  def colour(team: String): String = Colours.getOrElse(team, "#FFFFFF")
+
+  /** The SVG box that fits the stage, its wings and the audience label. */
+  def viewBox(st: StageSize): String = s"${-st.half_width - st.wing} ${-st.half_depth - 0.3} ${2 * (st.half_width + st.wing)} ${2 * st.half_depth + 1.4}"
+
+  /** The wings, the stage and its grid, then which way the audience is. */
+  def floor(st: StageSize): List[SvgElement] =
+    val S = svg
+    val (w, d, wing) = (st.half_width, st.half_depth, st.wing)
+    def grid(cross: Boolean, at: Double, from: Double, to: Double) =
+      val kind = if at == 0 then "stage-centre" else "stage-grid"
+      if cross then S.line(S.x1 := s"$at", S.x2 := s"$at", S.y1 := s"$from", S.y2 := s"$to", S.cls := kind)
+      else S.line(S.y1 := s"$at", S.y2 := s"$at", S.x1 := s"$from", S.x2 := s"$to", S.cls := kind)
+    List(
+      S.rect(S.x := s"${-w - wing}", S.y := s"${-d}", S.width := s"${2 * (w + wing)}", S.height := s"${2 * d}", S.cls := "stage-wing"),
+      S.rect(S.x := s"${-w}", S.y := s"${-d}", S.width := s"${2 * w}", S.height := s"${2 * d}", S.cls := "stage-floor"),
+    ) ++ (math.ceil(-w).toInt to math.floor(w).toInt).map(i => grid(cross = true, i, -d, d))
+      ++ (math.ceil(-d).toInt to math.floor(d).toInt).map(i => grid(cross = false, i, -w, w))
+      :+ S.text(S.x := "0", S.y := s"${d + 0.8}", S.cls := "stage-audience", S.textAnchor := "middle", "audience")
 
   /** `clock`: seconds into the song right now, or None when there's nothing to follow. It's read on
     * every frame while the map is on screen, so the dots move smoothly even at half speed.
@@ -48,6 +67,8 @@ object StageMap:
           case Left(e)  => problem.set(Some(s"Formations not uploaded: $e"))
       }
 
+    def edit(): Unit = FormationEditor.open(piece, () => load())
+
     def uploader(label: String): HtmlElement =
       val pick = input(typ := "file", accept := ".json,application/json", display := "none",
         onChange.mapToFiles --> (_.headOption.foreach(upload)))
@@ -58,40 +79,31 @@ object StageMap:
       onMountUnmountCallback(_ => { load(); tick() }, _ => dom.window.cancelAnimationFrame(frame)),
       child <-- sheet.signal.map {
         case None => emptyNode
-        case Some(StageSheet(_, None, edit)) =>
-          if edit then div(cls := "stage-empty",
-            Text.hint("Upload this piece's formations (piece.flat.numbered.json from dance-formations) to show the stage here, in step."),
-            span(uploader("Upload formations"), a(href := "/stage-sheet.pdf", target := "_blank", cls := "stage-print", "Print a stage sheet")))
+        case Some(StageSheet(_, None, canEdit, _)) =>
+          if canEdit then div(cls := "stage-empty",
+            Text.hint("Give each section of the song a formation, and the stage shows here, in step."),
+            span(Button(cls := "small", "Make formations", onClick --> (_ => edit())),
+              a(href := "/stage-sheet.pdf", target := "_blank", cls := "stage-print", "Print a stage sheet")),
+            span(Text.muted("Or upload piece.flat.numbered.json from dance-formations:"), uploader("Upload a file")))
           else emptyNode
-        case Some(StageSheet(_, Some(plan), edit)) => drawn(plan, edit, now.signal, me, v => { me.set(v); store(meKey(piece), v) }, uploader)
+        case Some(StageSheet(_, Some(plan), canEdit, _)) => drawn(plan, canEdit, now.signal, me, v => { me.set(v); store(meKey(piece), v) }, () => edit())
       },
       child.maybe <-- problem.signal.map(_.map(m => Text.error(m))),
     )
 
-  private def drawn(plan: StagePlan, edit: Boolean, now: Signal[Double], me: Var[String], pick: String => Unit,
-      uploader: String => HtmlElement): HtmlElement =
+  private def drawn(plan: StagePlan, canEdit: Boolean, now: Signal[Double], me: Var[String], pick: String => Unit,
+      edit: () => Unit): HtmlElement =
     val S = svg
-    val st = plan.stage
-    val (w, d, wing) = (st.half_width, st.half_depth, st.wing)
     val moment = now.map(plan.at)
-    def grid(cross: Boolean, at: Double, from: Double, to: Double) =
-      val kind = if at == 0 then "stage-centre" else "stage-grid"
-      if cross then S.line(S.x1 := s"$at", S.x2 := s"$at", S.y1 := s"$from", S.y2 := s"$to", S.cls := kind)
-      else S.line(S.y1 := s"$at", S.y2 := s"$at", S.x1 := s"$from", S.x2 := s"$to", S.cls := kind)
     div(
-      S.svg(S.cls := "stage", S.viewBox := s"${-w - wing} ${-d - 0.3} ${2 * (w + wing)} ${2 * d + 1.4}",
+      S.svg(S.cls := "stage", S.viewBox := viewBox(plan.stage),
         S.role := "img", S.svgAttr("aria-label", com.raquo.laminar.codecs.StringAsIsCodec, None) := "The stage, seen from the audience",
-        // Wings, then the stage and its grid, then which way the audience is.
-        S.rect(S.x := s"${-w - wing}", S.y := s"${-d}", S.width := s"${2 * (w + wing)}", S.height := s"${2 * d}", S.cls := "stage-wing"),
-        S.rect(S.x := s"${-w}", S.y := s"${-d}", S.width := s"${2 * w}", S.height := s"${2 * d}", S.cls := "stage-floor"),
-        (math.ceil(-w).toInt to math.floor(w).toInt).map(i => grid(cross = true, i, -d, d)),
-        (math.ceil(-d).toInt to math.floor(d).toInt).map(i => grid(cross = false, i, -w, w)),
-        S.text(S.x := "0", S.y := s"${d + 0.8}", S.cls := "stage-audience", S.textAnchor := "middle", "audience"),
+        floor(plan.stage),
         plan.dancers.map { n =>
           val mine = me.signal.map(_ == n)
           S.g(S.cls := "stage-dancer", S.cls("me") <-- mine,
             S.transform <-- moment.map(_.spots(n)).map((u, v) => s"translate($u $v)"),
-            S.circle(S.r <-- mine.map(if _ then "0.55" else "0.4"), S.fill := Colours.getOrElse(plan.teamOf(n), "#FFFFFF")),
+            S.circle(S.r <-- mine.map(if _ then "0.55" else "0.4"), S.fill := colour(plan.teamOf(n))),
             S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n),
           )
         },
@@ -103,7 +115,6 @@ object StageMap:
           plan.dancers.map(n => option(value := n, s"${plan.label(n)} (#$n)", selected := me.now() == n)),
           onChange.mapToValue --> pick,
         ),
-        Option.when(edit)(span(uploader("Replace formations"),
-          a(href := "/stage-sheet.pdf", target := "_blank", cls := "stage-print", "Print a stage sheet"))),
+        Option.when(canEdit)(Button(cls := "small", "Edit formations", onClick --> (_ => edit()))),
       ),
     )

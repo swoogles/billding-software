@@ -71,5 +71,9 @@ final case class Formation(name: String, hold: Double, transition: Double, dance
     note: Option[String] = None) derives JsonCodec:
   def spot(d: String): (Double, Double) = dancers.get(d).collect { case List(u, v) => (u, v) }.getOrElse((0.0, 0.0))
 
-/** A piece's plan as the page gets it, and whether this person may replace it. */
-final case class StageSheet(piece: String, plan: Option[StagePlan], canEdit: Boolean) derives JsonCodec
+/** A piece's formations as the page gets them: `plan` is what the stage map plays (the leaders'
+  * per-section formations when there are any, else an uploaded file), `blocking` what the editor
+  * edits, and whether this person may edit them.
+  */
+final case class StageSheet(piece: String, plan: Option[StagePlan], canEdit: Boolean, blocking: Option[Blocking] = None)
+    derives JsonCodec

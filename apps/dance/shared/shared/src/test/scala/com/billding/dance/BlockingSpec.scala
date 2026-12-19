@@ -1,0 +1,64 @@
+package com.billding.dance
+
+import zio.test.*
+
+object BlockingSpec extends ZIOSpecDefault:
+  private val stage = StageSize(7, 5, 2)
+  private val teams = Map("X" -> List(1), "O" -> List(2))
+  private def at(u1: Double, u2: Double, counts: Int = 4) = SectionSpots(Map("1" -> List(u1, 0), "2" -> List(u2, 1)), counts)
+  // 120 bpm: a count is half a second.
+  private val sheet = CueSheet(List(Cue("a", "Intro", 0), Cue("b", "Verse", 10), Cue("c", "Chorus", 20), Cue("d", "End", 30)), bpm = 120)
+
+  def spec = suite("Formations by section")(
+    test("each section's formation is reached its counts after the section starts; empty ones are skipped") {
+      val b = Blocking(stage, teams, Map("a" -> at(0, 0), "b" -> at(4, -4, counts = 4), "d" -> at(-2, 2, counts = 8)))
+      val p = b.plan(sheet).get
+      assertTrue(
+        p.formations.map(_.name) == List("Intro", "Verse", "End"),
+        p.at(9.9).spots("1") == (0.0, 0.0),
+        p.at(11).spots("1") == (2.0, 0.0), // halfway through 4 counts = 2 s
+        p.at(12).spots("1") == (4.0, 0.0),
+        p.at(29).spots("1") == (4.0, 0.0), // Chorus is empty: they hold Verse
+        p.at(32).spots("2") == (-1.0, 1.0),
+        p.at(35).spots("2") == (2.0, 1.0),
+      )
+    },
+    test("a walk longer than its section is cut short so it arrives in time") {
+      val tight = CueSheet(List(Cue("a", "A", 0), Cue("b", "B", 10), Cue("c", "C", 11)), bpm = 120)
+      val p = Blocking(stage, teams, Map("a" -> at(0, 0), "b" -> at(4, 0, counts = 16), "c" -> at(0, 0, counts = 2))).plan(tight).get
+      assertTrue(p.at(11).spots("1") == (4.0, 0.0), p.at(12).spots("1") == (0.0, 0.0))
+    },
+    test("nothing to play until a section has a formation") {
+      assertTrue(Blocking(stage, teams).plan(sheet).isEmpty)
+    },
+    test("mirror, swap and move keep the dancers they don't touch") {
+      val s = at(3, -1)
+      assertTrue(
+        s.mirrored(List("1")).spot("1") == (-3.0, 0.0), s.mirrored(List("1")).spot("2") == (-1.0, 1.0),
+        s.swapped("1", "2").spot("1") == (-1.0, 1.0),
+        s.moved(List("2"), 0.5, -0.5).spot("2") == (-0.5, 0.5), s.moved(List("2"), 0.5, -0.5).spot("1") == (3.0, 0.0),
+      )
+    },
+    test("an uploaded plan fills every section; a new roster fills the first") {
+      val up = StagePlan(stage, teams, List(Formation("One", 15, 0, Map("1" -> List(1, 1), "2" -> List(2, 2))),
+        Formation("Two", 30, 0, Map("1" -> List(-1, -1), "2" -> List(-2, -2)))))
+      val from = Blocking.from(up, sheet)
+      val fresh = Blocking.start(stage, 12, 6, sheet.cues.headOption)
+      assertTrue(
+        from.sections.keySet == Set("a", "b", "c", "d"),
+        from.sections("b").spot("1") == (1.0, 1.0), from.sections("c").spot("1") == (-1.0, -1.0),
+        fresh.dancers.size == 18, fresh.sections.keySet == Set("a"),
+        fresh.sections("a").spots.values.map(_.toList).toSet.size == 18,
+        Blocking.problems(fresh).isEmpty,
+      )
+    },
+    test("a section that leaves someone out, or puts them off the stage, is refused") {
+      val b = Blocking(stage, teams)
+      assertTrue(
+        Blocking.sectionProblems(b, SectionSpots(Map("1" -> List(0, 0)))).nonEmpty,
+        Blocking.sectionProblems(b, at(0, 40)).nonEmpty,
+        Blocking.sectionProblems(b, at(8.5, 0)).isEmpty, // in the wings is fine
+        Blocking.sectionProblems(b, at(0, 0)).isEmpty,
+      )
+    },
+  )

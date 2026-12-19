@@ -220,6 +220,40 @@ object DanceApiSpec extends ZIOSpecDefault:
           )
       })
     } @@ withDb,
+    test("leaders make formations a section at a time; the stage map plays them in song order") {
+      ZIO.scoped(routes.flatMap { r =>
+        val p     = Butte.Disco
+        val cues  = """{"cues":[{"id":"a","name":"Intro","at":0},{"id":"b","name":"Verse","at":10}],"bpm":120,"firstBeat":0,"leadIn":4}"""
+        val start = """{"stage":{"half_width":7,"half_depth":5,"wing":2},"teams":{"X":[1],"O":[2]},
+          |"sections":{"a":{"spots":{"1":[-1,0],"2":[1,0]},"counts":4}}}""".stripMargin
+        val verse = """{"spots":{"1":[3,0],"2":[-3,0]},"counts":4}"""
+        def read(x: (Status, String)) = x._2.fromJson[StageSheet].toOption.get
+        for
+          _        <- call(r, Method.PUT, s"/api/music/$p", bill, cues, granted = true)
+          early    <- call(r, Method.PUT, s"/api/stage/$p/sections/b", bill, verse, granted = true)
+          dancer   <- call(r, Method.PUT, s"/api/stage/$p/blocking", ana, start)
+          started  <- call(r, Method.PUT, s"/api/stage/$p/blocking", bill, start, granted = true)
+          offStage <- call(r, Method.PUT, s"/api/stage/$p/sections/b", bill, """{"spots":{"1":[0,40],"2":[0,0]},"counts":4}""", granted = true)
+          missing  <- call(r, Method.PUT, s"/api/stage/$p/sections/b", bill, """{"spots":{"1":[0,0]},"counts":4}""", granted = true)
+          saved    <- call(r, Method.PUT, s"/api/stage/$p/sections/b", bill, verse, granted = true)
+          seen     <- call(r, Method.GET, s"/api/stage/$p", ana)
+          cleared  <- call(r, Method.DELETE, s"/api/stage/$p/sections/b", bill, "", granted = true)
+        yield
+          val plan = read(seen).plan.get
+          assertTrue(
+            early._1 == Status.Conflict,
+            dancer._1 == Status.Forbidden,
+            started._1 == Status.Ok, read(started).plan.map(_.formations.map(_.name)).contains(List("Intro")),
+            offStage._1 == Status.BadRequest, offStage._2.contains("off the stage"),
+            missing._1 == Status.BadRequest,
+            saved._1 == Status.Ok,
+            !read(seen).canEdit, plan.formations.map(_.name) == List("Intro", "Verse"),
+            plan.at(11).spots("1") == (1.0, 0.0), // halfway through 4 counts at 120 bpm
+            read(seen).blocking.map(_.sections.keySet).contains(Set("a", "b")),
+            read(cleared).blocking.map(_.sections.keySet).contains(Set("a")),
+          )
+      })
+    } @@ withDb,
     test("a piece's leaders upload its formations; signed-in dancers read them") {
       ZIO.scoped(routes.flatMap { r =>
         val path = s"/api/stage/${Butte.Uprising}"
@@ -239,7 +273,7 @@ object DanceApiSpec extends ZIOSpecDefault:
           val read = after._2.fromJson[StageSheet].toOption.get
           assertTrue(
             anon._1 == Status.Unauthorized,
-            before._2.fromJson[StageSheet].toOption.get == StageSheet(Butte.Uprising, None, canEdit = false),
+            before._2.fromJson[StageSheet].toOption.get == StageSheet(Butte.Uprising, None, canEdit = false, None),
             dancer._1 == Status.Forbidden,
             garbage._1 == Status.BadRequest, garbage._2.contains("piece.flat.numbered.json"),
             saved._1 == Status.Ok,
