@@ -290,9 +290,9 @@ object FormationEditor:
         val next = if sectionAt(i).exists(_.parts.size > p + 1) then letter(p + 1)
           else filledAfter(i).fold("")(j => s"where ${cues(j).name} starts")
         List(
-          ("Spread into grid", "Number order, evenly spaced", Some(Blocking.grid(stage, dancers)), "Spread into a grid"),
           ("Copy previous", before(i, p).fold("Nothing before it")(_ => prev),
             before(i, p).map(_.spots), s"Copied $prev"),
+          ("Spread into grid", "Number order, evenly spaced", Some(Blocking.grid(stage, dancers)), "Spread into a grid"),
           ("Copy next", after(i, p).fold("Nothing after it")(_ => next), after(i, p).map(_.spots), s"Copied $next"),
         )
       }
@@ -481,9 +481,19 @@ object FormationEditor:
           })
         },
         a(href := "/stage-sheet.pdf", target := "_blank", "Print a stage sheet")),
-      Sheet("Start over", starting.signal, () => starting.set(false),
+      Sheet("This formation", starting.signal, () => starting.set(false),
         p(cls := "editor-restart-for", child.text <-- cur.signal.combineWith(section, part.signal).map((i, s, p) =>
           (if s.exists(_.parts.size > 1) then s"${cues(i).name}, formation ${letter(p)}" else cues(i).name) + " · Undo brings the old one back")),
-        restartButtons()).amend(cls := "editor-restart-sheet"),
+        restartButtons(),
+        child.maybe <-- part.signal.map(p => Option.when(p > 0)(
+          button(typ := "button", cls := "editor-restart editor-remove",
+            div(cls := "editor-restart-picture", span("✕")),
+            span(cls := "editor-restart-title", s"Remove formation ${letter(p)}"),
+            span(cls := "editor-restart-detail", s"Delete it from ${cue.name}"),
+            onClick --> { _ =>
+              stop(); starting.set(false)
+              change(cue.id, _.map(_.withoutPart(p))); goPart(p - 1)
+              toast.show(s"Removed ${letter(p)} (Undo brings it back)")
+            })))).amend(cls := "editor-restart-sheet"),
       toast.view,
     )

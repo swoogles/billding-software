@@ -237,6 +237,10 @@ body.editing-formations { overflow: hidden; }
   padding: 0.45rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .editor-restarts.row .editor-restart-title { font-size: 0.8rem; line-height: 1.2; }
 .editor-restarts.row .editor-restart-detail { font-size: 0.7rem; white-space: normal; line-height: 1.2; }
+.editor-remove { margin-top: 0.75rem; width: 100%; }
+.editor-remove .editor-restart-picture { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 0.5rem;
+  color: var(--danger, #c0392b); background: color-mix(in srgb, var(--danger, #c0392b) 10%, transparent); font-size: 1.25rem; }
+.editor-remove .editor-restart-title { color: var(--danger, #c0392b); }
 .editor-restart-for { margin: 0 0 0.25rem; color: var(--muted); font-size: 0.85rem; }
 .editor-subs .strip-card { position: relative; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .editor-more { position: absolute; top: 2px; right: 2px; width: 1.1rem; height: 1.1rem; border-radius: 50%; display: grid; place-items: center;
