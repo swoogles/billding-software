@@ -90,6 +90,15 @@ object BlockingSpec extends ZIOSpecDefault:
         Groups.nextName(List("A", "b")) == "C",
       )
     },
+    test("a moment in the song finds its section and the formation up then") {
+      // Sections a 0s, b 10s, c 20s, d 30s at 120 bpm; b has formations at its start and 8 counts (4 s) in.
+      val b = Blocking(stage, teams, Map("b" -> at(0, 0).copy(subs = List(Sub(8, at(1, 1).spots)))))
+      assertTrue(
+        b.whereAt(sheet, -1).isEmpty, b.whereAt(sheet, 5).contains((0, 0)),
+        b.whereAt(sheet, 12).contains((1, 0)), b.whereAt(sheet, 14).contains((1, 1)), b.whereAt(sheet, 19.9).contains((1, 1)),
+        b.whereAt(sheet, 25).contains((2, 0)), b.whereAt(sheet, 99).contains((3, 0)),
+      )
+    },
     test("the grid puts everyone in number order, 1 at the back left, apart and on the stage") {
       val roster = (1 to 18).map(_.toString).toList.reverse
       val g      = Blocking.grid(stage, roster)

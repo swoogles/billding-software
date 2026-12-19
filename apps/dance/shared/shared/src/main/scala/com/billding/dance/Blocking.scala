@@ -63,6 +63,19 @@ final case class Blocking(stage: StageSize, teams: Map[String, List[Int]], secti
         .filter(_._1 < end - 0.01)
     }
 
+  /** Which section (its place in song order) and which of its formations is up `t` seconds into
+    * the song: the last to have started. None before the first section.
+    */
+  def whereAt(sheet: CueSheet, t: Double): Option[(Int, Int)] =
+    val cues = sheet.cues.sortBy(_.at)
+    Option(cues.lastIndexWhere(_.at <= t + 0.01)).filter(_ >= 0).map { i =>
+      val end = cues.lift(i + 1).fold(Double.PositiveInfinity)(_.at)
+      (i, sections.get(cues(i).id).fold(0)(s => s.parts.lastIndexWhere { p =>
+        val at = cues(i).at + p.at * sheet.beat
+        at <= t + 0.01 && at < end - 0.01
+      }.max(0)))
+    }
+
   /** The formations in song order, as the stage map plays them, or None while every section is empty. */
   def plan(sheet: CueSheet): Option[StagePlan] =
     val ms = moments(sheet)

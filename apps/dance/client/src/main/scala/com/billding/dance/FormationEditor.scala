@@ -38,18 +38,20 @@ object FormationEditor:
   /** The song, where the page has one: the editor pauses it on opening, and plays a section while previewing. */
   final case class Sound(pause: () => Unit, playFrom: Double => Unit, now: () => Option[Double])
 
-  /** Opens the editor over the whole page; `closed` runs when the leader is done. */
-  def open(piece: String, closed: () => Unit, sound: Option[Sound] = None): Unit =
+  /** Opens the editor over the whole page; `closed` runs when the leader is done. `at`: seconds into
+    * the song that a video or the music was showing, to open on the formation up then.
+    */
+  def open(piece: String, closed: () => Unit, sound: Option[Sound] = None, at: Option[Double] = None): Unit =
     if dom.document.querySelector(".editor") == null then
       sound.foreach(_.pause())
-      show(piece, closed, sound)
+      show(piece, closed, sound, at)
 
-  private def show(piece: String, closed: () => Unit, sound: Option[Sound]): Unit =
+  private def show(piece: String, closed: () => Unit, sound: Option[Sound], at: Option[Double]): Unit =
     val host = dom.document.createElement("div")
     dom.document.body.appendChild(host)
     dom.document.body.classList.add("editing-formations")
     var flush: () => Unit = () => ()
-    lazy val root: RootNode = render(host, view(piece, sound, f => flush = f, () => {
+    lazy val root: RootNode = render(host, view(piece, sound, at, f => flush = f, () => {
       flush()
       root.unmount(); host.parentNode.removeChild(host)
       dom.document.body.classList.remove("editing-formations")
@@ -57,7 +59,7 @@ object FormationEditor:
     }))
     root: Unit
 
-  private def view(piece: String, sound: Option[Sound], onFlush: (() => Unit) => Unit, close: () => Unit): HtmlElement =
+  private def view(piece: String, sound: Option[Sound], at: Option[Double], onFlush: (() => Unit) => Unit, close: () => Unit): HtmlElement =
     val name  = Butte.piece(piece).map(_.name).getOrElse(piece)
     val state = Var(Option.empty[Either[String, (StageSheet, MusicSheet)]])
     val again = Var(false)                    // the leaders asked to set the piece up from scratch
@@ -80,7 +82,7 @@ object FormationEditor:
             case None => starting(piece, name, sheet, music, close, sheet.blocking,
               Option.when(redo)(() => { state.set(None); again.set(false); load() }),
               s => { state.set(Some(Right((s, music)))); again.set(false) })
-            case Some(b) => editing(piece, name, b, music.sheet, sound, f => { flushNow = f; onFlush(f) }, close,
+            case Some(b) => editing(piece, name, b, music.sheet, sound, at, f => { flushNow = f; onFlush(f) }, close,
               () => { flushNow(); again.set(true) })
       },
     )
@@ -147,7 +149,8 @@ object FormationEditor:
       child.maybe <-- problem.signal.map(_.map(Text.error(_))),
     ))
 
-  private def editing(piece: String, name: String, start: Blocking, sheet: CueSheet, sound: Option[Sound], onFlush: (() => Unit) => Unit,
+  private def editing(piece: String, name: String, start: Blocking, sheet: CueSheet, sound: Option[Sound], at: Option[Double],
+      onFlush: (() => Unit) => Unit,
       close: () => Unit, startOver: () => Unit): HtmlElement =
     val S        = svg
     val cues     = sheet.cues.sortBy(_.at).toVector
@@ -156,12 +159,14 @@ object FormationEditor:
     val colourOf = StageMap.colours(start.teams)
     val nameOf   = start.teams.toList.flatMap((t, ns) => ns.sorted.zipWithIndex.map((n, i) => n.toString -> s"$t${i + 1}")).toMap
     val blocking = Var(start)
-    val cur      = Var(cues.indexWhere(c => start.sections.contains(c.id)).max(0))
+    // Where the video or song was when the leader tapped Edit, else the first section with a formation.
+    val opening  = at.flatMap(start.whereAt(sheet, _))
+    val cur      = Var(opening.fold(cues.indexWhere(c => start.sections.contains(c.id)).max(0))(_._1))
     val picked   = Var(List.empty[String])
     val shown    = Var(Option.empty[Spots])   // mid-slide or mid-preview
     val from     = Var(Option.empty[Spots])   // where the picked dancers were when the finger landed
     val pivot    = Var(Option.empty[(Double, Double)])   // what two fingers turn around, while they do
-    val part     = Var(0)                     // which of the section's formations: 0 its own, then b, c…
+    val part     = Var(opening.fold(0)(_._2))  // which of the section's formations: 0 its own, then b, c…
     val settings = Var(loadSettings)
     val open     = Var(false)                 // the settings sheet
     val starting = Var(false)                 // the sheet for starting a formation over

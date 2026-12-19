@@ -73,7 +73,7 @@ object StageMap:
           case Left(e)  => problem.set(Some(s"Formations not uploaded: $e"))
       }
 
-    def edit(): Unit = FormationEditor.open(piece, () => load(), sound)
+    def edit(): Unit = FormationEditor.open(piece, () => load(), sound, clock())
 
     def uploader(label: String): HtmlElement =
       val pick = input(typ := "file", accept := ".json,application/json", display := "none",
