@@ -61,7 +61,7 @@ object StageMap:
         case Some(StageSheet(_, None, edit)) =>
           if edit then div(cls := "stage-empty",
             Text.hint("Upload this piece's formations (piece.flat.numbered.json from dance-formations) to show the stage here, in step."),
-            uploader("Upload formations"))
+            span(uploader("Upload formations"), a(href := "/stage-sheet.pdf", target := "_blank", cls := "stage-print", "Print a stage sheet")))
           else emptyNode
         case Some(StageSheet(_, Some(plan), edit)) => drawn(plan, edit, now.signal, me, v => { me.set(v); store(meKey(piece), v) }, uploader)
       },
@@ -103,6 +103,7 @@ object StageMap:
           plan.dancers.map(n => option(value := n, s"${plan.label(n)} (#$n)", selected := me.now() == n)),
           onChange.mapToValue --> pick,
         ),
-        Option.when(edit)(uploader("Replace formations")),
+        Option.when(edit)(span(uploader("Replace formations"),
+          a(href := "/stage-sheet.pdf", target := "_blank", cls := "stage-print", "Print a stage sheet"))),
       ),
     )

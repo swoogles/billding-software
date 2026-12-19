@@ -234,6 +234,7 @@ object DanceApiSpec extends ZIOSpecDefault:
           saved   <- call(r, Method.PUT, path, bill, file, granted = true)
           after   <- call(r, Method.GET, path, ana)
           other   <- call(r, Method.GET, s"/api/stage/${Butte.Disco}", ana)
+          sheet   <- call(r, Method.GET, "/stage-sheet.pdf", None)
         yield
           val read = after._2.fromJson[StageSheet].toOption.get
           assertTrue(
@@ -245,6 +246,7 @@ object DanceApiSpec extends ZIOSpecDefault:
             !read.canEdit, read.plan.map(_.formations.map(_.name)).contains(List("Open", "Close")),
             read.plan.get.at(5).spots("1") == (-0.5, 0.5),
             other._2.fromJson[StageSheet].toOption.get.plan.isEmpty,
+            sheet._1 == Status.Ok, sheet._2.startsWith("%PDF"),
           )
       })
     } @@ withDb,

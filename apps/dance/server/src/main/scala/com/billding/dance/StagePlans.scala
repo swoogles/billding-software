@@ -42,6 +42,10 @@ object StagePlans:
       ZIO.fromOption(Butte.piece(piece)).orElse(refuse(Status.NotFound, s"There's no piece called $piece."))
 
     Routes(
+      // The printable sheet for drawing formations by hand (tools/stage_sheet.py makes it).
+      Method.GET / "stage-sheet.pdf" -> handler(
+        com.billding.platform.pwa.WebApp.resource("dance", "stage-sheet.pdf", MediaType.application.pdf,
+          Header.Custom("Content-Disposition", "inline; filename=\"stage-sheet.pdf\""))),
       Method.GET / "api" / "stage" / string("piece") -> handler((piece: String, r: Request) =>
         as("dance-stage", r, "Sign in to see the formations.") { _ =>
           for

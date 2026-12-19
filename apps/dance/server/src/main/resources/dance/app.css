@@ -194,3 +194,4 @@ label.button.disabled { opacity: 0.6; pointer-events: none; }
 .stage-formation { flex: 1; min-width: 8rem; font-weight: 600; }
 .stage-empty { display: grid; gap: 0.4rem; justify-items: start; }
 .stage-caption .stage-me { width: auto; flex: 0 1 auto; }
+.stage-print { margin-left: 0.75rem; font-size: 0.9rem; }
