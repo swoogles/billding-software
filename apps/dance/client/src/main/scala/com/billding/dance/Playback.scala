@@ -35,8 +35,10 @@ private[dance] object Playback:
     dom.document.head.appendChild(script)
     ready.future
 
-  /** Attach to an existing player. Stop observing when the dancer leaves Videos. */
-  def track(v: Video, frame: dom.Element): () => Unit =
+  /** Attach to an existing player, with the song following it if `song`. Stop observing when the
+    * dancer leaves Videos.
+    */
+  def track(v: Video, frame: dom.Element, song: Option[SongSync] = None): () => Unit =
     var mounted = true
     var player = Option.empty[js.Dynamic]
     var timer = Option.empty[Int]
@@ -57,6 +59,7 @@ private[dance] object Playback:
 
     def observe(p: js.Dynamic, state: Int): Unit =
       if mounted then
+        song.foreach(_.tick())
         stop()
         state match
           case 1 => timer = Some(dom.window.setInterval(() => sample(p), 2000)) // playing
@@ -68,7 +71,9 @@ private[dance] object Playback:
       if mounted then
         val yt = dom.window.asInstanceOf[js.Dynamic].YT
         // Autoplay may already have started before the API finished loading.
-        val ready: js.Function1[js.Dynamic, Unit] = e => observe(e.target, e.target.getPlayerState().asInstanceOf[Int])
+        val ready: js.Function1[js.Dynamic, Unit] = e =>
+          song.foreach(_.attach(e.target))
+          observe(e.target, e.target.getPlayerState().asInstanceOf[Int])
         val changed: js.Function1[js.Dynamic, Unit] = e => observe(e.target, e.data.asInstanceOf[Int])
         val options = js.Dynamic.literal(events = js.Dynamic.literal(onReady = ready, onStateChange = changed))
         player = Some(js.Dynamic.newInstance(yt.Player)(frame, options))
@@ -77,4 +82,5 @@ private[dance] object Playback:
       mounted = false
       if timer.nonEmpty then player.foreach(sample)
       stop()
+      song.foreach(_.stop())
       player.foreach(_.destroy())

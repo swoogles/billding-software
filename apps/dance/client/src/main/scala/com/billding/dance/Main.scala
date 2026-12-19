@@ -442,7 +442,7 @@ object Main:
             div(child <-- shown.map { ids =>
               val mine  = leadPieces(videoList.now().flatMap(_.toOption).map(_.leads), "")
               val piece = mine.find(p => ids(p.id)).orElse(mine.headOption).getOrElse(Butte.pieces.head)
-              videoForm(Draft(None, piece.id, ""))
+              videoForm(Draft(None, piece.id, "", None))
             })
         },
       )
@@ -513,8 +513,8 @@ object Main:
     private var openedVideos = stored(OpenedVideosKey).flatMap(_.fromJson[Set[String]].toOption).getOrElse(Set.empty)
 
     /** The add or edit form as it stands: `id` is None for a new video. */
-    private case class Draft(id: Option[String], piece: String, link: String):
-      def form: VideoForm = VideoForm(piece, link)
+    private case class Draft(id: Option[String], piece: String, link: String, musicOffset: Option[Double]):
+      def form: VideoForm = VideoForm(piece, link, musicOffset)
 
     private def loadVideos(): Unit = Http.get[VideoList]("/api/videos").foreach(r => videoList.set(Some(r)))
 
@@ -543,7 +543,7 @@ object Main:
 
     private def startEditing(v: Video): Unit =
       videoNotice.clear()
-      editing.set(Some(Draft(Some(v.id), v.piece, YouTube.watchUrl(v))))
+      editing.set(Some(Draft(Some(v.id), v.piece, YouTube.watchUrl(v), v.musicOffset)))
 
     /** Trade places with the neighbour among the videos showing: at once here, then saved. */
     private def move(v: Video, other: String): Unit =
@@ -596,6 +596,7 @@ object Main:
             input(typ := "url", required := true, placeholder := "https://youtu.be/…", defaultValue := start.link,
               onInput.mapToValue --> set((d, s) => d.copy(link = s))),
             hint = "The title and description come from YouTube. Unlisted videos work; a start time in the link (…?t=1m30s) is kept."),
+          songLineup(draft),
           submission.controls(if start.id.isEmpty then "Add video" else "Save",
             () => if start.id.isEmpty then closeCreate() else editing.set(None),
           ),
@@ -605,6 +606,61 @@ object Main:
           div(cls := "video-actions", Button.quiet("Remove video", cls := "remove-video", onClick --> (_ => { editing.set(None); remove(v) })))),
       )
 
+    /** For leaders: where the piece's song lines up with the video, found from the original
+      * recording (which stays on their device) or typed. Blank: the video plays its own sound.
+      */
+    private def songLineup(draft: Var[Draft]): HtmlElement =
+      def text(o: Option[Double]) = o.fold("")(x => f"$x%.2f")
+      val typed   = Var(text(draft.now().musicOffset))
+      val status  = Var(draft.now().musicOffset.fold("")(Lineup.describe))
+      val working = Var(false)
+      def setOffset(o: Option[Double]): Unit =
+        draft.update(_.copy(musicOffset = o))
+        typed.set(text(o))
+        status.set(o.fold("")(Lineup.describe))
+      def analyse(file: dom.File): Unit =
+        working.set(true); status.set("Listening for the song…")
+        Lineup.find(file, draft.now().piece).recover(e => Left(e.getMessage)).foreach { result =>
+          working.set(false)
+          result match
+            case Right(m) => setOffset(Some(m.offset)); status.set("Lined up. " + Lineup.describe(m.offset))
+            case Left(e)  => status.set(e)
+        }
+      div(cls := "field-group song-lineup",
+        htmlTag("label")(cls := "field", "Play with the piece's song"),
+        p(cls := "hint", "Dancers hear the song from their own phone, in step with the video, so the video can be muted or have its music erased on YouTube."),
+        div(cls := "song-lineup-row",
+          htmlTag("label")(
+            cls := "button", cls("disabled") <-- working.signal,
+            child.text <-- working.signal.map(if _ then "Listening…" else "Line up from the original recording"),
+            input(
+              typ := "file", accept := "video/*,audio/*", cls := "visually-hidden", disabled <-- working.signal,
+              inContext(el => onChange --> { _ =>
+                val files = el.ref.files
+                if files != null && files.length > 0 then analyse(files(0))
+                el.ref.value = ""
+              }),
+            ),
+          ),
+          Button.quiet("No song", onClick --> (_ => setOffset(None)), hidden <-- draft.signal.map(_.musicOffset.isEmpty)),
+        ),
+        p(cls := "hint", aria.live := "polite", child.text <-- status.signal),
+        div(cls := "song-lineup-row",
+          Button(cls := "small", aria.label := "Song a tenth of a second later", title := "Song later", "−0.1",
+            onClick --> (_ => setOffset(Some(draft.now().musicOffset.getOrElse(0.0) - 0.1)))),
+          input(typ := "number", stepAttr := "0.01", inputMode := "decimal", aria.label := "Song's time when the video starts, in seconds",
+            placeholder := "Song time at video start (s)",
+            controlled(value <-- typed.signal, onInput.mapToValue --> { s =>
+              typed.set(s)
+              val o = s.trim.toDoubleOption
+              draft.update(_.copy(musicOffset = o))
+              status.set(o.fold("")(Lineup.describe))
+            })),
+          Button(cls := "small", aria.label := "Song a tenth of a second sooner", title := "Song sooner", "+0.1",
+            onClick --> (_ => setOffset(Some(draft.now().musicOffset.getOrElse(0.0) + 0.1)))),
+        ),
+      )
+
     /** The thumbnail and title share a tap target. Only the player needs the full width. */
     private def video(v: Video, list: VideoList, showing: List[String]): HtmlElement =
       val playing = Var(false)
@@ -612,7 +668,12 @@ object Main:
       val isNew = list.recentIds(v.id) && !openedVideos(v.id) && resume.isEmpty
       val start = resume.getOrElse(v.startSeconds)
       val name = v.title + Butte.piece(v.piece).fold("")(p => s" (${p.name})")
+      // With the song lined up, the video plays muted and each phone plays its own copy of the song.
+      v.musicOffset.foreach(_ => SongFiles.blob(v.piece))
+      var song = Option.empty[SongSync]
       def play(): Unit =
+        song = v.musicOffset.map(o => SongSync(v.piece, o))
+        song.foreach(_.unlock())
         if list.recentIds(v.id) then
           openedVideos = openedVideos.intersect(list.recentIds) + v.id
           Try(dom.window.localStorage.setItem(OpenedVideosKey, openedVideos.toJson))
@@ -620,7 +681,8 @@ object Main:
       def caption(preview: Boolean): HtmlElement =
         span(cls := "video-caption", strong(v.title),
           span(Butte.piece(v.piece).map(tag), Option.when(preview && isNew)(small(cls := "video-new", "New"))),
-          resume.filter(_ => preview).map(t => small(cls := "muted", Playback.label(t))))
+          resume.filter(_ => preview).map(t => small(cls := "muted", Playback.label(t))),
+          Option.when(preview && v.musicOffset.nonEmpty)(small(cls := "muted", "♪ Plays with the song")))
       def withShare(content: HtmlElement): HtmlElement =
         div(cls := "video-heading", content, ShareApp.link(s"Share video: $name", name, YouTube.watchUrl(v)))
       div(cls := "video",
@@ -637,9 +699,11 @@ object Main:
           case true =>
             div(
               iframe(
-                src := s"https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&start=$start&enablejsapi=1&origin=${js.URIUtils.encodeURIComponent(dom.window.location.origin)}",
+                src := s"https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&start=$start&enablejsapi=1" +
+                  (if song.nonEmpty then "&mute=1" else "") +
+                  s"&origin=${js.URIUtils.encodeURIComponent(dom.window.location.origin)}",
                 onMountUnmountCallbackWithState(
-                  ctx => Playback.track(v, ctx.thisNode.ref),
+                  ctx => Playback.track(v, ctx.thisNode.ref, song),
                   (_, cleanup) => cleanup.foreach(_()),
                 ),
                 title := v.title,

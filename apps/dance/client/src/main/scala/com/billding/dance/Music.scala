@@ -462,7 +462,7 @@ private[dance] object Music:
         Try(session.metadata = js.Dynamic.newInstance(js.Dynamic.global.MediaMetadata)(js.Dynamic.literal(title = name, artist = "Move the Butte"))): Unit
 
   /** One song per piece, kept in IndexedDB so it survives reloads. */
-  private object SongStore:
+  private[dance] object SongStore:
     private val Db = "dance-music"
     private val Store = "songs"
 
@@ -500,22 +500,7 @@ private[dance] object Music:
       val storage = dom.window.navigator.asInstanceOf[js.Dynamic].storage
       if !js.isUndefined(storage) && !js.isUndefined(storage.persist) then Try(storage.persist()): Unit
 
-/** Decodes a song in the browser (down to mono at 8 kHz, plenty for finding beats) and measures it. */
+/** Measures a song's tempo in the browser. */
 private object TempoFinder:
-  private val Rate = 8000
-
   def grid(file: dom.File): Future[Option[Beats.Grid]] =
-    val ctx = js.Dynamic.newInstance(js.Dynamic.global.OfflineAudioContext)(1, 1, Rate)
-    for
-      bytes   <- file.asInstanceOf[js.Dynamic].arrayBuffer().asInstanceOf[js.Promise[js.Any]].toFuture
-      decoded <- ctx.decodeAudioData(bytes).asInstanceOf[js.Promise[js.Dynamic]].toFuture
-    yield
-      val channels = decoded.numberOfChannels.asInstanceOf[Int]
-      val length   = decoded.length.asInstanceOf[Int]
-      val mono     = new Array[Float](length)
-      (0 until channels).foreach { c =>
-        val data = decoded.getChannelData(c).asInstanceOf[js.typedarray.Float32Array]
-        var i = 0
-        while i < length do { mono(i) += data(i) / channels; i += 1 }
-      }
-      Beats.find(mono, decoded.sampleRate.asInstanceOf[Double].toInt)
+    AudioFile.mono(file).map((samples, rate) => Beats.find(samples, rate))

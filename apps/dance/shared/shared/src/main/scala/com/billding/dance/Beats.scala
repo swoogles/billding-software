@@ -8,7 +8,7 @@ package com.billding.dance
 object Beats:
   final case class Grid(bpm: Double, firstBeat: Double)
 
-  private val Fps = 100
+  val Fps = 100
 
   /** `samples` are mono, -1 to 1, at `rate` per second; None for anything too short to count. */
   def find(samples: Array[Float], rate: Int): Option[Grid] =
@@ -45,7 +45,7 @@ object Beats:
       Some(Grid(bpm, math.round(phase / Fps * 1000) / 1000.0)).filter(_ => bpm >= 40 && bpm <= 250)
 
   /** How sharply the sound rises in each 1/100 s: loudness and brightness, rises only. */
-  private def onsets(samples: Array[Float], hop: Int): Array[Double] =
+  def onsets(samples: Array[Float], hop: Int): Array[Double] =
     val frames = if hop < 1 then 0 else (samples.length - hop) / hop
     val out = new Array[Double](math.max(frames, 0))
     var prevLo = 0.0; var prevHi = 0.0

@@ -31,13 +31,15 @@ final case class Event(
   def involves(chosen: Set[String]): Boolean = pieces.isEmpty || pieces.exists(chosen)
 
 /** A teaching video for a piece (a YouTube id, optionally starting partway in), added on the page
-  * by a leader pasting its link: the title and description come from YouTube.
+  * by a leader pasting its link: the title and description come from YouTube. With `musicOffset`
+  * (the song's time at the video's 0, AudioSync) it plays muted, with the piece's song from the
+  * phone in step, so the video itself needn't carry the music.
   */
-final case class Video(id: String, piece: String, title: String, youtube: String, startSeconds: Int = 0, description: String = "")
-    derives JsonCodec
+final case class Video(id: String, piece: String, title: String, youtube: String, startSeconds: Int = 0, description: String = "",
+    musicOffset: Option[Double] = None) derives JsonCodec
 
-/** What the add and edit forms send: the piece and the YouTube link as pasted. */
-final case class VideoForm(piece: String, link: String) derives JsonCodec
+/** What the add and edit forms send: the piece, the YouTube link as pasted, and where the song lines up. */
+final case class VideoForm(piece: String, link: String, musicOffset: Option[Double] = None) derives JsonCodec
 
 /** Every video, in the leaders' order, and whether the person asking may add, edit, reorder and
   * remove them: `leads` are the pieces they may post for (all of them for admins and grant holders).
@@ -52,12 +54,16 @@ object Video:
   val MaxTitle       = 200
   val MaxDescription = 5000
 
+  /** How far either way the song may be lined up, in seconds. */
+  val MaxOffset = 3600.0
+
   /** The piece and YouTube id (with start) this form names, or what's wrong with it. */
   def check(f: VideoForm): Either[List[String], (String, Int)] =
     val link = YouTube.parse(f.link)
     List(
       Option.when(Butte.piece(f.piece).isEmpty)("pick a piece"),
       Option.when(link.isEmpty)("that doesn't look like a YouTube link"),
+      Option.when(f.musicOffset.exists(o => o.isNaN || o.isInfinite || math.abs(o) > MaxOffset))("the song can't line up that far from the video"),
     ).flatten match
       case Nil      => Right(link.get)
       case problems => Left(problems)
@@ -66,7 +72,8 @@ object Video:
   def from(id: String, f: VideoForm, details: YouTubeDetails): Either[List[String], Video] =
     check(f).map { (youtube, start) =>
       val title = details.title.trim.take(MaxTitle)
-      Video(id, f.piece, if title.isEmpty then "Untitled video" else title, youtube, start, details.description.trim.take(MaxDescription))
+      Video(id, f.piece, if title.isEmpty then "Untitled video" else title, youtube, start, details.description.trim.take(MaxDescription),
+        f.musicOffset.map(o => math.round(o * 1000) / 1000.0))
     }
 
   /** The video `id` trades places with to move one up (-1) or down (+1) among `showing`; None

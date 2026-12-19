@@ -174,6 +174,25 @@ object DanceApiSpec extends ZIOSpecDefault:
         }
       })
     } @@ withDb,
+    test("a video keeps where the song lines up with it, until a leader changes or clears it") {
+      ZIO.scoped(routes.flatMap { r =>
+        val form = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ", musicOffset = Some(83.4567))
+        def listed = call(r, Method.GET, "/api/videos", None).map(_._2.fromJson[VideoList].toOption.get.videos.map(_.musicOffset))
+        for
+          added   <- call(r, Method.POST, "/api/videos", ana, form.toJson, granted = true)
+          v        = added._2.fromJson[Video].toOption.get
+          first   <- listed
+          _       <- call(r, Method.PUT, s"/api/videos/${v.id}", ana, form.copy(musicOffset = Some(-3.25)).toJson, granted = true)
+          second  <- listed
+          _       <- call(r, Method.PUT, s"/api/videos/${v.id}", ana, form.copy(musicOffset = None).toJson, granted = true)
+          cleared <- listed
+          tooFar  <- call(r, Method.PUT, s"/api/videos/${v.id}", ana, form.copy(musicOffset = Some(1e6)).toJson, granted = true)
+        yield assertTrue(
+          first == List(Some(83.457)), second == List(Some(-3.25)), cleared == List(None),
+          tooFar._1 == Status.BadRequest, tooFar._2.contains("line up"),
+        )
+      })
+    } @@ withDb,
     test("leaders reorder videos by trading neighbours; new ones go last") {
       ZIO.scoped(routes.flatMap { r =>
         def add(id: String) = call(r, Method.POST, "/api/videos", ana, VideoForm(Butte.Uprising, id).toJson, granted = true)
