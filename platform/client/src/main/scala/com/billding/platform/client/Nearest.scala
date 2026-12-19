@@ -14,8 +14,9 @@ object Nearest:
     val near = points.toList.map((a, px, py) => (a, math.hypot(px - x, py - y))).filter(_._2 <= reach).sortBy(_._2)
     near.headOption.fold(Nil)((_, d0) => near.takeWhile(_._2 <= d0 + tie).map(_._1))
 
-  /** A small row of buttons by the finger, one per candidate. Put `view` inside a positioned
-    * element; `open` places it at `left`, `top` within that element.
+  /** A small row of buttons by the finger, one per candidate. It stays open while several are
+    * chosen in turn (a tap on it never reaches the picture behind), until `close`. Put `view`
+    * inside a positioned element; `open` places it at `left`, `top` within that element.
     */
   final class Chooser[A](label: A => String, look: A => Modifier[HtmlElement], chosen: A => Boolean, choose: A => Unit):
     private val state = Var(Option.empty[(List[A], Double, Double)])
@@ -29,9 +30,10 @@ object Nearest:
       child.maybe <-- state.signal.combineWith(bump.signal).map((s, _) => s).map(_.map { (options, left, top) =>
         div(cls := "chooser", role := "group", aria.label := "Which one?",
           styleAttr := s"left:${left}px;top:${top}px",
+          onClick.stopPropagation --> (_ => ()),
           options.map(a =>
             button(typ := "button", cls := "chooser-option", cls("on") := chosen(a), aria.label := label(a), look(a), label(a),
-              onClick --> { _ => choose(a); bump.update(_ + 1) }))
+              onClick.stopPropagation --> { _ => choose(a); bump.update(_ + 1) }))
         )
       })
     )

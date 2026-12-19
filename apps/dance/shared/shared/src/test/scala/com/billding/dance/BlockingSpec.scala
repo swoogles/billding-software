@@ -28,6 +28,30 @@ object BlockingSpec extends ZIOSpecDefault:
       val p = Blocking(stage, teams, Map("a" -> at(0, 0), "b" -> at(4, 0, counts = 16), "c" -> at(0, 0, counts = 2))).plan(tight).get
       assertTrue(p.at(11).spots("1") == (4.0, 0.0), p.at(12).spots("1") == (0.0, 0.0))
     },
+    test("sub-formations play partway through their section, under the section's name") {
+      // Verse at 10 s: its own formation, then b 8 counts (4 s) in, walking 2 counts (1 s).
+      val verse = at(4, 0).copy(subs = List(Sub(8, Map("1" -> List(-4, 0), "2" -> List(0, 1)), 2)))
+      val p = Blocking(stage, teams, Map("a" -> at(0, 0), "b" -> verse)).plan(sheet).get
+      assertTrue(
+        p.formations.map(_.name) == List("Intro", "Verse", "Verse"),
+        p.at(13.9).spots("1") == (4.0, 0.0),
+        p.at(14.5).spots("1") == (0.0, 0.0),
+        p.at(15).spots("1") == (-4.0, 0.0),
+      )
+    },
+    test("a sub-formation past the next section's start is left out; parts edit in order") {
+      val late = at(4, 0).copy(subs = List(Sub(40, at(1, 1).spots), Sub(4, at(2, 2).spots)))
+      val p = Blocking(stage, teams, Map("b" -> late)).plan(sheet).get
+      val edited = late.withPart(1, late.part(1).moved(List("1"), 0.5, 0), at = Some(50))
+      assertTrue(
+        p.formations.size == 2,
+        late.parts.map(_.at) == Vector(0, 4, 40),
+        edited.parts.map(_.at) == Vector(0, 40, 50), edited.parts(2).spots("1") == List(2.5, 0.0),
+        late.withoutPart(1).parts.map(_.at) == Vector(0, 40),
+        late.last.spot("1") == (1.0, 0.0),
+        Blocking.sectionProblems(Blocking(stage, teams), late.copy(subs = List(Sub(4, at(0, 0).spots), Sub(4, at(1, 0).spots)))).nonEmpty,
+      )
+    },
     test("nothing to play until a section has a formation") {
       assertTrue(Blocking(stage, teams).plan(sheet).isEmpty)
     },

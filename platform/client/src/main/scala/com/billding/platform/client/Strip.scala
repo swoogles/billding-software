@@ -28,13 +28,13 @@ object Strip:
   /** One card: `picture` on top (None draws it dashed with a +, for a part with nothing in it
     * yet), then its title and a small second line.
     */
-  def card(title: String, detail: String, current: Signal[Boolean], picture: Signal[Option[Element]], pick: () => Unit): HtmlElement =
+  def card(title: String, detail: Signal[String], current: Signal[Boolean], picture: Signal[Option[Element]], pick: () => Unit): HtmlElement =
     val empty = picture.map(_.isEmpty)
     button(typ := "button", role := "listitem", cls := "strip-card", cls("current") <-- current, cls("empty") <-- empty,
       aria.label <-- empty.map(e => if e then s"$title, empty" else title),
       aria.current <-- current.map(c => if c then "true" else "false"),
       div(cls := "strip-picture", child <-- picture.map(_.getOrElse(span(cls := "strip-plus", "+")))),
-      span(cls := "strip-title", title), span(cls := "strip-detail", detail),
+      span(cls := "strip-title", title), span(cls := "strip-detail", child.text <-- detail),
       onClick --> (_ => pick()))
 
 /** ‹ label ›: step through a list one at a time (a person, a day, a page). */

@@ -109,7 +109,7 @@ object StageMap:
         },
       ),
       div(cls := "stage-caption",
-        span(cls := "stage-formation", child.text <-- moment.map(m => m.moving.fold(m.formation)(to => s"${m.formation} → $to"))),
+        span(cls := "stage-formation", child.text <-- moment.map(m => m.moving.filter(_ != m.formation).fold(m.formation)(to => s"${m.formation} → $to"))),
         select(cls := "stage-me", aria.label := "Which dancer are you?",
           option(value := "", "Which one are you?", selected := me.now().isEmpty),
           plan.dancers.map(n => option(value := n, s"${plan.label(n)} (#$n)", selected := me.now() == n)),

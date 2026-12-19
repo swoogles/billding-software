@@ -242,3 +242,15 @@ body.editing-formations { overflow: hidden; }
 .editor-roster label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; color: var(--muted); }
 .editor-roster .button { grid-column: 1 / -1; }
 .stage-empty > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+/* Sub-formations: a smaller strip of the section's a, b, c… under the sections, with + to add one. */
+.editor-subs { display: flex; align-items: stretch; gap: 0.4rem; padding-left: 1rem; min-height: 0; }
+.editor-subs .strip { flex: 0 1 auto; padding: 0 0 0.15rem; }
+.editor-subs .strip-card, .editor-add { width: 3.4rem; }
+.editor-subs .strip-picture { min-height: 1.6rem; }
+.editor-subs .strip-title { text-align: center; font-size: 0.8rem; margin-top: 0.1rem; }
+.editor-subs .strip-detail { text-align: center; font-size: 0.65rem; }
+.editor-add { flex: none; display: grid; place-items: center; align-self: stretch; margin-bottom: 0.15rem; }
+.editor-counts-row { display: flex; align-items: center; gap: 0.3rem; }
+.editor-at { display: flex; align-items: center; gap: 0.3rem; margin-right: 0.3rem; }
+.editor-at select { width: auto; min-height: 2rem; padding: 0 0.4rem; font-size: 0.9rem; }
+.stage-swap { position: absolute; top: 0.3rem; right: 0.3rem; z-index: 3; }

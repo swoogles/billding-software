@@ -1,6 +1,6 @@
 package com.billding.dance
 
-import com.billding.platform.client.{Button, History, Http, Nearest, Stepper, Strip, Text, Toast, Trackpad}
+import com.billding.platform.client.{Button, History, Http, Nearest, Strip, Text, Toast, Trackpad}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -116,6 +116,7 @@ object FormationEditor:
     val picked   = Var(List.empty[String])
     val shown    = Var(Option.empty[Spots])   // mid-slide or mid-preview
     val from     = Var(Option.empty[Spots])   // where the picked dancers were when the finger landed
+    val part     = Var(0)                     // which of the section's formations: 0 its own, then b, c…
     val settings = Var(loadSettings)
     val open     = Var(false)                 // the settings sheet
     val history  = History[(String, Option[SectionSpots])]()
@@ -128,6 +129,15 @@ object FormationEditor:
     def filledBefore(i: Int) = (i - 1 to 0 by -1).find(sectionAt(_).nonEmpty)
     def filledAfter(i: Int)  = (i + 1 until cues.size).find(sectionAt(_).nonEmpty)
     val section: Signal[Option[SectionSpots]] = blocking.signal.combineWith(cur.signal).map((b, i) => b.sections.get(cues(i).id))
+    /** The formation being edited, on its own. */
+    val current: Signal[Option[SectionSpots]] = section.combineWith(part.signal).map((s, p) => s.map(_.part(p)))
+    def partNow: Option[SectionSpots] = sectionAt(cur.now()).map(_.part(part.now()))
+    def letter(i: Int) = ('a' + i).toChar.toString
+    /** How many counts the section lasts, up to the next one. */
+    def roomIn(i: Int): Int = cues.lift(i + 1).fold(128)(n => math.max(1, math.floor((n.at - cues(i).at) / sheet.beat - 0.01).toInt))
+    /** The formation just before this one: the section's previous one, or where the last filled section ends. */
+    def before(i: Int, p: Int): Option[SectionSpots] =
+      if p > 0 then sectionAt(i).map(_.part(p - 1)) else filledBefore(i).flatMap(sectionAt).map(_.last)
 
     // Saving: each section a moment after its last change, by itself.
     val timers   = scala.collection.mutable.Map.empty[String, Int]
@@ -157,20 +167,37 @@ object FormationEditor:
         if remember then history.remember(id -> before)
         blocking.update(b => b.copy(sections = after.fold(b.sections - id)(s => b.sections + (id -> s))))
         later(id)
-    def here(f: SectionSpots => SectionSpots): Unit = change(cue.id, _.map(f))
+    def here(f: SectionSpots => SectionSpots): Unit =
+      val p = part.now()
+      change(cue.id, _.map(s => s.withPart(p, f(s.part(p)))))
 
-    def go(i: Int): Unit = { cur.set(i); shown.set(None); chooser.close() }
+    def go(i: Int): Unit = { cur.set(i); part.set(0); shown.set(None); chooser.close() }
+    def goPart(p: Int): Unit = { part.set(p); shown.set(None); chooser.close() }
     def toggle(n: String): Unit = picked.update(p => if p.contains(n) then p.filterNot(_ == n) else p :+ n)
-    def step(by: Int): Unit =
-      val i = picked.now().lastOption.map(dancers.indexOf).getOrElse(if by > 0 then -1 else 0)
-      picked.set(List(dancers((i + by + dancers.size) % dancers.size)))
+
+    // A sub-formation: where it starts in the section, adding one, taking one away.
+    def startAt(n: Int): Unit =
+      val p = part.now()
+      change(cue.id, _.map(s => s.withPart(p, s.part(p), Some(n))))
+      sectionAt(cur.now()).foreach(s => part.set(s.parts.indexWhere(_.at == n).max(1)))
+    def addPart(): Unit = sectionAt(cur.now()).foreach { s =>
+      val last  = s.parts.last
+      val taken = s.parts.map(_.at).toSet
+      val room  = roomIn(cur.now())
+      ((last.at + last.counts + 4) +: (last.at + 1 until room)).find(n => n < room && !taken(n)) match
+        case None => toast.show(s"No room left in ${cue.name} for another formation")
+        case Some(n) =>
+          change(cue.id, _.map(x => x.copy(subs = (Sub(n, last.spots, 2) :: x.subs).sortBy(_.at))))
+          sectionAt(cur.now()).foreach(x => goPart(x.parts.indexWhere(_.at == n)))
+          toast.show(s"Added ${letter(part.now())}: a copy of ${letter(part.now() - 1)}")
+    }
 
     lazy val chooser: Nearest.Chooser[String] = Nearest.Chooser[String](n => n,
       n => styleAttr := s"background:${StageMap.colour(teamOf(n))};color:#111", n => picked.now().contains(n), toggle)
 
     // A tap on the stage picks the nearest dancer; several under the finger, and it asks which.
     def tapped(e: dom.MouseEvent, svgEl: dom.svg.SVG, wrap: dom.Element): Unit =
-      sectionAt(cur.now()).foreach { s =>
+      partNow.foreach { s =>
         val m  = svgEl.getScreenCTM().inverse()
         val pt = svgEl.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY
         val at = pt.matrixTransform(m)
@@ -184,7 +211,7 @@ object FormationEditor:
       }
 
     def drag(): Option[Trackpad.Drag] =
-      sectionAt(cur.now()).flatMap { s =>
+      partNow.flatMap { s =>
         val who = picked.now()
         Option.when(who.nonEmpty) {
           val base = spotsOf(s)
@@ -201,8 +228,8 @@ object FormationEditor:
       }
 
     def preview(): Unit =
-      val i = cur.now()
-      (sectionAt(i), filledBefore(i).flatMap(sectionAt)) match
+      val (i, p) = (cur.now(), part.now())
+      (partNow, before(i, p)) match
         case (None, _)              => toast.show("No formation here yet")
         case (_, None)              => toast.show("Nothing before this to move from")
         case (Some(to), Some(prev)) =>
@@ -215,14 +242,18 @@ object FormationEditor:
             val e = if k < 0.5 then 2 * k * k else 1 - math.pow(-2 * k + 2, 2) / 2
             shown.set(Some(dancers.map(d => d -> (a(d)._1 + (b(d)._1 - a(d)._1) * e, a(d)._2 + (b(d)._2 - a(d)._2) * e)).toMap))
             if k < 1 then frame = dom.window.requestAnimationFrame(tick) else shown.set(None)
-          toast.show(s"From ${cues(filledBefore(i).get).name}, over ${to.counts} counts")
+          toast.show(if p > 0 then s"From ${letter(p - 1)}, over ${to.counts} counts"
+            else s"From ${cues(filledBefore(i).get).name}, over ${to.counts} counts")
           frame = dom.window.requestAnimationFrame(tick)
 
     def undo(): Unit = history.undo() match
       case None => toast.show("Nothing to undo")
       case Some((id, before)) =>
         change(id, _ => before, remember = false)
-        go(cues.indexWhere(_.id == id).max(0))
+        val i = cues.indexWhere(_.id == id).max(0)
+        val p = part.now()
+        if i != cur.now() then go(i)
+        else goPart(sectionAt(i).fold(0)(s => math.min(p, s.parts.size - 1)))
 
     def setSettings(f: Settings => Settings): Unit =
       settings.update(f); Try(dom.window.localStorage.setItem(SettingsKey, settings.now().toJson)): Unit
@@ -238,15 +269,21 @@ object FormationEditor:
     val strip = Strip("Song sections", blocking.signal.map(b => cues.toList.zipWithIndex.map((c, j) => (j, c, b.sections.get(c.id)))),
       (j: Int, _: Cue, _: Option[SectionSpots]) => j, cur.signal) { (j, item) =>
       val c = cues(j)
-      Strip.card(c.name, time(c.at), cur.signal.map(_ == j), item.map(_._3).distinct.map(_.map(mini)), () => go(j))
+      Strip.card(c.name, item.map(_._3.fold(0)(_.parts.size)).distinct.map(n => if n > 1 then s"${time(c.at)} · $n" else time(c.at)),
+        cur.signal.map(_ == j), item.map(_._3.map(_.part(0))).distinct.map(_.map(mini)), () => go(j))
     }
 
-    val spots: Signal[Option[Spots]] = shown.signal.combineWith(section).map((sh, s) => sh.orElse(s.map(spotsOf)))
+    // The section's own formations, a, b, c…, under the sections.
+    val subStrip = Strip("Formations in this section",
+      section.map(_.fold(List.empty[(Int, Sub)])(_.parts.toList.zipWithIndex.map(_.swap))), (i: Int, _: Sub) => i, part.signal) { (i, item) =>
+      Strip.card(letter(i), item.map(x => if x._2.at == 0 then "start" else s"count ${x._2.at}").distinct, part.signal.map(_ == i),
+        item.map(x => Some(mini(SectionSpots(x._2.spots)))), () => goPart(i))
+    }
+
+    val spots: Signal[Option[Spots]] = shown.signal.combineWith(current).map((sh, s) => sh.orElse(s.map(spotsOf)))
     val ghosts: Signal[List[(Double, Double, Boolean)]] =
-      blocking.signal.combineWith(cur.signal, settings.signal, from.signal, shown.signal).map { (b, i, set, fr, sh) =>
-        val prev = if set.ghost && sh.isEmpty || fr.nonEmpty && set.ghost then
-          (i - 1 to 0 by -1).flatMap(j => b.sections.get(cues(j).id)).headOption.filter(_ => b.sections.contains(cues(i).id))
-        else None
+      blocking.signal.combineWith(cur.signal, part.signal, settings.signal, from.signal, shown.signal).map { (b, i, p, set, fr, sh) =>
+        val prev = if set.ghost && (sh.isEmpty || fr.nonEmpty) && b.sections.contains(cues(i).id) then before(i, p) else None
         prev.toList.flatMap(p => dancers.map(d => (p.spot(d)._1, p.spot(d)._2, false))) ++
           fr.toList.flatMap(_.values.map((u, v) => (u, v, true)))
       }
@@ -267,36 +304,46 @@ object FormationEditor:
           S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n))
       },
     )
-    stageWrap.amend(svgEl, chooser.view, onClick --> (e => tapped(e, svgEl.ref, stageWrap.ref)))
+    val swap = child.maybe <-- picked.signal.map(p => Option.when(p.size == 2)(
+      Button(cls := "small stage-swap", s"Swap ${p(0)} ↔ ${p(1)}", onClick.stopPropagation --> { _ =>
+        val List(a, b) = picked.now(): @unchecked
+        here(_.swapped(a, b)); toast.show(s"Swapped ${nameOf(a)} and ${nameOf(b)}")
+      })))
+    stageWrap.amend(svgEl, chooser.view, swap, onClick --> (e => tapped(e, svgEl.ref, stageWrap.ref)))
 
-    val pickedLabel = picked.signal.map {
-      case Nil       => "Tap a dot"
-      case List(one) => s"${nameOf(one)} #$one"
-      case several   => s"${several.size} picked"
-    }
     val empty = section.map(_.isEmpty).distinct
+    def walk = Blocking.Counts.map(c => button(typ := "button", cls := "button small count",
+      cls("on") <-- current.map(_.exists(_.counts == c)), c.toString, onClick --> (_ => here(_.copy(counts = c)))))
 
     div(cls := "editor-frame",
       onUnmountCallback(_ => dom.window.cancelAnimationFrame(frame)),
       div(cls := "editor-head",
         div(span(cls := "editor-title", name),
-          span(cls := "editor-detail", child.text <-- cur.signal.map(i => s"${cues(i).name} · ${time(cues(i).at)}")),
+          span(cls := "editor-detail", child.text <-- cur.signal.combineWith(section, part.signal).map { (i, s, p) =>
+            val at = cues(i).at + s.flatMap(_.parts.lift(p)).fold(0)(_.at) * sheet.beat
+            if s.exists(_.parts.size > 1) then s"${cues(i).name} · ${letter(p)} · ${time(at)}" else s"${cues(i).name} · ${time(at)}"
+          }),
           span(cls := "editor-status", child.text <-- status.signal)),
         Button.primary(cls := "small", "Done", onClick --> (_ => close()))),
       strip,
+      div(cls := "editor-subs", cls("invisible") <-- empty, subStrip,
+        button(typ := "button", cls := "strip-card empty editor-add", aria.label := "Add a formation later in this section",
+          span(cls := "strip-plus", "+"), onClick --> (_ => addPart()))),
       stageWrap,
-      div(cls := "editor-pick", cls("invisible") <-- empty,
-        Stepper("dancer", pickedLabel, () => step(-1), () => step(1)),
-        child.maybe <-- picked.signal.map(p => Option.when(p.size == 2)(Button(cls := "small", "Swap", onClick --> { _ =>
-          val List(a, b) = picked.now(): @unchecked
-          here(_.swapped(a, b)); toast.show(s"Swapped ${nameOf(a)} and ${nameOf(b)}")
-        }))),
-        Button(cls := "small", "Clear", onClick --> (_ => picked.set(Nil)))),
       div(cls := "editor-counts", cls("invisible") <-- empty,
-        span("Walk in"),
-        Blocking.Counts.map(c => button(typ := "button", cls := "button small count",
-          cls("on") <-- section.map(_.exists(_.counts == c)), c.toString, onClick --> (_ => here(_.copy(counts = c))))),
-        span("counts")),
+        child <-- part.signal.combineWith(section).map((p, s) => (p, s.map(_.parts.map(_.at)))).distinct.map {
+          case (0, _) => span(cls := "editor-counts-row", span("Walk in"), walk, span("counts"))
+          case (p, ats) =>
+            val taken = ats.getOrElse(Vector.empty)
+            val mine  = taken.lift(p).getOrElse(1)
+            span(cls := "editor-counts-row",
+              label(cls := "editor-at", "At count",
+                select(aria.label := "Starts this many counts into the section",
+                  (1 until roomIn(cur.now())).filter(n => n == mine || !taken.contains(n)).map(n =>
+                    option(value := n.toString, n.toString, selected := n == mine)),
+                  onChange.mapToValue --> (v => v.toIntOption.foreach(startAt)))),
+              span("walk"), walk)
+        }),
       child <-- empty.map {
         case false => Trackpad(() => settings.now().feel, () => drag(), () => toast.show("Tap a dancer on the stage first"),
           cls := "editor-pad", span(cls := "trackpad-hint", b("Slide anywhere here"), br(), "the picked dancers follow"),
@@ -306,19 +353,16 @@ object FormationEditor:
           div(cls := "editor-empty",
             h2(s"${cues(i).name} has no formation yet"),
             p("Start from a neighbouring one, then slide dancers into place."),
-            filledBefore(i).map(j => Button(s"Copy ${cues(j).name} (before)", onClick --> { _ =>
-              change(cues(i).id, _ => sectionAt(j)); toast.show(s"Copied ${cues(j).name}") })),
-            filledAfter(i).map(j => Button(s"Copy ${cues(j).name} (after)", onClick --> { _ =>
-              change(cues(i).id, _ => sectionAt(j)); toast.show(s"Copied ${cues(j).name}") })),
+            filledBefore(i).map(j => Button(s"Copy where ${cues(j).name} ends (before)", onClick --> { _ =>
+              change(cues(i).id, _ => sectionAt(j).map(_.last)); toast.show(s"Copied ${cues(j).name}") })),
+            filledAfter(i).map(j => Button(s"Copy where ${cues(j).name} starts (after)", onClick --> { _ =>
+              change(cues(i).id, _ => sectionAt(j).map(_.part(0))); toast.show(s"Copied ${cues(j).name}") })),
             Option.when(filledBefore(i).isEmpty && filledAfter(i).isEmpty)(Text.hint("No section has a formation yet.")),
           )
       },
       div(cls := "editor-actions",
         Button("Undo", disabled <-- history.canUndo.map(!_), onClick --> (_ => undo())),
-        Button("Mirror", disabled <-- empty, onClick --> { _ =>
-          val who = if picked.now().isEmpty then dancers else picked.now()
-          here(_.mirrored(who)); toast.show(if picked.now().isEmpty then "Mirrored everyone" else "Mirrored the picked dancers")
-        }),
+        Button("Clear", disabled <-- picked.signal.map(_.isEmpty), onClick --> (_ => { picked.set(Nil); chooser.close() })),
         Button("Preview", disabled <-- empty, onClick --> (_ => preview())),
         Button("⚙", aria.label := "Trackpad settings", aria.expanded <-- open.signal, onClick --> (_ => open.update(!_)))),
       div(cls := "editor-settings", cls("open") <-- open.signal, role := "dialog", aria.label := "Trackpad settings",
@@ -334,9 +378,15 @@ object FormationEditor:
           input(typ := "checkbox", checked <-- settings.signal.map(_.ghost), onClick.mapToChecked --> (c => setSettings(_.copy(ghost = c))))),
         label(cls := "editor-setting", "Buzz on each half square",
           input(typ := "checkbox", checked <-- settings.signal.map(_.buzz), onClick.mapToChecked --> (c => setSettings(_.copy(buzz = c))))),
-        Button.danger("Empty this section", disabled <-- empty, onClick --> { _ =>
-          change(cue.id, _ => None); open.set(false); toast.show(s"${cue.name} emptied (Undo brings it back)")
-        }),
+        child <-- part.signal.map {
+          case 0 => Button.danger("Empty this section", disabled <-- empty, onClick --> { _ =>
+            change(cue.id, _ => None); open.set(false); toast.show(s"${cue.name} emptied (Undo brings it back)")
+          })
+          case p => Button.danger(s"Remove formation ${letter(p)}", onClick --> { _ =>
+            change(cue.id, _.map(_.withoutPart(p))); goPart(p - 1); open.set(false)
+            toast.show(s"Removed ${letter(p)} (Undo brings it back)")
+          })
+        },
         a(href := "/stage-sheet.pdf", target := "_blank", "Print a stage sheet")),
       toast.view,
     )

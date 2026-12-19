@@ -2,10 +2,36 @@ package com.billding.dance
 
 import zio.json.*
 
-/** One section's formation: where every dancer stands (u, v, in stage squares from centre, as in
-  * StagePlan), and how many counts they take to walk there from the section before.
+/** A formation partway through a section: `at` counts after the section starts, everyone walks
+  * over `counts` counts to these spots. The editor calls them b, c, d…; dancers only ever see the
+  * section's name.
   */
-final case class SectionSpots(spots: Map[String, List[Double]], counts: Int = 4) derives JsonCodec:
+final case class Sub(at: Int, spots: Map[String, List[Double]], counts: Int = 2) derives JsonCodec
+
+/** One section's formation: where every dancer stands (u, v, in stage squares from centre, as in
+  * StagePlan), how many counts they take to walk there from the section before, and any
+  * formations later in the same section (`subs`, in order).
+  */
+final case class SectionSpots(spots: Map[String, List[Double]], counts: Int = 4, subs: List[Sub] = Nil) derives JsonCodec:
+  /** The section's formations in order: its own (at 0), then each sub-formation. */
+  def parts: Vector[Sub] = (Sub(0, spots, counts) +: subs.sortBy(_.at)).toVector
+
+  /** Formation `i` alone, to edit (moving, mirroring, its counts) with the methods below. */
+  def part(i: Int): SectionSpots = parts.lift(i).fold(this)(p => SectionSpots(p.spots, p.counts))
+
+  /** Formation `i` replaced by `p` (and a sub-formation moved to `at` counts in, if given). */
+  def withPart(i: Int, p: SectionSpots, at: Option[Int] = None): SectionSpots =
+    if i <= 0 then copy(spots = p.spots, counts = p.counts)
+    else
+      val subsSorted = subs.sortBy(_.at)
+      subsSorted.lift(i - 1).fold(this)(old =>
+        copy(subs = subsSorted.updated(i - 1, Sub(at.getOrElse(old.at), p.spots, p.counts)).sortBy(_.at)))
+
+  def withoutPart(i: Int): SectionSpots = if i <= 0 then this else copy(subs = subs.sortBy(_.at).patch(i - 1, Nil, 1))
+
+  /** Where everyone ends up by the end of the section. */
+  def last: SectionSpots = part(parts.size - 1)
+
   def spot(d: String): (Double, Double) = spots.get(d).collect { case List(u, v) => (u, v) }.getOrElse((0.0, 0.0))
 
   def moved(ds: Iterable[String], du: Double, dv: Double): SectionSpots =
@@ -25,21 +51,32 @@ final case class Blocking(stage: StageSize, teams: Map[String, List[Int]], secti
     derives JsonCodec:
   def dancers: List[String] = teams.values.flatten.toList.sorted.map(_.toString)
 
+  /** Every formation's moment in the song, in order: (when everyone starts walking to it, the
+    * section's name, its spots, its counts). A sub-formation that would start after the next section
+    * has begun is left out.
+    */
+  def moments(sheet: CueSheet): List[(Double, String, Map[String, List[Double]], Int)] =
+    val cues = sheet.cues.sortBy(_.at)
+    cues.zipWithIndex.flatMap { (c, i) =>
+      val end = cues.lift(i + 1).fold(Double.PositiveInfinity)(_.at)
+      sections.get(c.id).toList.flatMap(_.parts.toList.map(p => (c.at + p.at * sheet.beat, c.name, p.spots, p.counts)))
+        .filter(_._1 < end - 0.01)
+    }
+
   /** The formations in song order, as the stage map plays them, or None while every section is empty. */
   def plan(sheet: CueSheet): Option[StagePlan] =
-    val filled = sheet.cues.sortBy(_.at).flatMap(c => sections.get(c.id).map(c -> _))
-    Option.when(filled.nonEmpty) {
-      // Each formation holds until the next section starts, then everyone walks over its counts
-      // (cut short if the section after that comes first).
-      val walks = filled.zipWithIndex.map { case ((c, s), i) =>
-        val room = filled.lift(i + 1).fold(Double.PositiveInfinity)(_._1.at - c.at)
-        math.min(s.counts * sheet.beat, room)
+    val ms = moments(sheet)
+    Option.when(ms.nonEmpty) {
+      // Each formation holds until the next one starts, then everyone walks over its counts (cut
+      // short if the one after that comes first).
+      val walks = ms.zipWithIndex.map { case ((t, _, _, counts), i) =>
+        math.min(counts * sheet.beat, ms.lift(i + 1).fold(Double.PositiveInfinity)(_._1 - t))
       }
-      val (formations, _) = filled.zipWithIndex.foldLeft((Vector.empty[Formation], 0.0)) { case ((acc, from), ((c, s), i)) =>
-        val next = filled.lift(i + 1)
+      val (formations, _) = ms.zipWithIndex.foldLeft((Vector.empty[Formation], 0.0)) { case ((acc, from), ((_, name, spots, _), i)) =>
+        val next = ms.lift(i + 1)
         val walk = next.fold(0.0)(_ => walks(i + 1))
-        val hold = next.fold(0.0)(n => math.max(0, n._1.at - from))
-        (acc :+ Formation(c.name, hold, walk, s.spots), from + hold + walk)
+        val hold = next.fold(0.0)(n => math.max(0, n._1 - from))
+        (acc :+ Formation(name, hold, walk, spots), from + hold + walk)
       }
       StagePlan(stage, teams, formations.toList)
     }
@@ -69,8 +106,17 @@ object Blocking:
     }.toMap
     Blocking(stage, teams, first.map(c => c.id -> SectionSpots(spots)).toMap)
 
+  val MaxSubs = 25
+
   /** Why a section can't be saved, if it can't. */
   def sectionProblems(b: Blocking, s: SectionSpots): List[String] =
+    List(
+      Option.when(s.subs.size > MaxSubs)(s"at most $MaxSubs formations in a section"),
+      Option.when(s.subs.exists(x => x.at < 1 || x.at > 512))("a formation starts outside its section"),
+      Option.when(s.subs.map(_.at).distinct.size != s.subs.size)("two formations start on the same count"),
+    ).flatten ++ s.parts.toList.flatMap(p => formationProblems(b, SectionSpots(p.spots, p.counts))).distinct
+
+  private def formationProblems(b: Blocking, s: SectionSpots): List[String] =
     val (w, d) = (b.stage.half_width + b.stage.wing, b.stage.half_depth)
     List(
       Option.when(!b.dancers.forall(n => s.spots.get(n).exists(_.size == 2)))("it doesn't place every dancer"),
