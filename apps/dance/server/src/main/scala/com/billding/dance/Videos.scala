@@ -2,29 +2,56 @@ package com.billding.dance
 
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
+import com.billding.platform.hosting.SignedInUser
 import zio.*
 import zio.http.*
 
+import java.nio.file.{Files, Path}
 import java.util.UUID
 import javax.sql.DataSource
 
-/** The teaching videos, in `videos`: anyone can watch; each piece's leaders (Leaders) add, edit,
-  * reorder and remove its videos. Titles and descriptions come from YouTube (YouTubeLookup).
+/** The teaching videos, in `videos`: rehearsal recordings each piece's leaders (Leaders) upload
+  * straight to the bucket (ObjectStore). VideoJobs puts the clean song over each one; signed-in
+  * dancers download the result once and keep it on their phone. Leaders also rename, reorder and
+  * remove them.
   */
 final class Videos(ds: DataSource):
   private val db = Sql(ds, "dance")
 
+  private val Columns = "id, piece, title, file_key, size, song_offset, state, note"
+
+  private def read(r: java.sql.ResultSet): Video =
+    val offset = Option(r.getObject("song_offset")).map(_.asInstanceOf[Number].doubleValue)
+    val version = Option(r.getString("file_key")).fold("")(k => Integer.toHexString(k.hashCode))
+    Video(r.getString("id"), r.getString("piece"), r.getString("title"), version, r.getLong("size"), offset,
+      processing = r.getString("state") == "processing", note = r.getString("note"))
+
   def all(leads: Set[String]): Task[VideoList] = db("videos-all") { c =>
     val rs = c.createStatement().executeQuery(
-      """SELECT id, piece, title, youtube, start_seconds, description, created_at > now() - interval '7 days' AS recent
-        |FROM videos WHERE removed_at IS NULL ORDER BY position, created_at""".stripMargin)
+      s"""SELECT $Columns, created_at > now() - interval '7 days' AS recent
+         |FROM videos WHERE removed_at IS NULL AND original_key IS NOT NULL ORDER BY position, created_at""".stripMargin)
     val recent = Set.newBuilder[String]
     val videos = Iterator.continually(rs).takeWhile(_.next()).map { r =>
-      val video = Video(r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getInt(5), r.getString(6))
+      val video = read(r)
       if r.getBoolean("recent") then recent += video.id
       video
     }.toList
     VideoList(videos, leads.nonEmpty, recent.result(), leads)
+  }
+
+  def get(id: String): Task[Option[Video]] = db("videos-get") { c =>
+    val q = c.prepareStatement(s"SELECT $Columns FROM videos WHERE id = ? AND removed_at IS NULL AND original_key IS NOT NULL")
+    q.setString(1, id)
+    val rs = q.executeQuery()
+    Option.when(rs.next())(read(rs))
+  }
+
+  /** The keys of the video dancers download, and its poster, once it's made. */
+  def files(id: String): Task[Option[(Option[String], Option[String])]] = db("videos-files") { c =>
+    val q = c.prepareStatement("SELECT file_key, poster_key FROM videos WHERE id = ? AND removed_at IS NULL")
+    q.setString(1, id)
+    val rs = q.executeQuery()
+    Option.when(rs.next())((Option(rs.getString(1)), Option(rs.getString(2))))
   }
 
   /** The piece a video (removed or not) is for. */
@@ -35,31 +62,42 @@ final class Videos(ds: DataSource):
     Option.when(rs.next())(rs.getString(1))
   }
 
-  def add(v: Video, by: String): Task[Unit] = db("videos-add") { c =>
+  /** A new upload, waiting for VideoJobs. */
+  def add(id: String, piece: String, title: String, originalKey: String, by: String): Task[Unit] = db("videos-add") { c =>
     val q = c.prepareStatement(
-      """INSERT INTO videos (id, piece, title, youtube, start_seconds, description, added_by, position)
-        |VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM videos))""".stripMargin)
-    List(v.id, v.piece, v.title, v.youtube).zipWithIndex.foreach((s, i) => q.setString(i + 1, s))
-    q.setInt(5, v.startSeconds); q.setString(6, v.description); q.setString(7, by)
+      """INSERT INTO videos (id, piece, title, original_key, state, added_by, position)
+        |VALUES (?, ?, ?, ?, 'processing', ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM videos))""".stripMargin)
+    List(id, piece, title, originalKey, by).zipWithIndex.foreach((s, i) => q.setString(i + 1, s))
+    q.executeUpdate(): Unit
+  }
+
+  /** Waiting to be made: the id, piece and original's key. */
+  def waiting: Task[List[(String, String, String)]] = db("videos-waiting") { c =>
+    val rs = c.createStatement().executeQuery(
+      "SELECT id, piece, original_key FROM videos WHERE state = 'processing' AND removed_at IS NULL AND original_key IS NOT NULL ORDER BY created_at")
+    Iterator.continually(rs).takeWhile(_.next()).map(r => (r.getString(1), r.getString(2), r.getString(3))).toList
+  }
+
+  def made(id: String, fileKey: String, posterKey: String, size: Long, offset: Option[Double], note: String): Task[Unit] =
+    db("videos-made") { c =>
+      val q = c.prepareStatement(
+        "UPDATE videos SET file_key = ?, poster_key = ?, size = ?, song_offset = ?, note = ?, state = 'ready', updated_at = now() WHERE id = ?")
+      q.setString(1, fileKey); q.setString(2, posterKey); q.setLong(3, size)
+      q.setObject(4, offset.map(Double.box).orNull, java.sql.Types.DOUBLE); q.setString(5, note); q.setString(6, id)
+      q.executeUpdate(): Unit
+    }
+
+  def failed(id: String, note: String): Task[Unit] = db("videos-failed") { c =>
+    val q = c.prepareStatement("UPDATE videos SET state = 'failed', note = ?, updated_at = now() WHERE id = ?")
+    q.setString(1, note); q.setString(2, id)
     q.executeUpdate(): Unit
   }
 
   /** Whether there was such a video to change. */
-  def update(v: Video): Task[Boolean] = db("videos-update") { c =>
-    val q = c.prepareStatement(
-      "UPDATE videos SET piece = ?, title = ?, youtube = ?, start_seconds = ?, description = ?, updated_at = now() WHERE id = ? AND removed_at IS NULL")
-    q.setString(1, v.piece); q.setString(2, v.title); q.setString(3, v.youtube)
-    q.setInt(4, v.startSeconds); q.setString(5, v.description); q.setString(6, v.id)
+  def update(id: String, edit: VideoEdit): Task[Boolean] = db("videos-update") { c =>
+    val q = c.prepareStatement("UPDATE videos SET piece = ?, title = ?, updated_at = now() WHERE id = ? AND removed_at IS NULL")
+    q.setString(1, edit.piece); q.setString(2, edit.title.trim); q.setString(3, id)
     q.executeUpdate() > 0
-  }
-
-  /** The video as stored, if it hasn't been removed. */
-  def get(id: String): Task[Option[Video]] = db("videos-get") { c =>
-    val q = c.prepareStatement(
-      "SELECT id, piece, title, youtube, start_seconds, description FROM videos WHERE id = ? AND removed_at IS NULL")
-    q.setString(1, id)
-    val rs = q.executeQuery()
-    Option.when(rs.next())(Video(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5), rs.getString(6)))
   }
 
   /** The two trade places in the order; false unless both are there. Ties (equal positions) are
@@ -67,9 +105,9 @@ final class Videos(ds: DataSource):
     */
   def swap(a: String, b: String): Task[Boolean] = db.tx("videos-swap") { c =>
     c.createStatement().executeUpdate(
-        """UPDATE videos SET position = ordered.n
-          |FROM (SELECT id, row_number() OVER (ORDER BY position, created_at) AS n FROM videos) AS ordered
-          |WHERE videos.id = ordered.id AND videos.position <> ordered.n""".stripMargin)
+      """UPDATE videos SET position = ordered.n
+        |FROM (SELECT id, row_number() OVER (ORDER BY position, created_at) AS n FROM videos) AS ordered
+        |WHERE videos.id = ordered.id AND videos.position <> ordered.n""".stripMargin)
     val q = c.prepareStatement(
       """UPDATE videos SET position = other.position
         |FROM videos AS other
@@ -79,7 +117,7 @@ final class Videos(ds: DataSource):
     q.executeUpdate() == 2
   }
 
-  /** Hidden, not gone: [[restore]] brings it back where it was. */
+  /** Hidden, not gone: [[restore]] brings it back where it was. The files stay in the bucket. */
   def remove(id: String): Task[Boolean] = db("videos-remove") { c =>
     val q = c.prepareStatement("UPDATE videos SET removed_at = now() WHERE id = ? AND removed_at IS NULL")
     q.setString(1, id)
@@ -92,32 +130,59 @@ final class Videos(ds: DataSource):
     q.executeUpdate() > 0
   }
 
+/** Makes each uploaded video, one at a time (a phone's 4K recording is a lot of work for the
+  * server): fetches the original, mixes in the piece's song (SongMixer), and stores the result.
+  * Anything left half done by a restart is picked up again at startup.
+  */
+final class VideoJobs(videos: Videos, songs: Songs, store: ObjectStore, mixer: SongMixer, lock: Semaphore):
+  def start(id: String, piece: String, original: String): UIO[Unit] =
+    lock.withPermit(make(id, piece, original)).forkDaemon.unit
+
+  def resume: UIO[Unit] =
+    videos.waiting.flatMap(ZIO.foreachDiscard(_)(start)).catchAll(e => ZIO.logWarning(s"dance-video-resume: ${e.getMessage}"))
+
+  private def make(id: String, piece: String, original: String): UIO[Unit] =
+    ZIO.acquireReleaseWith(ZIO.attemptBlocking(Files.createTempDirectory("dance-video")))(dir =>
+      ZIO.attemptBlocking(Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_))).orDie
+    ) { dir =>
+      val recording = dir.resolve("original")
+      val video = dir.resolve("video.mp4")
+      val poster = dir.resolve("poster.jpg")
+      for
+        _     <- store.download(original, recording)
+        song  <- songs.get(piece).flatMap(ZIO.foreach(_) { (_, _, bytes) =>
+                   val path = dir.resolve("song")
+                   ZIO.attemptBlocking(Files.write(path, bytes))
+                 })
+        found <- mixer.make(recording, song, video, poster)
+        stamp  = UUID.randomUUID().toString.take(8)
+        fileKey   = store.key("videos", id, s"video-$stamp.mp4")
+        posterKey = store.key("videos", id, s"poster-$stamp.jpg")
+        _     <- store.upload(video, fileKey, "video/mp4")
+        _     <- store.upload(poster, posterKey, "image/jpeg")
+        size  <- ZIO.attemptBlocking(Files.size(video))
+        note   = (song, found) match
+                   case (None, _)    => "This piece has no song uploaded yet, so the video keeps its own sound."
+                   case (_, None)    => "Couldn't hear the song in this recording, so it keeps its own sound."
+                   case (_, Some(_)) => ""
+        _     <- videos.made(id, fileKey, posterKey, size, found.map(_.offset), note)
+        _     <- ZIO.logInfo(s"dance-video-made $id: ${size / 1000000} MB, song at ${found.map(_.offset)}")
+      yield ()
+    }.catchAll { e =>
+      (ZIO.logError(s"dance-video-make failed for $id: ${e.getMessage}") @@ ZIOAspect.annotated("stage" -> "dance-video-make")) *>
+        videos.failed(id, "Something went wrong making this video. Remove it and upload it again.").ignore
+    }
+
 object Videos:
-  def routes(videos: Videos, leaders: Leaders, youtube: YouTubeLookup = YouTubeLookup.Live): Routes[Any, Response] =
+  def routes(videos: Videos, leaders: Leaders, storage: Option[(ObjectStore, VideoJobs)]): Routes[Any, Response] =
     def editor(stage: String, r: Request)(f: (String, Set[String]) => Task[Response]) = leaders.only(stage, r, "videos")(f)
 
-    def checked(form: VideoForm) =
-      Video.check(form) match
-        case Right(link)    => ZIO.succeed(link)
-        case Left(problems) => refuse(Status.BadRequest, problems.mkString("; ").capitalize)
+    def bucket = storage.fold(refuse(Status.ServiceUnavailable, "Video storage isn't set up here."))(ZIO.succeed(_))
 
-    /** What YouTube says about it; `keep` stands in if YouTube can't be reached (an edit of the same video). */
-    def lookUp(id: String, keep: Option[Video]) =
-      youtube.details(id).catchAll { e =>
-        keep match
-          case Some(v) if v.youtube == id =>
-            ZIO.logWarning(s"dance-video-lookup: ${e.getMessage}; keeping the saved title").as(Some(YouTubeDetails(v.title, v.description)))
-          case _ =>
-            ZIO.logWarning(s"dance-video-lookup: ${e.getMessage}") *>
-              refuse(Status.BadGateway, "Couldn't reach YouTube to get the video's title. Try again in a moment.")
-      }.someOrElseZIO(refuse(Status.BadRequest, "YouTube won't share that video. Make it public or unlisted, then try again."))
-
-    def build(id: String, form: VideoForm, keep: Option[Video]) =
-      for
-        link    <- checked(form)
-        details <- lookUp(link._1, keep)
-        v       <- ZIO.fromEither(Video.from(id, form, details)).orElse(refuse(Status.BadRequest, "That video can't be added."))
-      yield v
+    def checked(piece: String, title: String) =
+      Video.problems(piece, title) match
+        case Nil      => ZIO.unit
+        case problems => refuse(Status.BadRequest, problems.mkString("; ").capitalize)
 
     /** The video's piece must be one they lead; a video that isn't there is a 404. */
     def theirs(id: String, leads: Set[String]) =
@@ -126,30 +191,70 @@ object Videos:
         case Some(piece) => Leaders.need(leads, Some(piece), "videos")
       }
 
+    /** Only someone signed in gets a file: it keeps the recordings off the open internet. */
+    def signedIn(r: Request) = refuse(Status.Unauthorized, "Sign in to watch the videos.").when(SignedInUser.email(r).isEmpty)
+
+    def redirect(url: String) = Response(Status.Found, Headers(Header.Location(URL.decode(url).toOption.get)))
+
+    def originalKey(store: ObjectStore, id: String) = store.key("videos", id, "original")
+
     Routes(
       Method.GET / "api" / "videos" -> handler((r: Request) =>
         handle("dance-videos")(leaders.pieces(r).flatMap(videos.all).map(vs => ok(vs)))
       ),
+      // Step 1 of adding one: where the browser sends the recording itself.
+      Method.POST / "api" / "videos" / "uploads" -> handler((r: Request) => editor("dance-video-upload", r) { (_, leads) =>
+        for
+          ask        <- body[UploadRequest](r, 1024)
+          _          <- Leaders.need(leads, Some(ask.piece), "videos")
+          (store, _) <- bucket
+          _          <- refuse(Status.BadRequest, s"A video can be at most ${Video.megabytes(Video.MaxBytes)}.").when(ask.size > Video.MaxBytes)
+          id          = UUID.randomUUID().toString
+        yield ok(UploadTicket(id, store.presign("PUT", originalKey(store, id), 3600)))
+      }),
+      // Step 2: it's uploaded; make the video.
       Method.POST / "api" / "videos" -> handler((r: Request) => editor("dance-video-add", r) { (me, leads) =>
         for
-          form <- body[VideoForm](r, 16 * 1024)
-          _    <- checked(form)
-          _    <- Leaders.need(leads, Some(form.piece), "videos")
-          v    <- build(UUID.randomUUID().toString, form, None)
-          _    <- videos.add(v, me)
+          (store, jobs) <- bucket
+          up            <- body[VideoUpload](r, 4 * 1024)
+          _             <- checked(up.piece, up.title)
+          _             <- Leaders.need(leads, Some(up.piece), "videos")
+          _             <- refuse(Status.BadRequest, "That upload didn't look right.").unless(scala.util.Try(UUID.fromString(up.id)).isSuccess)
+          key            = originalKey(store, up.id)
+          size          <- store.size(key)
+          _             <- refuse(Status.BadRequest, "The upload didn't arrive. Try again.").when(size.forall(_ == 0))
+          _             <- videos.add(up.id, up.piece, up.title.trim, key, me)
+          _             <- jobs.start(up.id, up.piece, key)
+          v             <- videos.get(up.id).someOrFail(new Exception("the new video is missing"))
         yield ok(v)
       }),
       Method.PUT / "api" / "videos" / string("id") -> handler((id: String, r: Request) => editor("dance-video-edit", r) { (_, leads) =>
         for
-          form    <- body[VideoForm](r, 16 * 1024)
-          _       <- checked(form)
+          edit    <- body[VideoEdit](r, 4 * 1024)
+          _       <- checked(edit.piece, edit.title)
           _       <- theirs(id, leads)
-          _       <- Leaders.need(leads, Some(form.piece), "videos")
-          saved   <- videos.get(id)
-          v       <- build(id, form, saved)
-          changed <- videos.update(v)
+          _       <- Leaders.need(leads, Some(edit.piece), "videos")
+          changed <- videos.update(id, edit)
           _       <- refuse(Status.NotFound, "That video is gone.").unless(changed)
+          v       <- videos.get(id).someOrFail(new Exception("the edited video is missing"))
         yield ok(v)
+      }),
+      // The file, for a phone to download once and keep; then its poster.
+      Method.GET / "api" / "videos" / string("id") / "file" -> handler((id: String, r: Request) => handle("dance-video-file") {
+        for
+          _          <- signedIn(r)
+          (store, _) <- bucket
+          files      <- videos.files(id)
+          key        <- ZIO.fromOption(files.flatMap(_._1)).orElse(refuse(Status.NotFound, "That video isn't ready."))
+        yield redirect(store.presign("GET", key, 3600))
+      }),
+      Method.GET / "api" / "videos" / string("id") / "poster" -> handler((id: String, r: Request) => handle("dance-video-poster") {
+        for
+          _          <- signedIn(r)
+          (store, _) <- bucket
+          files      <- videos.files(id)
+          key        <- ZIO.fromOption(files.flatMap(_._2)).orElse(refuse(Status.NotFound, "No poster yet."))
+        yield redirect(store.presign("GET", key, 3600)).addHeader(Header.CacheControl.MaxAge(3000))
       }),
       // Move it past a neighbour in the list: they must lead the one they move.
       Method.POST / "api" / "videos" / string("id") / "swap" / string("other") -> handler((id: String, other: String, r: Request) => editor("dance-video-move", r) { (_, leads) =>

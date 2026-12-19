@@ -442,7 +442,7 @@ object Main:
             div(child <-- shown.map { ids =>
               val mine  = leadPieces(videoList.now().flatMap(_.toOption).map(_.leads), "")
               val piece = mine.find(p => ids(p.id)).orElse(mine.headOption).getOrElse(Butte.pieces.head)
-              videoForm(Draft(None, piece.id, ""))
+              addVideoForm(piece.id)
             })
         },
       )
@@ -501,22 +501,38 @@ object Main:
 
     // --- videos ----------------------------------------------------------------------------
 
-    private val allow           = htmlAttr("allow", StringAsIsCodec)
-    private val allowFullscreen = htmlAttr("allowfullscreen", BooleanAsAttrPresenceCodec)
+    private val playsInline  = htmlAttr("playsinline", BooleanAsAttrPresenceCodec)
+    private val showControls = htmlAttr("controls", BooleanAsAttrPresenceCodec)
+    private val autoplay     = htmlAttr("autoplay", BooleanAsAttrPresenceCodec)
 
     /** Every video, and whether this person may change them; None until it loads. */
     private val videoList    = Var(Option.empty[Either[String, VideoList]])
     private val editing      = Var(Option.empty[Draft])
     private val videoNotice  = Notice()
+    /** The videos this phone keeps (id → version). */
+    private val onPhone      = Var(Map.empty[String, String])
 
     private val OpenedVideosKey = "dance.openedVideos"
     private var openedVideos = stored(OpenedVideosKey).flatMap(_.fromJson[Set[String]].toOption).getOrElse(Set.empty)
 
-    /** The add or edit form as it stands: `id` is None for a new video. */
-    private case class Draft(id: Option[String], piece: String, link: String):
-      def form: VideoForm = VideoForm(piece, link)
+    /** The edit form as it stands. */
+    private case class Draft(id: String, piece: String, title: String):
+      def edit: VideoEdit = VideoEdit(piece, title)
 
-    private def loadVideos(): Unit = Http.get[VideoList]("/api/videos").foreach(r => videoList.set(Some(r)))
+    private var recheck = Option.empty[Int]
+
+    /** While the server is still making a video, look again every 10 seconds. */
+    private def loadVideos(): Unit = Http.get[VideoList]("/api/videos").foreach { r =>
+      videoList.set(Some(r))
+      recheck.foreach(dom.window.clearTimeout)
+      recheck = None
+      r.foreach { list =>
+        val ready = list.videos.filter(_.version.nonEmpty).map(v => v.id -> v.version).toMap
+        VideoFiles.tidy(ready)
+        VideoFiles.saved.foreach(have => onPhone.set(have.filter((id, version) => ready.get(id).contains(version))))
+        if list.videos.exists(_.processing) then recheck = Some(dom.window.setTimeout(() => loadVideos(), 10000))
+      }
+    }
 
     private def videos: HtmlElement =
       div(cls := "videos-tab",
@@ -528,14 +544,14 @@ object Main:
             val listed = list.videos.filter(v => sh(v.piece))
             div(
               if listed.isEmpty then Text.muted(
-                if list.videos.isEmpty then "No videos yet. The leaders' teaching videos will show up here for the pieces you pick."
+                if list.videos.isEmpty then "No videos yet. The leaders' rehearsal videos will show up here for the pieces you pick."
                 else "No videos for the pieces showing.")
               else
                 val showing = listed.map(_.id)
                 div(cls := "videos", listed.map(v =>
                   draft match
-                    case Some(d) if d.id.contains(v.id) => videoForm(d)
-                    case _                              => video(v, list, showing)
+                    case Some(d) if d.id == v.id => editForm(d)
+                    case _                       => video(v, list, showing)
                 ))
             )
         },
@@ -543,7 +559,7 @@ object Main:
 
     private def startEditing(v: Video): Unit =
       videoNotice.clear()
-      editing.set(Some(Draft(Some(v.id), v.piece, YouTube.watchUrl(v))))
+      editing.set(Some(Draft(v.id, v.piece, v.title)))
 
     /** Trade places with the neighbour among the videos showing: at once here, then saved. */
     private def move(v: Video, other: String): Unit =
@@ -569,91 +585,161 @@ object Main:
           }
       }
 
-    /** Adding or editing one video. */
-    private def videoForm(start: Draft): HtmlElement =
+    /** For leaders: upload a rehearsal recording. The server puts the piece's clean song over it. */
+    private def addVideoForm(startPiece: String): HtmlElement =
+      val piece    = Var(startPiece)
+      val file     = Var(Option.empty[dom.File])
+      val title    = Var("")
+      val sent     = Var(Option.empty[Double]) // upload progress, while uploading
+      val problem  = Var(Option.empty[String])
+      def upload(): Unit = file.now() match
+        case None => problem.set(Some("Pick the video first."))
+        case Some(f) if sent.now().isEmpty =>
+          problem.set(None); sent.set(Some(0))
+          VideoUploads.send(f, piece.now(), title.now(), p => sent.set(Some(p))).foreach { result =>
+            sent.set(None)
+            result match
+              case Left(e)  => problem.set(Some(e))
+              case Right(_) => videoNotice.clear(); loadVideos(); added(Part.Videos)
+          }
+        case _ => ()
+      Card(cls := "video-form",
+        h3("Add a video"),
+        form(
+          onSubmit.preventDefault --> (_ => upload()),
+          Field("Piece", select(
+            leadPieces(videoList.now().flatMap(_.toOption).map(_.leads), startPiece)
+              .map(p => option(value := p.id, p.name, selected := p.id == startPiece)),
+            onChange.mapToValue --> piece,
+          )),
+          div(cls := "field-group",
+            htmlTag("label")(cls := "button video-pick", cls("disabled") <-- sent.signal.map(_.nonEmpty),
+              child.text <-- file.signal.map(_.fold("Choose the recording")(f => s"${f.name} · ${Video.megabytes(f.size.toLong)}")),
+              input(typ := "file", accept := "video/*", cls := "visually-hidden", disabled <-- sent.signal.map(_.nonEmpty),
+                inContext(el => onChange --> { _ =>
+                  val files = el.ref.files
+                  if files != null && files.length > 0 then
+                    file.set(Some(files(0)))
+                    if title.now().trim.isEmpty then title.set(Video.titleFrom(files(0).name))
+                })),
+            ),
+            p(cls := "hint", "Straight from the phone that filmed it. The piece's song is found in the recording and put over it, clean, so the room noise goes. If the song isn't in it, it keeps its own sound."),
+          ),
+          Field("Title",
+            input(typ := "text", required := true, maxLength := Video.MaxTitle, placeholder := "Walk-on with counts",
+              controlled(value <-- title.signal, onInput.mapToValue --> title))),
+          child.maybe <-- sent.signal.map(_.map(p =>
+            div(cls := "upload-progress", role := "progressbar", aria.valueNow := math.round(p * 100).toDouble,
+              div(cls := "upload-bar", width := s"${math.round(p * 100)}%"),
+              span(s"Uploading… ${math.round(p * 100)}%")))),
+          child.maybe <-- problem.signal.map(_.map(e => Text.error(e))),
+          div(cls := "actions",
+            Button.primary("Upload", typ := "submit", disabled <-- sent.signal.map(_.nonEmpty)),
+            Button("Cancel", onClick --> (_ => closeCreate()), disabled <-- sent.signal.map(_.nonEmpty)),
+          ),
+        ),
+      )
+
+    /** Renaming a video, or moving it to another piece. */
+    private def editForm(start: Draft): HtmlElement =
       val draft = Var(start)
       val submission = new Submission
       def save(): Unit =
-        val d = draft.now()
-        submission.send(d.id match
-          case None     => Http.post[Video]("/api/videos", d.form.toJson)
-          case Some(id) => Http.put[Video](s"/api/videos/$id", d.form.toJson)
-        )(loadVideos()) {
-          videoNotice.clear()
-          if d.id.isEmpty then added(Part.Videos) else editing.set(None)
+        submission.send(Http.put[Video](s"/api/videos/${start.id}", draft.now().edit.toJson))(loadVideos()) {
+          videoNotice.clear(); editing.set(None)
         }
-      def set(f: (Draft, String) => Draft) = Observer[String](s => draft.update(f(_, s)))
       Card(cls := "video-form",
-        h3(if start.id.isEmpty then "Add a video" else "Edit video"),
+        h3("Edit video"),
         form(
           onSubmit.preventDefault --> (_ => save()),
           Field("Piece", select(
             leadPieces(videoList.now().flatMap(_.toOption).map(_.leads), start.piece)
               .map(p => option(value := p.id, p.name, selected := p.id == start.piece)),
-            onChange.mapToValue --> set((d, s) => d.copy(piece = s)),
+            onChange.mapToValue --> (s => draft.update(_.copy(piece = s))),
           )),
-          Field("YouTube link",
-            input(typ := "url", required := true, placeholder := "https://youtu.be/…", defaultValue := start.link,
-              onInput.mapToValue --> set((d, s) => d.copy(link = s))),
-            hint = "The title and description come from YouTube. Unlisted videos work; a start time in the link (…?t=1m30s) is kept."),
-          submission.controls(if start.id.isEmpty then "Add video" else "Save",
-            () => if start.id.isEmpty then closeCreate() else editing.set(None),
-          ),
+          Field("Title",
+            input(typ := "text", required := true, maxLength := Video.MaxTitle, defaultValue := start.title,
+              onInput.mapToValue --> (s => draft.update(_.copy(title = s))))),
+          submission.controls("Save", () => editing.set(None)),
         ),
         // Removing lives here rather than under every video; Undo brings it back.
-        start.id.flatMap(id => videoList.now().flatMap(_.toOption).flatMap(_.videos.find(_.id == id))).map(v =>
+        videoList.now().flatMap(_.toOption).flatMap(_.videos.find(_.id == start.id)).map(v =>
           div(cls := "video-actions", Button.quiet("Remove video", cls := "remove-video", onClick --> (_ => { editing.set(None); remove(v) })))),
       )
 
-    /** The thumbnail and title share a tap target. Only the player needs the full width. */
+    /** The poster and title share a tap target: the first tap downloads the video to the phone
+      * (once), then it plays from there. Only the player needs the full width.
+      */
     private def video(v: Video, list: VideoList, showing: List[String]): HtmlElement =
-      val playing = Var(false)
+      enum State:
+        case Idle
+        case Getting(progress: Double)
+        case Playing(url: String)
+        case Failed(message: String)
+      val state  = Var[State](State.Idle)
       val resume = Playback.resume(v)
-      val isNew = list.recentIds(v.id) && !openedVideos(v.id) && resume.isEmpty
-      val start = resume.getOrElse(v.startSeconds)
-      val name = v.title + Butte.piece(v.piece).fold("")(p => s" (${p.name})")
-      def play(): Unit =
+      val isNew  = list.recentIds(v.id) && !openedVideos(v.id) && resume.isEmpty
+      val name   = v.title + Butte.piece(v.piece).fold("")(p => s" (${p.name})")
+      def play(): Unit = if !v.processing && v.version.nonEmpty then
         if list.recentIds(v.id) then
           openedVideos = openedVideos.intersect(list.recentIds) + v.id
           Try(dom.window.localStorage.setItem(OpenedVideosKey, openedVideos.toJson))
-        playing.set(true)
-      def caption(preview: Boolean): HtmlElement =
+        state.set(State.Getting(0))
+        VideoFiles.get(v, p => state.set(State.Getting(p))).onComplete {
+          case scala.util.Success(blob) =>
+            onPhone.update(_ + (v.id -> v.version))
+            state.set(State.Playing(dom.URL.createObjectURL(blob)))
+          case scala.util.Failure(e) => state.set(State.Failed(e.getMessage))
+        }
+      def caption: HtmlElement =
         span(cls := "video-caption", strong(v.title),
-          span(Butte.piece(v.piece).map(tag), Option.when(preview && isNew)(small(cls := "video-new", "New"))),
-          resume.filter(_ => preview).map(t => small(cls := "muted", Playback.label(t))))
-      def withShare(content: HtmlElement): HtmlElement =
-        div(cls := "video-heading", content, ShareApp.link(s"Share video: $name", name, YouTube.watchUrl(v)))
+          span(Butte.piece(v.piece).map(tag), Option.when(isNew)(small(cls := "video-new", "New"))),
+          if v.processing then small(cls := "muted", "Putting the song over it… a few minutes")
+          else small(cls := "muted",
+            child.text <-- state.signal.combineWith(onPhone.signal).map {
+              case (State.Getting(p), _)                   => s"Saving to this phone… ${math.round(p * 100)}%"
+              case (_, have) if have.get(v.id).contains(v.version) => resume.fold("On this phone")(Playback.label)
+              case _                                         => s"Tap to save to this phone · ${Video.megabytes(v.size)}"
+            }),
+          Option.when(v.note.nonEmpty)(small(cls := "muted video-note", v.note)))
       div(cls := "video",
-        child <-- playing.signal.map {
-          case false =>
-            withShare(button(typ := "button", cls := "video-preview",
-              aria.label := resume.fold(if isNew then s"Play new video: $name" else s"Play $name")(t => s"${Playback.label(t)} – $name"),
-              span(cls := "thumb",
-                img(src := s"https://i.ytimg.com/vi/${v.youtube}/hqdefault.jpg", alt := ""),
-                span(cls := "play", aria.hidden := true, "▶"),
-              ),
-              caption(preview = true),
-              onClick --> (_ => play())))
-          case true =>
+        child <-- state.signal.map {
+          case State.Playing(url) =>
+            val speed = Var(1.0)
             div(
-              iframe(
-                src := s"https://www.youtube-nocookie.com/embed/${v.youtube}?autoplay=1&start=$start&enablejsapi=1&origin=${js.URIUtils.encodeURIComponent(dom.window.location.origin)}",
-                onMountUnmountCallbackWithState(
-                  ctx => Playback.track(v, ctx.thisNode.ref),
-                  (_, cleanup) => cleanup.foreach(_()),
+              videoTag(
+                src := url, showControls := true, autoplay := true, playsInline := true,
+                onMountUnmountCallback(
+                  ctx => {
+                    val el = ctx.thisNode.ref.asInstanceOf[dom.html.Video]
+                    resume.foreach(t => el.currentTime = t)
+                    Playback.track(v, el)
+                  },
+                  _ => dom.URL.revokeObjectURL(url),
                 ),
-                title := v.title,
-                allow := "autoplay; encrypted-media; picture-in-picture; fullscreen",
-                allowFullscreen := true,
+                inContext(el => speed.signal --> (s => el.ref.asInstanceOf[dom.html.Video].playbackRate = s)),
               ),
-              withShare(caption(preview = false)),
+              div(cls := "video-heading", caption,
+                div(cls := "video-speeds", role := "group", aria.label := "Speed",
+                  List(1.0 -> "1×", 0.75 -> "¾×", 0.5 -> "½×").map((s, label) =>
+                    Button.quiet(label, cls("active") <-- speed.signal.map(_ == s), aria.label := s"Play at $label speed",
+                      onClick --> (_ => speed.set(s)))))),
             )
+          case other =>
+            button(typ := "button", cls := "video-preview", disabled := v.processing,
+              aria.label := (if v.processing then s"$name, still being made" else if isNew then s"Play new video: $name" else s"Play $name"),
+              span(cls := "thumb",
+                Option.when(v.version.nonEmpty)(img(src := s"/api/videos/${v.id}/poster?v=${v.version}", alt := "")),
+                span(cls := "play", aria.hidden := true, other match
+                  case State.Getting(_) => "…"
+                  case _                => if v.processing then "⏳" else "▶"),
+              ),
+              caption,
+              onClick --> (_ => play()))
         },
-        Option.when(v.description.nonEmpty) {
-          // YouTube descriptions run long: three lines until tapped.
-          val open = Var(false)
-          p(cls := "video-description", cls("open") <-- open.signal, title := "Show all",
-            onClick --> (_ => open.update(!_)), v.description)
+        child.maybe <-- state.signal.map {
+          case State.Failed(e) => Some(Text.error(e))
+          case _               => None
         },
         if list.leads(v.piece) then
           def arrow(symbol: String, label: String, by: Int) =

@@ -9,13 +9,15 @@ import com.billding.platform.testkit.Calls.call
 import zio.test.*
 
 object DanceApiSpec extends ZIOSpecDefault:
-  /** YouTube as the tests see it: every id is a video, except "privat00000". */
-  private object FakeYouTube extends YouTubeLookup:
-    def details(id: String) = id match
-      case "privat00000" => ZIO.none
-      case _             => ZIO.some(YouTubeDetails(s"Title of $id", s"About $id"))
+  private val routes = TestDatabase.pool(DanceApp.Schema).flatMap(Api.routes(_))
 
-  private val routes = TestDatabase.pool(DanceApp.Schema).flatMap(Api.routes(_, FakeYouTube))
+  /** The routes (with no bucket), and the videos store under them, to put uploads in place. */
+  private val withVideos = TestDatabase.pool(DanceApp.Schema).flatMap(ds => Api.routes(ds).map(_ -> Videos(ds)))
+
+  /** An uploaded video, as if its upload arrived; `made` once VideoJobs has finished it. */
+  private def uploaded(videos: Videos, id: String, piece: String = Butte.Uprising, made: Boolean = true) =
+    videos.add(id, piece, s"Video $id", s"dance/videos/$id/original", "ana@example.com") *>
+      videos.made(id, s"dance/videos/$id/video.mp4", s"dance/videos/$id/poster.jpg", 24_000_000, Some(12.5), "").when(made)
 
   private val withDb = if TestDatabase.available then TestAspect.identity else TestAspect.ignore
 
@@ -39,13 +41,6 @@ object DanceApiSpec extends ZIOSpecDefault:
       yield assertTrue(next.contains("2026-12-20"), next.contains("Gunnison Arts Center"),
         count == """{"remaining":6}""", showing.contains("First Showing"), last == "null",
         player.contains("?piece=uprising#music"))
-    },
-    test("a watch page's description is read with its escapes; a page without one gives none") {
-      val page = "\"videoId\":\"x\",\"shortDescription\":\"Counts 1\\u201332 \\\"slow\\\"\\nThen fast\",\"isCrawlable\":true"
-      assertTrue(
-        YouTubeLookup.description(page) == "Counts 1–32 \"slow\"\nThen fast",
-        YouTubeLookup.description("<html>consent</html>") == "",
-      )
     },
     test("anyone signed in, at dance.<domain>") {
       assertTrue(DanceApp.access == Access.SignedIn, DanceApp.subdomain == "dance")
@@ -94,107 +89,95 @@ object DanceApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ withDb,
-    test("a title edit doesn't make a week-old video new again") {
+    test("uploaded videos list in order, with the ones still being made; old YouTube ones stay hidden") {
       ZIO.scoped {
         for
-          ds <- TestDatabase.pool(DanceApp.Schema)
-          videos = Videos(ds)
-          clip = Video("earlier", Butte.Uprising, "Opening", "example0001")
-          _ <- videos.add(clip, "ana@example.com")
-          _ <- Sql(ds, "dance")("age-clip") { c =>
-            c.createStatement().executeUpdate("UPDATE videos SET created_at = now() - interval '7 days' WHERE id = 'earlier'")
-          }
-          _ <- videos.update(clip.copy(title = "Opening counts"))
-          _ <- videos.add(clip.copy(id = "today"), "ana@example.com")
+          ds     <- TestDatabase.pool(DanceApp.Schema)
+          videos  = Videos(ds)
+          _      <- Sql(ds, "dance")("old-youtube") { c =>
+                      c.createStatement().executeUpdate(
+                        "INSERT INTO videos (id, piece, title, youtube, added_by) VALUES ('yt', 'uprising', 'Old', 'example0001', 'ana@example.com')")
+                    }
+          _      <- uploaded(videos, "earlier")
+          _      <- Sql(ds, "dance")("age-clip") { c =>
+                      c.createStatement().executeUpdate("UPDATE videos SET created_at = now() - interval '7 days' WHERE id = 'earlier'")
+                    }
+          _      <- uploaded(videos, "today", made = false)
           listed <- videos.all(leads = Set.empty)
-        yield assertTrue(listed.videos.map(_.id) == List("earlier", "today"), listed.recentIds == Set("today"))
+          first   = listed.videos.head
+        yield assertTrue(
+          listed.videos.map(_.id) == List("earlier", "today"),
+          listed.recentIds == Set("today"),
+          first.songOffset == Some(12.5), first.size == 24_000_000L, first.version.nonEmpty, !first.processing,
+          listed.videos(1).processing, listed.videos(1).version.isEmpty,
+        )
       }
     } @@ withDb,
-    test("anyone can watch; only grant holders and admins add, edit, remove and restore videos") {
-      ZIO.scoped(routes.flatMap { r =>
-        val form = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=75")
+    test("anyone can watch; only leaders rename, remove and restore videos") {
+      ZIO.scoped(withVideos.flatMap { (r, videos) =>
+        val rename = VideoEdit(Butte.Uprising, "  Walk-on, counts  ")
         for
+          _       <- uploaded(videos, "v1")
           visitor <- call(r, Method.GET, "/api/videos", None)
-          anon    <- call(r, Method.POST, "/api/videos", None, form.toJson)
-          dancer  <- call(r, Method.POST, "/api/videos", ana, form.toJson)
-          added   <- call(r, Method.POST, "/api/videos", ana, form.toJson, granted = true)
-          v        = added._2.fromJson[Video].toOption.get
-          seen    <- call(r, Method.GET, "/api/videos", ana)
-          leader  <- call(r, Method.GET, "/api/videos", bill, granted = true)
-          edited  <- call(r, Method.PUT, s"/api/videos/${v.id}", bill, form.copy(link = "https://youtu.be/other000001").toJson, admin = true)
-          badLink <- call(r, Method.PUT, s"/api/videos/${v.id}", bill, form.copy(link = "https://vimeo.com/1").toJson, admin = true)
-          gone    <- call(r, Method.PUT, "/api/videos/nope", bill, form.toJson, admin = true)
-          noDel   <- call(r, Method.DELETE, s"/api/videos/${v.id}", ana)
-          deleted <- call(r, Method.DELETE, s"/api/videos/${v.id}", ana, granted = true)
+          dancer  <- call(r, Method.PUT, "/api/videos/v1", ana, rename.toJson)
+          edited  <- call(r, Method.PUT, "/api/videos/v1", bill, rename.toJson, admin = true)
+          blank   <- call(r, Method.PUT, "/api/videos/v1", bill, rename.copy(title = " ").toJson, admin = true)
+          gone    <- call(r, Method.PUT, "/api/videos/nope", bill, rename.toJson, admin = true)
+          noDel   <- call(r, Method.DELETE, "/api/videos/v1", ana)
+          deleted <- call(r, Method.DELETE, "/api/videos/v1", ana, granted = true)
           after   <- call(r, Method.GET, "/api/videos", None)
-          noUndo  <- call(r, Method.POST, s"/api/videos/${v.id}/restore", ana)
-          undone  <- call(r, Method.POST, s"/api/videos/${v.id}/restore", ana, granted = true)
+          undone  <- call(r, Method.POST, "/api/videos/v1/restore", ana, granted = true)
           back    <- call(r, Method.GET, "/api/videos", None)
-          twice   <- call(r, Method.POST, s"/api/videos/${v.id}/restore", ana, granted = true)
+          twice   <- call(r, Method.POST, "/api/videos/v1/restore", ana, granted = true)
         yield assertTrue(
-          visitor._1 == Status.Ok, visitor._2.fromJson[VideoList] == Right(VideoList(Nil, canEdit = false)),
-          anon._1 == Status.Unauthorized,
+          visitor._1 == Status.Ok, visitor._2.fromJson[VideoList].toOption.get.videos.map(_.id) == List("v1"),
           dancer._1 == Status.Forbidden,
-          added._1 == Status.Ok,
-          v == Video(v.id, Butte.Uprising, "Title of dQw4w9WgXcQ", "dQw4w9WgXcQ", 75, "About dQw4w9WgXcQ"),
-          seen._2.fromJson[VideoList] == Right(VideoList(List(v), canEdit = false, recentIds = Set(v.id))),
-          leader._2.fromJson[VideoList].toOption.get.canEdit,
-          edited._1 == Status.Ok, edited._2.fromJson[Video].toOption.get.title == "Title of other000001",
-          badLink._1 == Status.BadRequest, badLink._2.contains("YouTube"),
+          edited._1 == Status.Ok, edited._2.fromJson[Video].toOption.get.title == "Walk-on, counts",
+          blank._1 == Status.BadRequest,
           gone._1 == Status.NotFound,
           noDel._1 == Status.Forbidden,
           deleted._1 == Status.NoContent,
-          after._2.fromJson[VideoList] == Right(VideoList(Nil, canEdit = false)),
-          noUndo._1 == Status.Forbidden,
+          after._2.fromJson[VideoList].toOption.get.videos.isEmpty,
           undone._1 == Status.NoContent,
-          back._2.fromJson[VideoList].toOption.get.videos.map(_.title) == List("Title of other000001"),
+          back._2.fromJson[VideoList].toOption.get.videos.map(_.title) == List("Walk-on, counts"),
           twice._1 == Status.NotFound,
         )
       })
     } @@ withDb,
-    test("a private video is refused; if YouTube is down, an edit keeps the saved title") {
-      ZIO.scoped(Ref.make(false).flatMap { down =>
-        val youtube = new YouTubeLookup:
-          def details(id: String) = down.get.flatMap(d => if d then ZIO.fail(YouTubeLookup.Unreachable("oembed", 0)) else FakeYouTube.details(id))
-        TestDatabase.pool(DanceApp.Schema).flatMap(Api.routes(_, youtube)).flatMap { r =>
-          def form(id: String, piece: String = Butte.Uprising) = VideoForm(piece, s"https://youtu.be/$id").toJson
-          for
-            priv    <- call(r, Method.POST, "/api/videos", ana, form("privat00000"), granted = true)
-            added   <- call(r, Method.POST, "/api/videos", ana, form("dQw4w9WgXcQ"), granted = true)
-            v        = added._2.fromJson[Video].toOption.get
-            _       <- down.set(true)
-            offline <- call(r, Method.POST, "/api/videos", ana, form("aaaaaaaaaaa"), granted = true)
-            moved   <- call(r, Method.PUT, s"/api/videos/${v.id}", ana, form("dQw4w9WgXcQ", Butte.Disco), granted = true)
-          yield assertTrue(
-            priv._1 == Status.BadRequest, priv._2.contains("public or unlisted"),
-            offline._1 == Status.BadGateway,
-            moved._1 == Status.Ok,
-            moved._2.fromJson[Video] == Right(v.copy(piece = Butte.Disco)),
-          )
-        }
+    test("without a bucket, uploads are refused plainly; files are only for people signed in") {
+      ZIO.scoped(withVideos.flatMap { (r, videos) =>
+        val ask = UploadRequest(Butte.Uprising, 50_000_000)
+        for
+          _        <- uploaded(videos, "v1")
+          dancer   <- call(r, Method.POST, "/api/videos/uploads", ana, ask.toJson)
+          leader   <- call(r, Method.POST, "/api/videos/uploads", ana, ask.toJson, granted = true)
+          visitor  <- call(r, Method.GET, "/api/videos/v1/file", None)
+          signedIn <- call(r, Method.GET, "/api/videos/v1/file", ana)
+        yield assertTrue(
+          dancer._1 == Status.Forbidden,
+          leader._1 == Status.ServiceUnavailable, leader._2.contains("isn't set up"),
+          visitor._1 == Status.Unauthorized,
+          signedIn._1 == Status.ServiceUnavailable,
+        )
       })
     } @@ withDb,
     test("leaders reorder videos by trading neighbours; new ones go last") {
-      ZIO.scoped(routes.flatMap { r =>
-        def add(id: String) = call(r, Method.POST, "/api/videos", ana, VideoForm(Butte.Uprising, id).toJson, granted = true)
-          .map(_._2.fromJson[Video].toOption.get.id)
-        def order = call(r, Method.GET, "/api/videos", None).map(_._2.fromJson[VideoList].toOption.get.videos.map(_.youtube))
-        def swap(a: String, b: String, who: Option[String] = ana, granted: Boolean = true) =
-          call(r, Method.POST, s"/api/videos/$a/swap/$b", who, granted = granted).map(_._1)
+      ZIO.scoped(withVideos.flatMap { (r, videos) =>
+        def order = call(r, Method.GET, "/api/videos", None).map(_._2.fromJson[VideoList].toOption.get.videos.map(_.id))
+        def swap(a: String, b: String, granted: Boolean = true) =
+          call(r, Method.POST, s"/api/videos/$a/swap/$b", ana, granted = granted).map(_._1)
         for
-          a       <- add("aaaaaaaaaaa")
-          b       <- add("bbbbbbbbbbb")
-          c       <- add("ccccccccccc")
+          _       <- ZIO.foreachDiscard(List("a", "b", "c"))(uploaded(videos, _))
           first   <- order
-          up      <- swap(c, b)
+          up      <- swap("c", "b")
           second  <- order
-          dancer  <- swap(a, b, granted = false)
-          missing <- swap(a, "nope")
+          dancer  <- swap("a", "b", granted = false)
+          missing <- swap("a", "nope")
           third   <- order
         yield assertTrue(
-          first == List("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"),
+          first == List("a", "b", "c"),
           up == Status.NoContent,
-          second == List("aaaaaaaaaaa", "ccccccccccc", "bbbbbbbbbbb"),
+          second == List("a", "c", "b"),
           dancer == Status.Forbidden,
           missing == Status.NotFound,
           third == second,
@@ -238,12 +221,13 @@ object DanceApiSpec extends ZIOSpecDefault:
       })
     } @@ withDb,
     test("an admin picks piece leaders, who post only for their own pieces") {
-      ZIO.scoped(routes.flatMap { r =>
+      ZIO.scoped(withVideos.flatMap { (r, videos) =>
         val cara  = Some("cara.leads@gmail.com")   // how she signs in
         val typed = "Cara.Leads@GOOGLEMAIL.com"     // how the admin typed it
         val cues  = CueSheet(List(Cue("c1", "Intro", 1.0)))
-        val video = VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ")
+        val video = VideoEdit(Butte.Uprising, "Opening")
         for
+          _         <- uploaded(videos, "v1")
           _         <- call(r, Method.GET, "/api/videos", cara)  // she has opened the app
           notAdmin  <- call(r, Method.GET, "/api/leaders", bill, granted = true)
           before    <- call(r, Method.PUT, s"/api/music/${Butte.Uprising}", cara, cues.toJson)
@@ -253,10 +237,9 @@ object DanceApiSpec extends ZIOSpecDefault:
           other     <- call(r, Method.PUT, s"/api/music/${Butte.Disco}", cara, cues.toJson)
           sheet     <- call(r, Method.GET, s"/api/music/${Butte.Disco}", cara)
           list      <- call(r, Method.GET, "/api/videos", cara)
-          posted    <- call(r, Method.POST, "/api/videos", cara, video.toJson)
-          elsewhere <- call(r, Method.POST, "/api/videos", cara, video.copy(piece = Butte.Disco).toJson)
-          v          = posted._2.fromJson[Video].toOption.get
-          moved     <- call(r, Method.PUT, s"/api/videos/${v.id}", cara, video.copy(piece = Butte.Disco).toJson)
+          posted    <- call(r, Method.PUT, "/api/videos/v1", cara, video.toJson)
+          elsewhere <- call(r, Method.POST, "/api/videos/uploads", cara, UploadRequest(Butte.Disco, 1000).toJson)
+          moved     <- call(r, Method.PUT, "/api/videos/v1", cara, video.copy(piece = Butte.Disco).toJson)
           todo      <- call(r, Method.POST, "/api/todos", cara, TodoForm("Black socks", Some(Butte.Uprising)).toJson)
           todoElse  <- call(r, Method.POST, "/api/todos", cara, TodoForm("Black socks", Some(Butte.Disco)).toJson)
           removed   <- call(r, Method.POST, "/api/leaders/remove", bill, LeaderForm(Butte.Uprising, typed).toJson, admin = true)

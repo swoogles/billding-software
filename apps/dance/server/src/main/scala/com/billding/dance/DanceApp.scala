@@ -42,9 +42,20 @@ object DanceApp extends HostedApp:
 
   val Schema = "dance"
 
+  /** Pages that upload to and download from the video bucket directly. One list for both, since
+    * a local run sets the bucket's rules too.
+    */
+  private val BrowserOrigins = List("https://dance.billdingsoftware.com", "http://dance.localhost:8080")
+
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       ds <- context.database(Schema)
-      routes <- Api.routes(ds)
+      bucket <- context.setting(ObjectStore.fromEnv(context.env))
+      store = bucket.map(ObjectStore(_, if context.isLocal then "local/dance" else "dance"))
+      _ <- store.fold(context.warn("dance: no video bucket (fly storage create); adding videos is off")) { s =>
+             s.allowBrowsers((context.publicUrl :: BrowserOrigins).distinct)
+               .catchAll(e => context.warn(s"dance: couldn't let browsers use the video bucket: ${e.getMessage}"))
+           }
+      routes <- Api.routes(ds, store)
       google <- GoogleSubscriptions.start(context, ds)
     yield google ++ routes

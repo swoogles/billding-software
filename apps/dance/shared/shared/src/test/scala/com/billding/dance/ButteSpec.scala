@@ -23,29 +23,14 @@ object ButteSpec extends ZIOSpecDefault:
         Butte.links.flatMap(_.piece).forall(ids),
       )
     },
-    test("YouTube links read however they're pasted, start time included") {
-      val id = "dQw4w9WgXcQ"
+    test("a video needs a real piece and a title; a file's name gives a starting title") {
       assertTrue(
-        YouTube.parse(s"https://www.youtube.com/watch?v=$id") == Some((id, 0)),
-        YouTube.parse(s"https://m.youtube.com/watch?feature=share&v=$id&t=1m30s") == Some((id, 90)),
-        YouTube.parse(s"https://youtu.be/$id?si=abc&t=42") == Some((id, 42)),
-        YouTube.parse(s"youtube.com/shorts/$id") == Some((id, 0)),
-        YouTube.parse(s"https://www.youtube.com/live/$id?t=1h2m3s") == Some((id, 3723)),
-        YouTube.parse(s"https://www.youtube-nocookie.com/embed/$id?start=10") == Some((id, 10)),
-        YouTube.parse(s"  $id  ") == Some((id, 0)),
-        YouTube.parse("https://vimeo.com/12345") == None,
-        YouTube.parse("https://www.youtube.com/watch?v=short") == None,
-      )
-    },
-    test("a video needs a real piece and a YouTube link; its title and description are YouTube's") {
-      val details = YouTubeDetails("  Counts 1–32 ", " Watch the arms ")
-      val ok = Video.from("v1", VideoForm(Butte.Uprising, "https://youtu.be/dQw4w9WgXcQ?t=5"), details)
-      val bad = Video.from("v2", VideoForm("ballet", "https://vimeo.com/1"), details)
-      val blank = Video.from("v3", VideoForm(Butte.Uprising, "dQw4w9WgXcQ"), YouTubeDetails(" "))
-      assertTrue(
-        ok == Right(Video("v1", Butte.Uprising, "Counts 1–32", "dQw4w9WgXcQ", 5, "Watch the arms")),
-        bad.left.toOption.get.size == 2,
-        blank.toOption.get.title == "Untitled video",
+        Video.problems(Butte.Uprising, "Walk-on").isEmpty,
+        Video.problems("ballet", " ").size == 2,
+        Video.titleFrom("walk-on_take2.MOV") == "walk on take2",
+        Video.titleFrom("IMG_4242") == "IMG 4242",
+        Video.megabytes(24_400_000) == "24 MB",
+        Video.megabytes(1_300_000_000) == "1.3 GB",
       )
     },
     test("a video moves past its neighbour among those showing, not off either end") {

@@ -30,14 +30,26 @@ final case class Event(
 ) derives JsonCodec:
   def involves(chosen: Set[String]): Boolean = pieces.isEmpty || pieces.exists(chosen)
 
-/** A teaching video for a piece (a YouTube id, optionally starting partway in), added on the page
-  * by a leader pasting its link: the title and description come from YouTube.
+/** A teaching video for a piece: a rehearsal recording a leader uploaded. The server lines its
+  * sound up with the piece's song (AudioSync) and puts the clean song over it (`songOffset`: the
+  * song's time at the video's start), in a 720p copy any phone plays. Each phone downloads that
+  * once (`version` changes if it's ever remade) and keeps it. `note` says what went differently,
+  * e.g. the song wasn't found and the video keeps its own sound.
   */
-final case class Video(id: String, piece: String, title: String, youtube: String, startSeconds: Int = 0, description: String = "")
-    derives JsonCodec
+final case class Video(id: String, piece: String, title: String, version: String = "", size: Long = 0,
+    songOffset: Option[Double] = None, processing: Boolean = false, note: String = "") derives JsonCodec
 
-/** What the add and edit forms send: the piece and the YouTube link as pasted. */
-final case class VideoForm(piece: String, link: String) derives JsonCodec
+/** A leader is about to upload a recording of `size` bytes for `piece`. */
+final case class UploadRequest(piece: String, size: Long) derives JsonCodec
+
+/** Where to send it: `url` takes one PUT of the file, for the next hour. */
+final case class UploadTicket(id: String, url: String) derives JsonCodec
+
+/** Once it's uploaded: the video to make from it. */
+final case class VideoUpload(id: String, piece: String, title: String) derives JsonCodec
+
+/** What the edit form sends. */
+final case class VideoEdit(piece: String, title: String) derives JsonCodec
 
 /** Every video, in the leaders' order, and whether the person asking may add, edit, reorder and
   * remove them: `leads` are the pieces they may post for (all of them for admins and grant holders).
@@ -45,29 +57,28 @@ final case class VideoForm(piece: String, link: String) derives JsonCodec
 final case class VideoList(videos: List[Video], canEdit: Boolean, recentIds: Set[String] = Set.empty, leads: Set[String] = Set.empty)
     derives JsonCodec
 
-/** What YouTube says about a video. */
-final case class YouTubeDetails(title: String, description: String = "")
-
 object Video:
-  val MaxTitle       = 200
-  val MaxDescription = 5000
+  val MaxTitle = 200
+  /** Phones record big files; the 720p copy dancers download is far smaller. */
+  val MaxBytes = 2_000_000_000L
 
-  /** The piece and YouTube id (with start) this form names, or what's wrong with it. */
-  def check(f: VideoForm): Either[List[String], (String, Int)] =
-    val link = YouTube.parse(f.link)
+  def problems(piece: String, title: String): List[String] =
     List(
-      Option.when(Butte.piece(f.piece).isEmpty)("pick a piece"),
-      Option.when(link.isEmpty)("that doesn't look like a YouTube link"),
-    ).flatten match
-      case Nil      => Right(link.get)
-      case problems => Left(problems)
+      Option.when(Butte.piece(piece).isEmpty)("pick a piece"),
+      Option.when(title.trim.isEmpty)("give it a title"),
+      Option.when(title.trim.length > MaxTitle)(s"a title is at most $MaxTitle characters"),
+    ).flatten
 
-  /** The video this form describes, titled and described as YouTube has it. */
-  def from(id: String, f: VideoForm, details: YouTubeDetails): Either[List[String], Video] =
-    check(f).map { (youtube, start) =>
-      val title = details.title.trim.take(MaxTitle)
-      Video(id, f.piece, if title.isEmpty then "Untitled video" else title, youtube, start, details.description.trim.take(MaxDescription))
-    }
+  /** A starting title from the file's name: "walk-on_take2.MOV" → "walk on take2". */
+  def titleFrom(fileName: String): String =
+    val base = fileName.reverse.dropWhile(_ != '.').drop(1).reverse match
+      case "" => fileName
+      case b  => b
+    base.replaceAll("[_-]+", " ").replaceAll("\\s+", " ").trim.take(MaxTitle)
+
+  /** "24 MB", "1.3 GB". */
+  def megabytes(size: Long): String =
+    if size >= 1_000_000_000L then f"${size / 1e9}%.1f GB" else s"${math.max(1, math.round(size / 1e6))} MB"
 
   /** The video `id` trades places with to move one up (-1) or down (+1) among `showing`; None
     * at either end.
@@ -75,34 +86,6 @@ object Video:
   def neighbour(showing: List[String], id: String, by: Int): Option[String] =
     val i = showing.indexOf(id)
     Option.when(i >= 0 && showing.indices.contains(i + by))(showing(i + by))
-
-/** YouTube links as people paste them: watch, youtu.be, shorts, live and embed links, with an
-  * optional start time (t=90, t=1m30s, start=90), or a bare video id.
-  */
-object YouTube:
-  private val Id      = "([A-Za-z0-9_-]{11})"
-  private val Host    = """(?:https?://)?(?:(?:www|m|music)\.)?"""
-  private val Forms   = List(
-    raw"""${Host}youtu\.be/$Id.*""".r,
-    raw"""${Host}youtube(?:-nocookie)?\.com/(?:shorts|live|embed|v)/$Id.*""".r,
-    raw"""${Host}youtube\.com/watch\?(?:.*&)?v=$Id.*""".r,
-    raw"""$Id""".r,
-  )
-  private val Time    = """.*[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?(?:[&#].*)?""".r
-
-  /** The video id and the second to start at. */
-  def parse(link: String): Option[(String, Int)] =
-    val l = link.trim
-    Forms.iterator.map(_.unapplySeq(l)).collectFirst { case Some(List(id)) => id }.map { id =>
-      val start = l match
-        case Time(h, m, s) => List(h -> 3600, m -> 60, s -> 1).collect { case (n, k) if n != null => n.toInt * k }.sum
-        case _             => 0
-      (id, start)
-    }
-
-  /** A link back to it on YouTube, at its start time. */
-  def watchUrl(v: Video): String =
-    s"https://www.youtube.com/watch?v=${v.youtube}" + (if v.startSeconds > 0 then s"&t=${v.startSeconds}s" else "")
 
 final case class Link(title: String, url: String, note: String = "", piece: Option[String] = None) derives JsonCodec
 

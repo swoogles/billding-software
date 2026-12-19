@@ -15,13 +15,20 @@ import javax.sql.DataSource
 object Api:
   val MaxBody: Int = 64 * 1024
 
-  def routes(ds: DataSource, youtube: YouTubeLookup = YouTubeLookup.Live): Task[Routes[Any, Response]] =
-    UserDocs.open(ds, table = "people").map { docs =>
+  /** `bucket`: where uploaded videos go; without one, adding videos is refused. */
+  def routes(ds: DataSource, bucket: Option[ObjectStore] = None, mixer: SongMixer = SongMixer()): Task[Routes[Any, Response]] =
+    for
+      docs <- UserDocs.open(ds, table = "people")
+      lock <- Semaphore.make(1)
+      videos = Videos(ds)
+      storage = bucket.map(store => store -> VideoJobs(videos, Songs(ds), store, mixer, lock))
+      _    <- ZIO.foreachDiscard(storage)(_._2.resume)
+    yield
       val leaders = Leaders(ds)
       val routes = Routes(Method.GET / "" -> handler(DanceApp.web.page))
         ++ CalendarFile.routes
         ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
-        ++ Videos.routes(Videos(ds), leaders, youtube)
+        ++ Videos.routes(videos, leaders, storage)
         ++ Todos.routes(Todos(ds), leaders)
         ++ CueSheets.routes(CueSheets(ds), Songs(ds), leaders)
         ++ Leaders.routes(leaders)
@@ -29,7 +36,6 @@ object Api:
       // Note who signs in, so the admin can pick leaders from a list.
       routes.transform(_.contramapZIO[Any, Response, Request](r =>
         SignedInUser.email(r).fold(ZIO.unit)(leaders.seen).as(r)))
-    }
 
   /** Trim personal to-dos and preserve the piece prompt when only the checklist has changed. */
   private def check(in: Prefs): Either[List[String], Prefs] =

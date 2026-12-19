@@ -73,9 +73,16 @@
 .video-preview .video-caption { display: grid; justify-items: start; gap: 0.3rem; min-width: 0; }
 .video-new { margin-left: 0.45rem; color: var(--accent); font-weight: 700; }
 .video strong { margin-right: 0.35rem; }
-.video-description { margin: 0.35rem 0 0; white-space: pre-line; cursor: pointer;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.video-description.open { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
+.video video { display: block; width: 100%; max-height: 75vh; background: #000; border-radius: 10px; margin-bottom: 0.35rem; }
+.video-note { color: var(--muted); }
+.video-preview:disabled { cursor: default; opacity: 0.85; }
+.video-heading .video-caption { display: grid; justify-items: start; gap: 0.3rem; min-width: 0; }
+.video-speeds { display: flex; gap: 0.2rem; }
+.video-speeds .active { font-weight: 700; color: var(--accent); }
+.upload-progress { position: relative; height: 2rem; border-radius: 8px; overflow: hidden; background: var(--line); margin: 0.5rem 0;
+  display: grid; place-items: center; }
+.upload-progress .upload-bar { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.35; }
+.upload-progress span { position: relative; font-size: 0.9rem; }
 .move-video { min-width: var(--tap); font-size: 1.1rem; }
 .move-video:disabled { opacity: 0.35; }
 .video-actions { display: flex; gap: 1rem; margin-top: 0.25rem; }
