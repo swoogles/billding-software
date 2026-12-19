@@ -15,10 +15,15 @@ import scala.util.Try
   * change saves that section by itself a moment later.
   */
 object FormationEditor:
-  /** How the trackpad feels, kept on this phone. `speed`: stage squares a slide across the pad moves, halved. */
+  /** How the trackpad feels, kept on this phone. `speed`: stage squares a slide across the pad moves, halved.
+    * Two fingers turn or pinch around the picked group's middle, or the stage's (`aroundStage`);
+    * `turnSnap` turns in 15° steps, and `snapTwist` lands turned or pinched dancers on half squares.
+    */
   final case class Settings(speed: Int = 4, boost: Boolean = true, snapLive: Boolean = true, ghost: Boolean = true,
-      buzz: Boolean = true, sound: Boolean = true) derives JsonCodec:
-    def feel: Trackpad.Feel = Trackpad.Feel(unitsPerWidth = speed * 2.0, boost = boost, step = 0.5, snapWhileSliding = snapLive, buzz = buzz)
+      buzz: Boolean = true, sound: Boolean = true, aroundStage: Boolean = false, turnSnap: Boolean = false,
+      snapTwist: Boolean = true) derives JsonCodec:
+    def feel: Trackpad.Feel = Trackpad.Feel(unitsPerWidth = speed * 2.0, boost = boost, step = 0.5, snapWhileSliding = snapLive, buzz = buzz,
+      turnStep = if turnSnap then math.toRadians(15) else 0)
 
   private val SettingsKey = "dance.trackpad"
   private def loadSettings = Try(Option(dom.window.localStorage.getItem(SettingsKey))).toOption.flatten
@@ -153,6 +158,7 @@ object FormationEditor:
     val picked   = Var(List.empty[String])
     val shown    = Var(Option.empty[Spots])   // mid-slide or mid-preview
     val from     = Var(Option.empty[Spots])   // where the picked dancers were when the finger landed
+    val pivot    = Var(Option.empty[(Double, Double)])   // what two fingers turn around, while they do
     val part     = Var(0)                     // which of the section's formations: 0 its own, then b, c…
     val settings = Var(loadSettings)
     val open     = Var(false)                 // the settings sheet
@@ -270,6 +276,31 @@ object FormationEditor:
             def done(x: Double, y: Double): Unit =
               shown.set(None); from.set(None)
               if x != 0 || y != 0 then here(_.moved(who, x, y))
+        }
+      }
+
+    /** Two fingers on the pad: turn or pinch the picked dancers around their middle (or the stage's), kept on the stage. */
+    def twist(): Option[Trackpad.Twisting] =
+      chooser.close()
+      partNow.flatMap { s =>
+        val who = picked.now()
+        Option.when(who.nonEmpty) {
+          val base   = spotsOf(s)
+          val set    = settings.now()
+          val centre = if set.aroundStage then (0.0, 0.0) else Trackpad.centre(who.map(base))
+          def keep(p: (Double, Double)) = (math.max(-stage.half_width - stage.wing, math.min(stage.half_width + stage.wing, p._1)),
+            math.max(-stage.half_depth, math.min(stage.half_depth, p._2)))
+          def placed(t: Trackpad.Twist) = who.map(d => d -> keep(t(base(d), centre))).toMap
+          from.set(Some(base.filter((d, _) => who.contains(d)))); pivot.set(Some(centre))
+          new Trackpad.Twisting:
+            def changed(t: Trackpad.Twist): Unit = shown.set(Some(base ++ placed(t)))
+            def done(t: Trackpad.Twist): Unit =
+              shown.set(None); from.set(None); pivot.set(None)
+              if t != Trackpad.Twist.Undecided then
+                val half = (v: Double) => if set.snapTwist then math.round(v * 2) / 2.0 else v
+                val to   = placed(t).map((d, p) => d -> List(half(p._1), half(p._2)))
+                here(x => x.copy(spots = x.spots ++ keep2(to)))
+            private def keep2(m: Map[String, List[Double]]) = m.map((d, p) => d -> { val (u, v) = keep((p(0), p(1))); List(u, v) })
         }
       }
 
@@ -411,6 +442,10 @@ object FormationEditor:
           S.circle(S.r <-- isPicked.map(if _ then "0.5" else "0.42"), StageMap.fill(colourOf(n))),
           S.text(S.textAnchor := "middle", S.dominantBaseline := "central", S.cls := "stage-number", n))
       },
+      S.g(S.cls := "stage-pivot", children <-- pivot.signal.map(_.toList.flatMap((u, v) => List(
+        S.line(S.x1 := s"${u - 0.35}", S.x2 := s"${u + 0.35}", S.y1 := s"$v", S.y2 := s"$v"),
+        S.line(S.x1 := s"$u", S.x2 := s"$u", S.y1 := s"${v - 0.35}", S.y2 := s"${v + 0.35}"),
+        S.circle(S.cx := s"$u", S.cy := s"$v", S.r := "0.14"))))),
     )
     stageWrap.amend(svgEl, chooser.view, onClick --> (e => tapped(e, svgEl.ref, stageWrap.ref)))
     // Beside the stage, never on it, so no button hides a dancer: how many are picked and Clear, and Swap when two are.
@@ -467,8 +502,8 @@ object FormationEditor:
           span(cls := "trackpad-hint", b("Tap dancers on the stage"), br(), "then slide here to move them"),
           span(cls := "trackpad-hint small", "⋯ on the formation’s card: grid, copy or remove"))
         case (false, false) => Trackpad(() => settings.now().feel, () => drag(), () => toast.show("Tap a dancer on the stage first"),
-          cls := "editor-pad", span(cls := "trackpad-hint", b("Slide anywhere here"), br(), "the picked dancers follow"),
-          span(cls := "trackpad-hint small", "tap an edge to nudge half a square"))
+          () => twist(), cls := "editor-pad", span(cls := "trackpad-hint", b("Slide anywhere here"), br(), "the picked dancers follow"),
+          span(cls := "trackpad-hint small", "two fingers turn or pinch · tap an edge to nudge"))
         case (true, _) =>
           val i = cur.now()
           div(cls := "editor-empty",
@@ -501,6 +536,15 @@ object FormationEditor:
           input(typ := "checkbox", checked <-- settings.signal.map(_.snapLive), onClick.mapToChecked --> (c => setSettings(_.copy(snapLive = c))))),
         label(cls := "editor-setting", "Show the section before, faintly",
           input(typ := "checkbox", checked <-- settings.signal.map(_.ghost), onClick.mapToChecked --> (c => setSettings(_.copy(ghost = c))))),
+        label(cls := "editor-setting", "Turn and pinch around",
+          select(aria.label := "Turn and pinch around",
+            option(value := "group", "the group's middle"), option(value := "stage", "the stage's centre"),
+            value <-- settings.signal.map(st => if st.aroundStage then "stage" else "group"),
+            onChange.mapToValue --> (v => setSettings(_.copy(aroundStage = v == "stage"))))),
+        label(cls := "editor-setting", "Turn in 15° steps",
+          input(typ := "checkbox", checked <-- settings.signal.map(_.turnSnap), onClick.mapToChecked --> (c => setSettings(_.copy(turnSnap = c))))),
+        label(cls := "editor-setting", "Half squares after turning or pinching",
+          input(typ := "checkbox", checked <-- settings.signal.map(_.snapTwist), onClick.mapToChecked --> (c => setSettings(_.copy(snapTwist = c))))),
         label(cls := "editor-setting", "Buzz on each half square",
           input(typ := "checkbox", checked <-- settings.signal.map(_.buzz), onClick.mapToChecked --> (c => setSettings(_.copy(buzz = c))))),
         Button("Start this piece over…", onClick --> { _ => open.set(false); stop(); startOver() }),

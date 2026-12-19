@@ -37,6 +37,31 @@ object TrackpadSpec extends ZIOSpecDefault:
         Trackpad.nudge(steady, 0.97, 0.5, Trackpad.Limits(0, 0, 0, 0)).contains((0.0, 0.0)),
       )
     },
+    test("two fingers turn or pinch, whichever passes first, and never both") {
+      import Trackpad.Twist
+      val f = Trackpad.Feel()
+      def at(deg: Double, r: Double) = ((r * math.cos(math.toRadians(deg)), r * math.sin(math.toRadians(deg))),
+        (-r * math.cos(math.toRadians(deg)), -r * math.sin(math.toRadians(deg))))
+      val turning = Trackpad.TwoFingers(f, (100.0, 0.0), (-100.0, 0.0))
+      val wobble  = turning.update(at(4, 103)._1, at(4, 103)._2)        // under both thresholds
+      val turned  = turning.update(at(30, 115)._1, at(30, 115)._2)      // turns past 8° first...
+      val stays   = turning.update(at(30, 160)._1, at(30, 160)._2)      // ...so spreading later doesn't pinch
+      val pinching = Trackpad.TwoFingers(f, (100.0, 0.0), (-100.0, 0.0))
+      pinching.update(at(2, 120)._1, at(2, 120)._2)
+      val pinched = pinching.update(at(40, 150)._1, at(40, 150)._2)
+      val stepped = Trackpad.TwoFingers(f.copy(turnStep = math.toRadians(15)), (100.0, 0.0), (-100.0, 0.0))
+        .update(at(22, 100)._1, at(22, 100)._2)
+      def near(t: Twist, deg: Double) = t match { case Twist.Turn(a) => math.abs(math.toDegrees(a) - deg) < 0.01; case _ => false }
+      assertTrue(wobble == Twist.Undecided, near(turned, 30), near(stays, 30),
+        pinched.match { case Twist.Pinch(k) => math.abs(k - 1.5) < 1e-9; case _ => false }, near(stepped, 15), turned.label == "↻ 30°", Twist.Pinch(1.25).label == "⤢ 1.25×")
+    },
+    test("a turn or pinch moves points around the pivot; the centre is the group's middle") {
+      import Trackpad.Twist
+      val (x, y) = Twist.Turn(math.Pi / 2)((3.0, 1.0), (1.0, 1.0))
+      assertTrue(math.abs(x - 1) < 1e-9, math.abs(y - 3) < 1e-9,
+        Twist.Pinch(2)((2.0, 0.0), (1.0, 0.0)) == (3.0, 0.0), Twist.Undecided((5.0, 5.0), (0.0, 0.0)) == (5.0, 5.0),
+        Trackpad.centre(List((0.0, 0.0), (2.0, 4.0))) == (1.0, 2.0))
+    },
     test("a tap picks the nearest thing, or every thing tied under the finger") {
       val pts = List(("a", 0.0, 0.0), ("b", 0.2, 0.0), ("c", 3.0, 0.0))
       assertTrue(

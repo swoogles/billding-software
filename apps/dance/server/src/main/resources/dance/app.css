@@ -213,6 +213,7 @@ body.editing-formations { overflow: hidden; }
 .editor-stage { position: relative; flex: none; }
 .editor-stage .stage { max-height: 34vh; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .stage-dancer.hidden { display: none; }
+.stage-pivot line, .stage-pivot circle { stroke: var(--accent); stroke-width: 0.07; fill: none; pointer-events: none; }
 .stage-dancer.picked circle { stroke: var(--fg); stroke-width: 0.14; }
 .stage-ghost { fill: none; stroke: color-mix(in srgb, var(--fg) 45%, transparent); stroke-width: 0.05; stroke-dasharray: 0.12 0.1; }
 .editor-pick { display: flex; align-items: center; gap: 0.4rem; }

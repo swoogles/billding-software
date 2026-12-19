@@ -191,6 +191,7 @@ body:has(.bottom-tabs) .undo-host { bottom: calc(5rem + var(--safe-bottom)); }
     repeating-linear-gradient(90deg, transparent 0 31px, color-mix(in srgb, var(--line) 50%, transparent) 31px 32px), var(--surface); }
 .trackpad.live { border-style: solid; border-color: var(--accent); }
 .trackpad > :not(.trackpad-edge) { pointer-events: none; }
+.trackpad-readout { position: absolute; top: 1.6rem; left: 0; right: 0; font-weight: 600; color: var(--accent); }
 .trackpad-edge { position: absolute; font-size: 1.1rem; line-height: 1; color: color-mix(in srgb, var(--muted) 70%, transparent); pointer-events: none; }
 .trackpad-edge.left { left: 0.5rem; top: 50%; transform: translateY(-50%); }
 .trackpad-edge.right { right: 0.5rem; top: 50%; transform: translateY(-50%); }
