@@ -230,3 +230,8 @@ body:has(.bottom-tabs) .undo-host { bottom: calc(5rem + var(--safe-bottom)); }
   opacity: 0; pointer-events: none; transition: opacity 0.2s; }
 .toast.show { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* Pwa.Offline.catchUp: the page is updating itself to the newest release and reloading. */
+.pwa-catching-up { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); z-index: 1000;
+  padding: 0.6rem 1rem; border-radius: 999px; background: var(--accent, #7c5cff); color: #fff;
+  font-weight: 600; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); max-width: calc(100vw - 2rem); text-align: center; }

@@ -8,6 +8,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import scala.scalajs.js.JSConverters.*
 import scala.scalajs.js.timers.*
+import scala.util.Try
 
 /** The browser half of `platform/pwa`'s WebApp: what every app's client calls. */
 object Pwa:
@@ -76,10 +77,57 @@ object Pwa:
 
     private def present(x: js.Dynamic): Boolean = x != null && !js.isUndefined(x)
 
-    private def start(workers: js.Dynamic): Unit =
-      // Set when this page asked for the update, so the new worker taking over reloads it.
-      var applying = false
+    // Set when this page asked for the update, so the new worker taking over reloads it.
+    private var applying   = false
+    private var registered = Option.empty[js.Dynamic]
+    private val CatchUpKey = "pwa:catch-up-at"
 
+    /** For a reply this page's code can't read: almost always the page is an older release than
+      * the server. Switches to the newest release (fetching it first if it isn't here yet) and
+      * reloads, saying so on screen. Only once in five minutes, so a reply that's odd for some
+      * other reason can't reload the page over and over: false then, and the page shows its error.
+      */
+    def catchUp(): Boolean =
+      val now  = js.Date.now()
+      val last = Try(Option(dom.window.sessionStorage.getItem(CatchUpKey))).toOption.flatten.flatMap(_.toDoubleOption).getOrElse(0.0)
+      if now - last < 5 * 60000 then false
+      else
+        Try(dom.window.sessionStorage.setItem(CatchUpKey, now.toString))
+        dom.console.warn("pwa: a reply this release can't read; updating the app and reloading")
+        showCatchingUp()
+        def reload(): Unit = dom.window.location.reload()
+        registered match
+          case None => reload()
+          case Some(registration) =>
+            applying = true
+            def activate(): Boolean =
+              val waiting = registration.waiting
+              if present(waiting) then { waiting.postMessage("ACTIVATE_UPDATE"); true } else false
+            if !activate() then
+              registration.update().asInstanceOf[js.Promise[Any]].`then`[Unit](
+                (_: Any) =>
+                  if !activate() then
+                    val installing = registration.installing
+                    if present(installing) then
+                      installing.addEventListener("statechange", { (_: dom.Event) =>
+                        if installing.state.asInstanceOf[String] == "installed" then activate(): Unit
+                      }: js.Function1[dom.Event, Unit])
+                    else reload() // no newer release: a plain reload is all there is to do
+                ,
+                (_: Any) => reload(),
+              )
+            // However that goes, the page reloads: the new release taking over does it sooner.
+            setTimeout(10000)(reload()): Unit
+        true
+
+    private def showCatchingUp(): Unit =
+      val note = dom.document.createElement("div")
+      note.setAttribute("class", "pwa-catching-up")
+      note.setAttribute("role", "status")
+      note.textContent = "Updating to the latest version of the app…"
+      dom.document.body.appendChild(note): Unit
+
+    private def start(workers: js.Dynamic): Unit =
       def checkReady(): Unit =
         val controller = workers.controller
         if present(controller) then
@@ -105,6 +153,7 @@ object Pwa:
         .asInstanceOf[js.Promise[js.Dynamic]]
         .`then`[Unit](
           { (registration: js.Dynamic) =>
+            registered = Some(registration)
             def offerUpdate(): Unit =
               val waiting = registration.waiting
               // Only an update: the first install takes over by itself.

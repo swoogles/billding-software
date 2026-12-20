@@ -178,8 +178,13 @@ object Http:
   private def call[A: JsonDecoder](path: String, method: String, body: Option[String]): Future[Either[String, A]] =
     send(path, method, body)(odd(_))
 
+  // A reply this page can't read: almost always the page is an older release than the server,
+  // so it updates itself and reloads, once; a second time soon after, it says so instead.
   private def odd[A: JsonDecoder](text: String): Either[String, A] =
-    text.fromJson[A].left.map(_ => "The server's reply was odd. Reload and try again.")
+    text.fromJson[A].left.map { _ =>
+      if Pwa.Offline.catchUp() then "Updating to the latest version of the app…"
+      else "The server's reply was odd. Close the app fully, reopen it and try again."
+    }
 
   private def send[A](path: String, method: String, body: Option[String])(reply: String => Either[String, A]): Future[Either[String, A]] =
     exchange(path, method, body)(reply, _ => None)
