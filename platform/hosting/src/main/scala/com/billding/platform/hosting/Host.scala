@@ -19,7 +19,9 @@ object Host:
       launcher = home.fold[Routes[Any, Response]](Routes.empty) { url =>
                    Routes(Method.GET / "auth" / "apps" -> handler(Response.seeOther(url)))
                  }
-      built <- ZIO.foreach(apps) { app =>
+      // Side by side: each app's startup is mostly waiting on the database (its pool, then
+      // Flyway checking its schema), so one after another kept a deploy down ~25 s longer.
+      built <- ZIO.foreachPar(apps) { app =>
                  val publicUrl = config.publicUrl(app.subdomain)
                  ZIO.logInfo(s"Starting app ${app.name} at $publicUrl (${app.access})") *>
                    app.routes(AppContext(publicUrl, who => gatekeeper.hasGrant(app, who), app.name))
@@ -28,7 +30,7 @@ object Host:
                        ZIO.logErrorCause(s"App ${app.name} failed to start", cause)
                          @@ ZIOAspect.annotated("stage", "app-startup") @@ ZIOAspect.annotated("app", app.name)
                      )
-               }
+               }.withParallelism(6)
       mcp <- ZIO.attempt(gatekeeper.mcpRoutes(config, built))
       mounted <- ZIO.foreach(built) { (app, routes) =>
                    val hostnames = app.extraHosts.map(_.toLowerCase) + config.hostname(app.subdomain).toLowerCase

@@ -21,7 +21,14 @@ object HostImage extends AutoPlugin {
   override def globalSettings =
     // The optimized bundles (Scala.js's FullOptStage) in the image. Everything else (run, test)
     // uses the fast link; each stage's links are cached apart, so switching costs nothing.
-    addCommandAlias("release", "set Global / scalaJSStage := FullOptStage; host / Docker / publishLocal")
+    addCommandAlias("release", "set Global / scalaJSStage := FullOptStage; host / Docker / publishLocal") ++
+    // Fly's builder (the Dockerfile sets FLY_IMAGE_BUILD): the optimized bundles, linked one at a
+    // time so they don't all need their peak memory at once on its 3 GB. Set here, not with `set`
+    // on the command line, which reloads all 70k settings (~7 s each).
+    (if (sys.env.contains("FLY_IMAGE_BUILD")) Seq(
+      scalaJSStage := FullOptStage,
+      concurrentRestrictions += Tags.limit(ScalaJSTags.Link, 1),
+    ) else Nil)
 
   override def projectSettings = Seq(
     Docker / packageName     := "billding-software",

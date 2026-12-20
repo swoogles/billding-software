@@ -29,12 +29,14 @@ a GitHub Deployment with the result. Nothing in the repo runs the deploy: no Git
 The `Dockerfile` runs sbt with the same settings as a local release (`FullOptStage` bundles, the
 host staged by sbt-native-packager) on a JRE with ffmpeg. Depot keeps the image layers and sbt's
 caches (dependencies, sbt 2's task cache, `target/`) for the Fly org, not on one machine, so a push
-that changes one app rebuilds only that app: about a minute. A cold build (new dependencies, or
+that changes one app rebuilds only that app: about a minute. The image keeps third-party jars
+and our own `com.billding.*` jars in separate layers, so a deploy pushes ~16 MB, not ~170 MB. A cold build (new dependencies, or
 Depot's cache evicted) takes about five.
 
 Fly's builder has **3 GB of memory** in all, and OpenSpaces' optimized bundle needs nearly all of
 it. The Dockerfile caps sbt's heap at 2.2 GB and sets `SCALAJS_LOW_MEMORY`, which makes the
-Scala.js optimizer run on one thread and one bundle at a time (`project/BuildDefaults.scala`).
+Scala.js optimizer run on one thread (`project/BuildDefaults.scala`), and `FLY_IMAGE_BUILD`, which
+picks the optimized bundles and links them one at a time (`project/HostImage.scala`).
 Asking for more memory than that leaves the JVM swapping, which looks like a build hung in
 "Full optimizing". If a bundle outgrows it, that's where a build will stall.
 
