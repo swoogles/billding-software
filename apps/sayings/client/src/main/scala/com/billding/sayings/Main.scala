@@ -1,6 +1,6 @@
 package com.billding.sayings
 
-import com.billding.platform.client.{AppBar, Dialog, Page, Pwa}
+import com.billding.platform.client.{AppBar, Dialog, Http, Page, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -111,7 +111,7 @@ object Main:
     dom.fetch(url, init).toFuture.flatMap(r => if r.ok then r.text().toFuture else failure(r))
 
   private def get[A: JsonDecoder](url: String): Future[A] =
-    request(dom.HttpMethod.GET, url).flatMap(t => t.fromJson[A].fold(e => Future.failed(Exception(e)), Future.successful))
+    request(dom.HttpMethod.GET, url).flatMap(t => Http.read[A](t).fold(e => Future.failed(Exception(e)), Future.successful))
 
   private def fam(path: String): Option[String] = current.map(f => s"/api/families/${f.id}$path")
 
@@ -147,7 +147,7 @@ object Main:
     fam("/random" + random.now().fold("")(s => s"?not=${s.id}")).foreach(url =>
       request(dom.HttpMethod.GET, url).onComplete(_.fold(
         e => error.set(Some(s"Couldn't load a saying: ${e.getMessage}")),
-        t => random.set(t.fromJson[Saying].toOption),
+        t => Http.read[Saying](t).fold(e => error.set(Some(e)), s => random.set(Some(s))),
       ))
     )
 

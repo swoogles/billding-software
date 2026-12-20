@@ -47,7 +47,7 @@ object BusLocation:
           check <- request("device")
           if check.ok && !dom.document.hidden
           json <- check.text().toFuture
-          version <- json.fromJson[Map[String, String]].toOption.flatMap(_.get("version")) match
+          version <- com.billding.platform.client.Http.read[Map[String, String]](json).toOption.flatMap(_.get("version")) match
             case Some(key) => Future.successful(key)
             case None => Future.failed(new Exception("Missing device version"))
           _ = status.set("Updating location • Manage")

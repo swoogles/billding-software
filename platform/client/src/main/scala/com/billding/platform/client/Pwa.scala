@@ -50,7 +50,7 @@ object Pwa:
       * session ran out), the page goes through sign-in and back (see `signIn`).
       */
     def register(signInOn401: Boolean = true): Unit =
-      if signInOn401 then watchForSignOut()
+      watchReplies(signInOn401)
       val navigator = dom.window.navigator.asInstanceOf[js.Dynamic]
       if js.isUndefined(navigator.serviceWorker) then
         problemVar.set(Some("Offline use isn't available in this browser."))
@@ -59,10 +59,14 @@ object Pwa:
         problemVar.set(Some("Not saved for offline use on localhost."))
       else start(navigator.serviceWorker)
 
-    /** Wraps `fetch`, so a 401 from this app's own server sends the page through sign-in. Not
-      * twice within a minute: if signing in didn't help, the page shows its own error instead.
+    /** Wraps `fetch`, for every reply from this app's own server, whatever code made the request:
+      *  - a 401 (with `signInOn401`) sends the page through sign-in. Not twice within a minute: if
+      *    signing in didn't help, the page shows its own error instead.
+      *  - any other failure asks whether a newer release is out (`checkForNewer`): an old page
+      *    asking for something the server no longer has, or in a shape it no longer takes, then
+      *    updates itself instead of showing the error.
       */
-    private def watchForSignOut(): Unit =
+    private def watchReplies(signInOn401: Boolean): Unit =
       val window   = dom.window.asInstanceOf[js.Dynamic]
       val original = window.fetch
       val Key      = "pwa:signin-at"
@@ -70,14 +74,39 @@ object Pwa:
         val result = original.call(window, input, init).asInstanceOf[js.Promise[js.Dynamic]]
         result.`then`[js.Dynamic]({ (response: js.Dynamic) =>
           val url    = new dom.URL(response.url.asInstanceOf[String], dom.window.location.href)
-          val last   = Option(dom.window.sessionStorage.getItem(Key)).flatMap(_.toDoubleOption).getOrElse(0.0)
-          val now    = js.Date.now()
-          if response.status.asInstanceOf[Int] == 401 && url.origin == dom.window.location.origin && now - last > 60000 then
-            dom.window.sessionStorage.setItem(Key, now.toString)
-            signIn()
+          val status = response.status.asInstanceOf[Int]
+          if url.origin == dom.window.location.origin && !response.ok.asInstanceOf[Boolean] then
+            if status == 401 then
+              val last = Try(Option(dom.window.sessionStorage.getItem(Key))).toOption.flatten.flatMap(_.toDoubleOption).getOrElse(0.0)
+              val now  = js.Date.now()
+              if signInOn401 && now - last > 60000 then
+                Try(dom.window.sessionStorage.setItem(Key, now.toString))
+                signIn()
+            else if url.pathname != "/sw.js" then checkForNewer()
           response
         }: js.Function1[js.Dynamic, js.Dynamic | js.Thenable[js.Dynamic]])
       }: js.Function2[js.Any, js.UndefOr[js.Any], js.Promise[js.Dynamic]]
+
+    private var checkedAt = 0.0
+
+    /** For a request that failed: if a newer release than this page's is out (the browser checks
+      * `/sw.js`, which is never cached), the failure was probably this page being out of date, so
+      * it updates itself (`catchUp`). Nothing happens when this is the newest release. At most
+      * every 30 seconds.
+      */
+    def checkForNewer(): Unit =
+      val now = js.Date.now()
+      if now - checkedAt >= 30000 then
+        checkedAt = now
+        registered.foreach { registration =>
+          def newer = present(registration.waiting) || present(registration.installing)
+          if newer then catchUp(): Unit
+          else
+            registration.update().asInstanceOf[js.Promise[Any]].`then`[Unit](
+              (_: Any) => if newer then catchUp(): Unit,
+              (_: Any) => (),
+            ): Unit
+        }
 
     private def present(x: js.Dynamic): Boolean = x != null && !js.isUndefined(x)
 
@@ -89,12 +118,14 @@ object Pwa:
     /** For a reply this page's code can't read: almost always the page is an older release than
       * the server. Switches to the newest release (fetching it first if it isn't here yet) and
       * reloads, saying so on screen. Only once in five minutes, so a reply that's odd for some
-      * other reason can't reload the page over and over: false then, and the page shows its error.
+      * other reason can't reload the page over and over, and never while the page's `canUpdate`
+      * says a reload would lose work: false then, and the page shows its error.
       */
     def catchUp(): Boolean =
       val now  = js.Date.now()
       val last = Try(Option(dom.window.sessionStorage.getItem(CatchUpKey))).toOption.flatten.flatMap(_.toDoubleOption).getOrElse(0.0)
-      if now - last < 5 * 60000 then false
+      // Not while the page says a reload would lose work (an unsent draft): its error shows instead.
+      if now - last < 5 * 60000 || !canUpdateNow then false
       else
         Try(dom.window.sessionStorage.setItem(CatchUpKey, now.toString))
         dom.console.warn("pwa: a reply this release can't read; updating the app and reloading")

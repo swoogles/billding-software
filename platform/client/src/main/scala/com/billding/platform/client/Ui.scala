@@ -178,6 +178,11 @@ object Http:
   private def call[A: JsonDecoder](path: String, method: String, body: Option[String]): Future[Either[String, A]] =
     send(path, method, body)(odd(_))
 
+  /** A reply from the app's own server, for code that makes its own requests: what `get` and the
+    * others do with a reply, so an old page that can't read it updates itself the same way.
+    */
+  def read[A: JsonDecoder](text: String): Either[String, A] = odd(text)
+
   // A reply this page can't read: almost always the page is an older release than the server,
   // so it updates itself and reloads, once; a second time soon after, it says so instead.
   private def odd[A: JsonDecoder](text: String): Either[String, A] =

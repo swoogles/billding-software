@@ -152,7 +152,7 @@ private[dance] object Music:
           "Content-Type" -> Option(file.`type`).filter(_.nonEmpty).getOrElse("audio/mpeg"),
         )
         dom.fetch(s"/api/music/$id/song", init).toFuture.flatMap(r =>
-          r.text().toFuture.map(body => if r.ok then body.fromJson[SongInfo] else Left(body.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong (${r.status}).")))
+          r.text().toFuture.map(body => if r.ok then Http.read[SongInfo](body) else Left(body.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong (${r.status}).")))
         ).onComplete { result =>
           uploading.set(false)
           result match
