@@ -27,6 +27,24 @@ final case class SectionSpots(spots: Map[String, List[Double]], counts: Int = 4,
       subsSorted.lift(i - 1).fold(this)(old =>
         copy(subs = subsSorted.updated(i - 1, Sub(at.getOrElse(old.at), p.spots, p.counts)).sortBy(_.at)))
 
+  /** Formation `i` (a sub-formation) moved to start `to` counts in, the ones after it moving by the
+    * same amount so the order never changes. Nothing goes past the section's `room` counts: the last
+    * ones bunch up a count apart at its end instead; and any earlier ones it runs into are pushed
+    * back a count apart, never before the section's own formation.
+    */
+  def shifted(i: Int, to: Int, room: Int): SectionSpots =
+    val ps = parts
+    if i <= 0 || i >= ps.size then this
+    else
+      val (lo, hi) = SectionSpots.startRange(ps.size, i, room)
+      val target   = to.max(lo).min(hi)
+      val delta    = target - ps(i).at
+      val ats      = ps.map(_.at).toArray
+      for k <- i until ats.length do ats(k) += delta
+      for k <- i + 1 until ats.length do ats(k) = ats(k).min(room - 1 - (ats.length - 1 - k))
+      for k <- i - 1 to 1 by -1 do ats(k) = ats(k).min(ats(k + 1) - 1)
+      copy(subs = ps.toList.zip(ats).drop(1).map((p, at) => p.copy(at = at)))
+
   def withoutPart(i: Int): SectionSpots = if i <= 0 then this else copy(subs = subs.sortBy(_.at).patch(i - 1, Nil, 1))
 
   /** Where everyone ends up by the end of the section. */
@@ -93,6 +111,12 @@ final case class Blocking(stage: StageSize, teams: Map[String, List[Int]], secti
       }
       StagePlan(stage, teams, formations.toList, names)
     }
+
+object SectionSpots:
+  /** The counts formation `i` of `n` can start at, so every formation keeps its own count in order
+    * inside a section `room` counts long.
+    */
+  def startRange(n: Int, i: Int, room: Int): (Int, Int) = (i, math.max(i, room - (n - i)))
 
 object Blocking:
   val Counts: List[Int] = List(2, 4, 8, 16)

@@ -258,10 +258,14 @@ object FormationEditor:
     def toggle(n: String): Unit = picked.update(p => if p.contains(n) then p.filterNot(_ == n) else p :+ n)
 
     // A sub-formation: where it starts in the section, adding one, taking one away.
+    // Moving one's start moves the ones after it by as much, so the order stays as it is.
     def startAt(n: Int): Unit =
-      val p = part.now()
-      change(cue.id, _.map(s => s.withPart(p, s.part(p), Some(n))))
-      sectionAt(cur.now()).foreach(s => part.set(s.parts.indexWhere(_.at == n).max(1)))
+      val p    = part.now()
+      val was  = sectionAt(cur.now()).map(_.parts.map(_.at))
+      change(cue.id, _.map(_.shifted(p, n, roomIn(cur.now()))))
+      for old <- was; now <- sectionAt(cur.now()).map(_.parts.map(_.at)) do
+        val moved = old.indices.count(k => k != p && old(k) != now(k))
+        if moved > 0 then toast.show(s"Moved ${letter(p)} and $moved other${if moved == 1 then "" else "s"} with it (Undo puts them back)")
     def addPart(): Unit = sectionAt(cur.now()).foreach { s =>
       val last  = s.parts.last
       val taken = s.parts.map(_.at).toSet
@@ -554,7 +558,10 @@ object FormationEditor:
             span(cls := "editor-counts-row",
               label(cls := "editor-at", if times then "At" else "At count",
                 select(aria.label := "Starts this many counts into the section",
-                  (1 until roomIn(cur.now())).filter(n => n == mine || !taken.contains(n)).map(n =>
+                  {
+                    val (lo, hi) = SectionSpots.startRange(taken.size, p, roomIn(cur.now()))
+                    (lo to hi).toList
+                  }.map(n =>
                     option(value := n.toString, if times then s"$n · ${fineTime(cues(cur.now()).at + n * sheet.beat)}" else n.toString,
                       selected := n == mine)),
                   onChange.mapToValue --> (v => v.toIntOption.foreach(startAt)))),

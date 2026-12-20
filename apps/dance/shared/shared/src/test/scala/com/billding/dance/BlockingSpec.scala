@@ -139,4 +139,18 @@ object BlockingSpec extends ZIOSpecDefault:
         Blocking.problems(b).isEmpty,
       )
     },
+    test("moving a sub-formation's start moves the ones after it too, keeping their order") {
+      val none = Map.empty[String, List[Double]]
+      val s    = SectionSpots(none, 4, List(Sub(4, Map("1" -> List(1, 0))), Sub(8, Map("1" -> List(2, 0))), Sub(12, Map("1" -> List(3, 0)))))
+      def ats(x: SectionSpots) = x.parts.map(_.at).toList
+      def who(x: SectionSpots) = x.parts.drop(1).map(_.spots("1").head).toList
+      assertTrue(
+        ats(s.shifted(1, 10, 32)) == List(0, 10, 14, 18), who(s.shifted(1, 10, 32)) == List(1.0, 2.0, 3.0),
+        ats(s.shifted(2, 6, 32)) == List(0, 4, 6, 10),    // earlier: the ones after come along
+        ats(s.shifted(2, 3, 32)) == List(0, 2, 3, 7),     // past the one before: it's pushed back a count
+        ats(s.shifted(1, 14, 16)) == List(0, 13, 14, 15), // the end bunches up instead of spilling over
+        ats(s.shifted(3, 1, 32)) == List(0, 1, 2, 3),     // never before the section's own formation
+        SectionSpots.startRange(4, 1, 16) == (1, 13),
+      )
+    },
   )
