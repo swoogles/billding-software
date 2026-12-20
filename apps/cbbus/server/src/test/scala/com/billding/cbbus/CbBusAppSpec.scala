@@ -73,6 +73,19 @@ object CbBusAppSpec extends ZIOSpecDefault:
     test("every file the worker saves is one the server has") {
       assertTrue(CbBusApp.web.shellFiles.filterNot(_ == "/").filterNot(_ == WebApp.ManifestPath).filterNot(_ == WebApp.PlatformCssPath).filterNot(_ == WebApp.LauncherIconPath).forall(p => get(p).status == Status.Ok))
     },
+    test("the next_bus view names its script and stylesheets absolutely") {
+      // Some hosts (Claude on Android) block <base>; relative URLs then resolve against the
+      // sandbox's origin and the view is a blank box.
+      val html = CbBusApp.agentViews.find(_.name == "next-bus").map(_.html("https://bus.example")).getOrElse("")
+      val assets = "(?:src|href)=\"([^\"]+)\"".r.findAllMatchIn(html).map(_.group(1)).toList
+      assertTrue(
+        html.contains("<script src=\"https://bus.example/agentview.js\"></script>"),
+        html.contains("href=\"https://bus.example/styling/style.css\""),
+        html.contains("data-app-url=\"https://bus.example\""),
+        assets.size >= 4,
+        assets.forall(_.startsWith("https://bus.example/")),
+      )
+    },
     test("a missing file is a 404, and nothing outside the app's folder is reachable") {
       assertTrue(
         get("/styling/nope.css").status == Status.NotFound,
