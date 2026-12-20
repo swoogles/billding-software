@@ -23,6 +23,11 @@ enum ConnectionState:
   /** Disconnected, but will automatically retry */
   case Reconnecting(attempt: Int, maxAttempts: Int)
 
+  /** The quick retries ran out; it keeps trying on its own, waiting longer each time (up to 30 s),
+    * and at once when the page is shown again or the network returns.
+    */
+  case Waiting
+
   /** Disconnected with no automatic retry (exhausted retries or manual disconnect) */
   case Disconnected
 
@@ -34,6 +39,7 @@ enum ConnectionState:
     case Connected                => "connection-connected"
     case Connecting               => "connection-connecting"
     case Reconnecting(_, _)       => "connection-reconnecting"
+    case Waiting                  => "connection-reconnecting"
     case Disconnected             => "connection-disconnected"
     case Offline                  => "connection-offline"
 
@@ -42,6 +48,7 @@ enum ConnectionState:
     case Connected                    => "Connected"
     case Connecting                   => "Connecting..."
     case Reconnecting(attempt, max)   => s"Reconnecting (attempt $attempt/$max)..."
+    case Waiting                      => "Reconnecting…"
     case Disconnected                 => "Disconnected"
     case Offline                      => "No internet connection"
 
@@ -50,6 +57,7 @@ enum ConnectionState:
     case Connected                => "●"  // Solid circle
     case Connecting               => "◐"  // Half circle (animates via CSS)
     case Reconnecting(_, _)       => "◐"  // Half circle
+    case Waiting                  => "◐"
     case Disconnected             => "○"  // Empty circle
     case Offline                  => "◇"  // Diamond (distinct from server issues)
 
@@ -158,6 +166,31 @@ class ConnectionStatusManager[Receive, Send](
   private val reconnectAttemptVar: Var[Int] = Var(0)
   private val isOnlineVar: Var[Boolean] = Var(dom.window.navigator.onLine)
   private val isConnectedVar: Var[Boolean] = Var(false)
+
+  // After the WebSocket's own quick retries run out, it keeps trying: a fresh connection after
+  // 2 s, 4 s, 8 s… up to 30 s, each with its own quick retries, until one connects.
+  private val waitingVar: Var[Boolean] = Var(false)
+  private var waitRound: Int = 0
+  private var waitHandle: Option[Int] = None
+  private val MaxWaitMs = 30000
+
+  private def keepTrying(): Unit =
+    waitHandle.foreach(dom.window.clearTimeout)
+    val delay = math.min(MaxWaitMs, 2000 * math.pow(2, math.min(waitRound, 10)).toInt)
+    waitRound += 1
+    waitingVar.set(true)
+    println(s"WebSocket retries ran out - trying again in ${delay / 1000}s")
+    waitHandle = Some(dom.window.setTimeout(() => {
+      waitHandle = None
+      // Hidden or offline: the page coming back or the network returning tries at once instead.
+      if dom.document.visibilityState == "visible" && dom.window.navigator.onLine && !isConnectedVar.now() then forceReconnect()
+    }, delay))
+
+  private def stopWaiting(): Unit =
+    waitHandle.foreach(dom.window.clearTimeout)
+    waitHandle = None
+    waitRound = 0
+    waitingVar.set(false)
   
   // ============================================
   // Sync State
@@ -373,6 +406,10 @@ class ConnectionStatusManager[Receive, Send](
       healthCheckHandle = None
     else if dom.document.visibilityState == "visible" then
       startHealthChecks()
+      // Shown again while still trying to get back: try now rather than at the next wait.
+      if waitingVar.now() && !isConnectedVar.now() then
+        lastHiddenTime = None
+        forceReconnect()
       lastHiddenTime.foreach { hiddenTime =>
         val awayDuration = System.currentTimeMillis().toDouble - hiddenTime
         val awaySeconds = (awayDuration / 1000).toInt
@@ -404,8 +441,9 @@ class ConnectionStatusManager[Receive, Send](
     if connected && timeSinceLastMessage > 2 * 60 * 1000 then
       println(s"No messages received in ${(timeSinceLastMessage / 1000 / 60).toInt} minutes - connection may be stale")
       forceReconnect()
-    else if !connected && reconnectAttemptVar.now() >= maxReconnectRetries then
-      println("Retries exhausted but still disconnected - attempting reconnect")
+    else if !connected && waitingVar.now() && waitHandle.isEmpty then
+      // A wait that ended while the page was hidden or offline: try now.
+      println("Still disconnected after a wait - attempting reconnect")
       forceReconnect()
 
   // ============================================
@@ -499,12 +537,15 @@ class ConnectionStatusManager[Receive, Send](
         reconnectAttemptVar.update(_ + 1)
       else
         reconnectAttemptVar.set(0)
+        // The quick retries ran out (not our own off-and-on in forceReconnect): keep trying.
+        if connectionEnabled.now() then keepTrying()
   }
 
   /** Observer to handle successful connection */
   val connectedObserver: Observer[dom.WebSocket] = Observer { _ =>
     setConnected(true)
     reconnectAttemptVar.set(0)
+    stopWaiting()
   }
 
   // ============================================
@@ -518,7 +559,8 @@ class ConnectionStatusManager[Receive, Send](
       ws.isConnecting,
       isOnlineVar.signal,
       reconnectAttemptVar.signal,
-    ).map { case (isConnected, isConnecting, isOnline, attempts) =>
+      waitingVar.signal,
+    ).map { case (isConnected, isConnecting, isOnline, attempts, waiting) =>
       if isConnected then
         ConnectionState.Connected
       else if isConnecting then
@@ -527,6 +569,8 @@ class ConnectionStatusManager[Receive, Send](
         ConnectionState.Offline
       else if attempts > 0 && attempts <= maxReconnectRetries then
         ConnectionState.Reconnecting(attempts, maxReconnectRetries)
+      else if waiting then
+        ConnectionState.Waiting
       else
         ConnectionState.Disconnected
     }
@@ -598,7 +642,7 @@ object ConnectionStatusBanner:
         span(cls := "connection-banner-message", child.text <-- state.map(_.message)),
       ),
       child <-- state.map {
-        case ConnectionState.Disconnected =>
+        case ConnectionState.Disconnected | ConnectionState.Waiting =>
           button(
             cls := "connection-banner-retry button small danger",
             onClick.mapToUnit --> onManualReconnect,
@@ -645,7 +689,7 @@ object ConnectionStatusBanner:
         span(cls := "connection-banner-message", child.text <-- combinedMessage),
       ),
       child <-- connectionState.map {
-        case ConnectionState.Disconnected =>
+        case ConnectionState.Disconnected | ConnectionState.Waiting =>
           button(
             cls := "connection-banner-retry button small danger",
             onClick.mapToUnit --> onManualReconnect,
