@@ -77,7 +77,6 @@ lazy val openspacesAgentview = Apps.browser("openspacesAgentview", "apps/openspa
   .dependsOn(openspacesClient)
   .settings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)))
 
-lazy val openspacesServiceworker = Apps.serviceWorker("openspaces")
 
 lazy val openspacesServer = Apps.server("openspaces")
   .enablePlugins(Tailwind4sPlugin)
@@ -89,7 +88,6 @@ lazy val openspacesServer = Apps.server("openspaces")
     Apps.serves(
       openspacesClient        -> "public/client-fastopt.js",
       openspacesAgentview     -> "public/agentview.js",
-      openspacesServiceworker -> "public/sw.js",
     ),
     libraryDependencies ++= Seq(
       Deps.zioDirect, Deps.zioHttpTestkit, Deps.zioHttpMcp,

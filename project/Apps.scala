@@ -50,11 +50,6 @@ object Apps {
       .dependsOn(LocalProject(server.id) % "compile->compile;test->test", LocalProject("platformTestkit") % Test)
       .settings(libraryDependencies += Deps.playwright % Test, Test / fork := true)
 
-  /** `apps/<app>/serviceworker`: a classic script, as browsers register service workers. */
-  def serviceWorker(app: String): Project =
-    browser(s"${app}Serviceworker", s"apps/$app/serviceworker")
-      .settings(libraryDependencies += Deps.scalajsDom)
-
   /** Another Scala.js entry point of an app, such as OpenSpaces' agent view. */
   def browser(id: String, dir: String): Project =
     Project(id, file(dir))

@@ -60,7 +60,8 @@ object FrontEnd extends ZIOAppDefault{
 
   // ZIO.config(Config.config.nested(serviceName))
   def run =  ZIO.service[EndpointExecutor[Any, Unit, Scope]].map{ executor =>
-  ServiceWorkerClient.registerServiceWorker()
+  // The service worker every app shares: new releases taken when the app is opened or comes back.
+  com.billding.platform.client.Pwa.Offline.register(signInOn401 = false)
 
   // Expose view switcher to browser console for hidden views
   import scala.scalajs.js
@@ -819,6 +820,8 @@ object FrontEnd extends ZIOAppDefault{
               org.scalajs.dom.console.error(
                 s"Failed to decode WebSocketMessageFromServer: $error",
               )
+              // Most likely this page is an older release than the server: update if a newer one is out.
+              com.billding.platform.client.Pwa.Offline.checkForNewer()
               org.scalajs.dom.console.error("Raw websocket payload:", raw)
               Left(Exception(error)),
       )

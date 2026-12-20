@@ -36,6 +36,11 @@ final case class WebApp(
   orientation: Option[String] = None,
   /** Optional generic wording for payload-free Web Push. No account data in the worker. */
   pushPrompt: Option[String] = None,
+  /** Paths the server answers itself when they're opened as a page, not the app's own pages:
+    * an OAuth callback, API docs. Starts of paths, e.g. "/slack/". (A path ending in a file,
+    * such as /stage-sheet.pdf, and anything under /api/ and /auth/ always goes to the server.)
+    */
+  serverPages: List[String] = Nil,
 ):
   import WebApp.*
 
@@ -134,6 +139,9 @@ final case class WebApp(
     case Updates.OnLaunch  => s"$folder-shell-v1"
     case Updates.WhenAsked => s"$folder-shell-$release"
 
+  /** Where the app's pictures and fonts are kept between releases (see the service worker). */
+  def mediaCacheName: String = s"$folder-media"
+
   private def release: String =
     val digest = java.security.MessageDigest.getInstance("SHA-256")
     shellFiles.foreach { path =>
@@ -154,7 +162,9 @@ final case class WebApp(
     ServiceWorkerTemplate
       .replace("__CACHE__", cacheName)
       .replace("__SHELL__", shellFiles.map(_.toJson).mkString("[", ", ", "]"))
-      .replace("__CACHE_FIRST__", (updates == Updates.WhenAsked).toString) +
+      .replace("__CACHE_FIRST__", (updates == Updates.WhenAsked).toString)
+      .replace("__MEDIA__", mediaCacheName)
+      .replace("__SERVER_PAGES__", serverPages.map(_.toJson).mkString("[", ", ", "]")) +
       pushPrompt.fold("")(prompt => s"""
         |self.addEventListener('push', event => {
         |  event.waitUntil(self.registration.showNotification(${shortName.toJson}, {
@@ -251,6 +261,10 @@ object WebApp:
       |const SHELL = __SHELL__
       |const CACHE_FIRST = __CACHE_FIRST__
       |const PATIENCE_MS = 3500
+      |// Pictures and fonts, kept across releases: shown from here at once, refreshed behind.
+      |const MEDIA = '__MEDIA__'
+      |const MEDIA_MAX = 300
+      |const SERVER_PAGES = __SERVER_PAGES__
       |
       |self.addEventListener('install', (event) => {
       |  // Past the browser's HTTP cache, so the saved copy is the one on the server now.
@@ -263,13 +277,14 @@ object WebApp:
       |self.addEventListener('activate', (event) => {
       |  event.waitUntil(
       |    caches.keys()
-      |      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      |      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== MEDIA).map((key) => caches.delete(key))))
       |      .then(() => self.clients.claim()),
       |  )
       |})
       |
       |self.addEventListener('message', (event) => {
-      |  if (event.data === 'ACTIVATE_UPDATE') {
+      |  // SKIP_WAITING: what pages from before the shared worker ask (OpenSpaces' old one).
+  if (event.data === 'ACTIVATE_UPDATE' || event.data === 'SKIP_WAITING') {
       |    self.skipWaiting()
       |  } else if (event.data === 'OFFLINE_STATUS') {
       |    // Whether every shell file is saved, so the page can say the app works offline.
@@ -313,6 +328,31 @@ object WebApp:
       |  return response
       |}
       |
+      |function isMedia(request, url) {
+      |  return request.destination === 'image' || request.destination === 'font' ||
+      |    /\.(png|jpe?g|gif|webp|svg|ico|woff2?)$/i.test(url.pathname)
+      |}
+      |
+      |// The saved picture at once when there is one, a fresh copy fetched behind it for next time.
+      |async function fromMedia(event, request) {
+      |  const cache = await caches.open(MEDIA)
+      |  const saved = await cache.match(request)
+      |  const fresh = fetch(request).then(async (response) => {
+      |    if (response.ok && response.type === 'basic' && !response.redirected) {
+      |      await cache.put(request, response.clone())
+      |      const keys = await cache.keys()
+      |      // Oldest out first, so the pictures kept can't grow without end.
+      |      await Promise.all(keys.slice(0, Math.max(0, keys.length - MEDIA_MAX)).map((key) => cache.delete(key)))
+      |    }
+      |    return response
+      |  })
+      |  if (saved) {
+      |    event.waitUntil(fresh.catch(() => undefined))
+      |    return saved
+      |  }
+      |  return fresh
+      |}
+      |
       |async function fromCache(request) {
       |  const cache = await caches.open(CACHE)
       |  return cache.match(shellKey(request))
@@ -323,8 +363,16 @@ object WebApp:
       |  const url = new URL(request.url)
       |  if (request.method !== 'GET' || url.origin !== self.location.origin) return
       |  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/') || url.pathname === '/sw.js') return
+      |  // A page the server answers itself: a file (a PDF), or one the app names (an OAuth callback).
+      |  const lastPart = url.pathname.split('/').pop()
+      |  const serverPage = request.mode === 'navigate' && url.pathname !== '/' &&
+      |    (lastPart.includes('.') || SERVER_PAGES.some((start) => url.pathname.startsWith(start)))
+      |  if (serverPage) return
       |  const isShell = request.mode === 'navigate' || SHELL.includes(url.pathname) || url.pathname.startsWith('/icons/')
-      |  if (!isShell) return
+      |  if (!isShell) {
+      |    if (isMedia(request, url)) event.respondWith(fromMedia(event, request))
+      |    return
+      |  }
       |
       |  if (CACHE_FIRST) {
       |    // This release's own copy; the network only for what it doesn't have yet.

@@ -74,6 +74,17 @@ object WebAppSpec extends ZIOSpecDefault:
         released.cacheName != released.copy(shell = List("/client.js")).cacheName,
       )
     },
+    test("pictures and fonts are kept across releases; server pages and files are left to the server") {
+      val sw = app.copy(serverPages = List("/slack/")).serviceWorker
+      assertTrue(
+        sw.contains("const MEDIA = 'demo-media'"),
+        sw.contains("key !== CACHE && key !== MEDIA"),
+        sw.contains("""const SERVER_PAGES = ["/slack/"]"""),
+        sw.contains("lastPart.includes('.')"),
+        sw.contains("'SKIP_WAITING'"),
+        !sw.contains("__"),
+      )
+    },
     test("only icon file names are served from icons/") {
       for
         bad <- get("/icons/..%2Fsecret.png")

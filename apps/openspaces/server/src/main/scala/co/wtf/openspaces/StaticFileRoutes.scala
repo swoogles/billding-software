@@ -6,6 +6,25 @@ import zio.http.*
 
 object StaticFileRoutes:
 
+  /** OpenSpaces' facts for the shared service worker. Its files are under resources/public/, its
+    * own index.html, manifest and icons stay its own; the Slack connect pages and the API docs are
+    * the server's, never the saved page.
+    */
+  val web: com.billding.platform.pwa.WebApp = com.billding.platform.pwa.WebApp(
+    folder = "public",
+    name = "Winter Tech Forum",
+    shortName = "WTF",
+    description = "Winter Tech Forum Open Spaces Application.",
+    themeColor = "#f4f8fc",
+    backgroundColor = "#f4f8fc",
+    shell = List("/client-fastopt.js", "/styles.css"),
+    orientation = Some("portrait"),
+    serverPages = List("/slack/", "/docs"),
+  )
+
+  private def swResponse: Response =
+    Response.text(web.serviceWorker).addHeader(Header.Custom("Content-Type", "application/javascript; charset=utf-8"))
+
   private def resourceBytes(path: String): Array[Byte] =
     val stream = Option(getClass.getClassLoader.getResourceAsStream(path))
       .getOrElse(throw new RuntimeException(s"Missing resource: $path"))
@@ -125,28 +144,10 @@ object StaticFileRoutes:
           )
           .mapError(e => Response.text(e.getMessage)),
       ),
-      Method.GET / "sw.js" -> handler(
-        Handler
-          .fromResource("public/sw.js")
-          .map(
-            withNoStore(_)
-              .addHeader(
-                Header.Custom("Content-Type", "application/javascript; charset=utf-8"),
-              ),
-          )
-          .mapError(e => Response.text(e.getMessage)),
-      ),
-      Method.HEAD / "sw.js" -> handler(
-        Handler
-          .fromResource("public/sw.js")
-          .map(
-            withNoStore(_)
-              .addHeader(
-                Header.Custom("Content-Type", "application/javascript; charset=utf-8"),
-              ),
-          )
-          .mapError(e => Response.text(e.getMessage)),
-      ),
+      // The service worker every app shares (platform/pwa's WebApp): this release's page and files
+      // kept for opening offline, a new release taken when the app is opened or comes back.
+      Method.GET / "sw.js" -> handler(withNoStore(swResponse)),
+      Method.HEAD / "sw.js" -> handler(withNoStore(swResponse)),
       Method.GET / "manifest.webmanifest" -> handler(
         Handler
           .fromResource("public/manifest.webmanifest")
