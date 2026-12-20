@@ -24,14 +24,18 @@ object Pwa:
       )
 
   /** What every app's client starts with (WebApp's default, `Updates.WhenAsked`): registers the
-    * service worker, learns whether the app is saved for offline use, and offers each new
-    * release as "Update app" rather than switching mid-use. The app bar offers "Update app";
-    * put `Offline.footer` under the page to say whether it works offline.
+    * service worker, learns whether the app is saved for offline use, and switches to each new
+    * release by itself when the app is opened or brought back on screen, never mid-use. A
+    * release that arrives while someone is using the app waits as "Update app" in the bar
+    * (and is taken next time they come back); put `Offline.footer` under the page to say
+    * whether it works offline.
     */
   object Offline:
     private val readyVar   = Var(false)
     private val problemVar = Var(Option.empty[String])
     private val updateVar  = Var(Option.empty[() => Unit])
+    // What the page's "Update app" button was last told: false while a reload would lose work.
+    private var canUpdateNow = true
 
     /** Every file the app needs is saved, so it opens with no signal. */
     val ready: Signal[Boolean] = readyVar.signal
@@ -127,7 +131,31 @@ object Pwa:
       note.textContent = "Updating to the latest version of the app…"
       dom.document.body.appendChild(note): Unit
 
+    /** Nobody's in the middle of something: the page allows it (`canUpdate`) and no text field has
+      * the cursor in it.
+      */
+    private def quiet: Boolean =
+      val active = dom.document.activeElement
+      val typing = active != null && (active.tagName match
+        case "TEXTAREA" => true
+        case "INPUT"    => !Set("button", "checkbox", "radio", "range", "submit", "reset", "file", "color")
+          .contains(active.getAttribute("type") match { case null => "text"; case t => t.toLowerCase })
+        case _          => active.getAttribute("contenteditable") == "true")
+      canUpdateNow && !typing
+
     private def start(workers: js.Dynamic): Unit =
+      // The app was just opened or brought back on screen (hidden at least this long), and hasn't
+      // been touched since: the moment to switch to a waiting release without interrupting anyone.
+      val AwayMs   = 30000.0
+      val WindowMs = 15000.0
+      var backAt    = js.Date.now()
+      var hiddenAt  = Option.empty[Double]
+      var touchedAt = 0.0
+      def touched(): Unit = touchedAt = js.Date.now()
+      dom.document.addEventListener("pointerdown", (_: dom.Event) => touched(), true)
+      dom.document.addEventListener("keydown", (_: dom.Event) => touched(), true)
+      def justBack: Boolean = touchedAt < backAt && js.Date.now() - backAt < WindowMs
+
       def checkReady(): Unit =
         val controller = workers.controller
         if present(controller) then
@@ -158,7 +186,21 @@ object Pwa:
               val waiting = registration.waiting
               // Only an update: the first install takes over by itself.
               if present(waiting) && present(workers.controller) then
-                updateVar.set(Some(() => { applying = true; waiting.postMessage("ACTIVATE_UPDATE") }))
+                val activate: () => Unit = () => { applying = true; waiting.postMessage("ACTIVATE_UPDATE"): Unit }
+                updateVar.set(Some(activate))
+                if justBack && quiet then activate()
+
+            // Back on screen after a while: take a release that's waiting, and look for a newer one.
+            dom.document.addEventListener("visibilitychange", { (_: dom.Event) =>
+              val now = js.Date.now()
+              if dom.document.visibilityState == dom.VisibilityState.hidden then hiddenAt = Some(now)
+              else
+                if hiddenAt.exists(now - _ >= AwayMs) then
+                  backAt = now
+                  offerUpdate()
+                  registration.update().asInstanceOf[js.Promise[Any]].`then`[Unit]((_: Any) => (), (_: Any) => ()): Unit
+                hiddenAt = None
+            }: js.Function1[dom.Event, Unit])
 
             def watchInstall(): Unit =
               val installing = registration.installing
@@ -215,9 +257,11 @@ object Pwa:
       * works offline. `canUpdate` as for `status`.
       */
     def updateButton(canUpdate: Signal[Boolean] = Val(true)): Modifier[HtmlElement] =
-      child.maybe <-- update.map(_.map { activate =>
-        button(cls := "update-app", "Update app", disabled <-- canUpdate.map(!_), onClick --> (_ => activate()))
-      })
+      Seq(
+        canUpdate --> (ok => canUpdateNow = ok),
+        child.maybe <-- update.map(_.map { activate =>
+          button(cls := "update-app", "Update app", disabled <-- canUpdate.map(!_), onClick --> (_ => activate()))
+        }))
 
   /** Back through sign-in to where the person is now, for a page that got a 401 from its own
     * API (the session ran out). A page the service worker served never reaches the server's own
