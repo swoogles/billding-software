@@ -1,0 +1,200 @@
+package com.billding.trmnl
+
+import com.billding.platform.db.TestDatabase
+import com.billding.platform.hosting.SignedInUser
+import zio.*
+import zio.http.*
+import zio.json.*
+import zio.json.ast.Json
+import zio.test.*
+
+import java.io.ByteArrayInputStream
+import java.time.{ZoneId, ZonedDateTime}
+import javax.imageio.ImageIO
+
+object TrmnlSpec extends ZIOSpecDefault:
+  private val Base = "https://trmnl.example.com"
+
+  private def call(routes: Routes[Any, Response], method: Method, path: String, as: Option[String] = None,
+      body: String = "", headers: Map[String, String] = Map.empty): ZIO[Any, Throwable, (Status, Chunk[Byte])] =
+    val base = Request(method = method, url = URL.decode(path).toOption.get, body = Body.fromString(body),
+      headers = Headers(headers.map((k, v) => Header.Custom(k, v)).toSeq*))
+    ZIO.scoped(routes.runZIO(as.fold(base)(SignedInUser.claim(base, _, None))).flatMap(r => r.body.asChunk.map(r.status -> _)))
+
+  private def text(c: Chunk[Byte]) = String(c.toArray, "UTF-8")
+  private def field(c: Chunk[Byte], name: String): Option[String] =
+    text(c).fromJson[Json].toOption.flatMap(_.asObject).flatMap(_.get(name)).map {
+      case Json.Str(s) => s
+      case other       => other.toJson
+    }
+  private def image(bytes: Array[Byte]) = ImageIO.read(ByteArrayInputStream(bytes))
+
+  private val Zone = ZoneId.of("America/Denver")
+  private def at(day: Int, hour: Int) = ZonedDateTime.of(2026, 12, day, hour, 0, 0, 0, Zone) // Dec 21, 2026 is a Monday
+
+  private val withDb = if TestDatabase.available then TestAspect.identity else TestAspect.ignore
+
+  /** Writes each drawn screen to TRMNL_SNAPSHOTS (a folder) to look at, when it's set. */
+  private def snapshot(name: String, bytes: Array[Byte]): UIO[Unit] =
+    ZIO.foreachDiscard(sys.env.get("TRMNL_SNAPSHOTS"))(dir =>
+      ZIO.attemptBlocking(java.nio.file.Files.write(java.nio.file.Path.of(dir, s"$name.png"), bytes)).orDie)
+
+  private def checkPicture(name: String, img: java.awt.image.BufferedImage) =
+    val bytes = Draw.png(img)
+    snapshot(name, bytes).as(assertTrue(img.getWidth == 800, img.getHeight == 480, bytes.length < 90_000))
+
+  def spec = suite("TRMNL")(
+    suite("rotation")(
+      test("goes round the screens allowed now, skipping ones out of their hours") {
+        val s = Lineup(playlist = List(Slot("glance"), Slot("bus", from = 6, until = 10), Slot("fun")))
+        val morning = (0 until 4).scanLeft((Screen.Glance: Screen, -1)) { case ((_, last), _) =>
+          val (screen, next, _) = Rotation.pick(s, at(21, 7), last); (screen, next)
+        }.drop(1).map(_._1.id)
+        val evening = Rotation.pick(s, at(21, 19), 0)._1
+        assertTrue(morning == List("glance", "bus", "fun", "glance"), evening == Screen.Fun)
+      },
+      test("keeps to a screen's days") {
+        val s = Lineup(playlist = List(Slot("glance", days = Set(6, 7)), Slot("fun")))
+        assertTrue(Rotation.pick(s, at(21, 9), 0)._1 == Screen.Fun, Rotation.pick(s, at(26, 9), 1)._1 == Screen.Glance)
+      },
+      test("a pin wins; a next-wake pin clears itself; an expired pin is dropped") {
+        val s = Lineup(playlist = List(Slot("glance")))
+        val once = Rotation.pick(s.copy(pin = Some(Pin("bus", once = true))), at(21, 9), 0)
+        val held = Rotation.pick(s.copy(pin = Some(Pin("fun"))), at(21, 9), 0)
+        val old  = Rotation.pick(s.copy(pin = Some(Pin("fun", until = Some(at(21, 8).toInstant.toString)))), at(21, 9), 0)
+        assertTrue(
+          once._1 == Screen.Bus, once._3.exists(_.pin.isEmpty),
+          held._1 == Screen.Fun, held._3.isEmpty,
+          old._1 == Screen.Glance, old._3.exists(_.pin.isEmpty),
+        )
+      },
+      test("the message screen only takes a turn when there's a message; nothing allowed shows the glance") {
+        val s = Lineup(playlist = List(Slot("message"), Slot("bus", from = 6, until = 7)))
+        assertTrue(
+          Rotation.pick(s, at(21, 9), 0)._1 == Screen.Glance,
+          Rotation.pick(s.copy(message = Some(Message("hi"))), at(21, 9), 0)._1 == Screen.Message,
+        )
+      },
+    ),
+    test("settings are checked") {
+      assertTrue(
+        Lineup.check(Lineup(refreshMinutes = 7)).isLeft,
+        Lineup.check(Lineup(playlist = List(Slot("bus", from = 10, until = 9)))).isLeft,
+        Lineup.check(Lineup(playlist = List(Slot("glance", days = Set.empty)))).isLeft,
+        Lineup.check(Lineup(playlist = List(Slot("nope"), Slot("glance"), Slot("glance")))).map(_.playlist.map(_.screen)) == Right(List("glance")),
+      )
+    },
+    suite("drawing")(
+      test("the family glance") {
+        checkPicture("glance", Draw.glance(Content.Glance(
+          "Monday, December 21",
+          Some(Content.Lunch("Today", List("Chicken tenders", "Mashed potatoes", "Green beans", "Apple slices"), false, None)),
+          Some(Content.Bus("Four Way", "Mountaineer Square", List("7:15 AM" -> 12, "7:45 AM" -> 42, "8:15 AM" -> 72))),
+          Content.Dance(Some(("Uprising rehearsal", "Sun Dec 28, 5:30 PM", "Gunnison Arts Center")), Some("Move the Butte", 54L)),
+          Some(Content.Groceries(List("Produce" -> List("Bananas", "Yellow onion (2)", "Spinach"), "Dairy" -> List("Milk (1 gal)", "Butter")))),
+        )))
+      },
+      test("the glance with nothing to show") {
+        checkPicture("glance-empty", Draw.glance(Content.Glance("Saturday, July 4", None, None, Content.Dance(None, None), None)))
+      },
+      test("groceries, more than fit") {
+        val sections = List("Produce", "Dairy", "Bakery", "Pantry", "Frozen", "Household").map(s => s -> (1 to 9).map(i => s"$s item number $i").toList)
+        checkPicture("groceries", Draw.groceries(Some(Content.Groceries(sections)), "Monday, December 21"))
+      },
+      test("the next bus") {
+        checkPicture("bus", Draw.bus(Some(Content.Bus("Four Way", "Mountaineer Square",
+          List("7:15 AM" -> 12, "7:45 AM" -> 42, "8:15 AM" -> 72, "8:45 AM" -> 102, "9:15 AM" -> 132, "9:45 AM" -> 162))), "Monday, December 21"))
+      },
+      test("a saying and a recipe") {
+        for
+          a <- checkPicture("fun-saying", Draw.fun(Content.Fun.Saying("Daddy, when I grow up I want to be a snowplow so everyone can get to school.", "Bill", "March 2026"), "x"))
+          b <- checkPicture("fun-recipe", Draw.fun(Content.Fun.Recipe("Grandma's green chile stew",
+                 List("2 lb pork shoulder", "1 yellow onion", "4 cloves garlic", "2 cups roasted green chile", "3 potatoes", "4 cups chicken stock", "1 tsp cumin", "salt")), "x"))
+        yield a && b
+      },
+      test("a message, a dithered photo, and the claim screen") {
+        val photo = java.awt.image.BufferedImage(1200, 900, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = photo.createGraphics()
+        g.setPaint(java.awt.GradientPaint(0, 0, java.awt.Color.BLACK, 1200, 900, java.awt.Color.WHITE)); g.fillRect(0, 0, 1200, 900); g.dispose()
+        val dithered = Draw.png(Draw.dither(photo))
+        for
+          a <- checkPicture("message", Draw.message("Happy birthday, Ana! Cake at 6.", None, "x"))
+          b <- checkPicture("message-photo", Draw.message("Snow day!", Some(dithered), "x"))
+          c <- checkPicture("claim", Draw.claim("K7PX2Q", "trmnl.billdingsoftware.com"))
+        yield a && b && c
+      },
+    ),
+    test("the bus screen reads cb-bus's timetable") {
+      val s = Screens(null, Base)
+      val b = s.bus(Lineup(), at(21, 7))
+      assertTrue(b.exists(_.trips.nonEmpty), b.exists(_.trips.head._2 >= 0), s.clock(0) == "12:00 AM", s.clock(13 * 60 + 5) == "1:05 PM")
+    },
+    test("a display sets up, shows its claim code, is claimed, then shows screens") {
+      ZIO.scoped(TestDatabase.pool(TrmnlApp.Schema).flatMap(TrmnlApp.build(_, Base)).flatMap { r =>
+        val mac = s"AA:BB:CC:${scala.util.Random.nextInt(99999)}"
+        for
+          setup   <- call(r, Method.GET, "/api/setup", headers = Map("ID" -> mac, "Model" -> "og", "FW-Version" -> "1.5.2"))
+          key      = field(setup._2, "api_key").get
+          code     = field(setup._2, "friendly_id").get
+          again   <- call(r, Method.GET, "/api/setup", headers = Map("ID" -> mac))
+          before  <- call(r, Method.GET, "/api/display", headers = Map("ID" -> mac, "Access-Token" -> key, "Battery-Voltage" -> "4.1", "RSSI" -> "-60"))
+          seen1   <- call(r, Method.GET, "/api/state", Some("ana@example.com"))
+          wrong   <- call(r, Method.POST, "/api/devices/ZZZZZZ/claim", Some("ana@example.com"))
+          claimed <- call(r, Method.POST, s"/api/devices/$code/claim", Some("ana@example.com"))
+          _       <- call(r, Method.POST, "/api/show", Some("ana@example.com"), ShowNow("bus", "once").toJson)
+          after   <- call(r, Method.GET, "/api/display", headers = Map("ID" -> mac, "Access-Token" -> key))
+          next    <- call(r, Method.GET, "/api/display", headers = Map("ID" -> mac, "Access-Token" -> key))
+          url      = field(after._2, "image_url").get
+          picture <- call(r, Method.GET, url.stripPrefix(Base))
+          state   <- call(r, Method.GET, "/api/state", Some("ana@example.com"))
+          stranger <- call(r, Method.GET, "/api/display", headers = Map("Access-Token" -> "nope"))
+          _       <- call(r, Method.DELETE, s"/api/devices/$code", Some("ana@example.com"))
+        yield
+          val st = text(state._2).fromJson[State].toOption.get
+          val dev = st.devices.find(_.friendlyId == code).get
+          assertTrue(
+            setup._1 == Status.Ok, key.length == 32, code.length == 6,
+            field(again._2, "api_key").contains(key),
+            field(before._2, "status").contains("0"),
+            text(seen1._2).fromJson[State].toOption.get.devices.find(_.friendlyId == code).exists(d => !d.claimed && d.showing.contains("claim")),
+            wrong._1 == Status.NotFound, claimed._1 == Status.Ok,
+            field(after._2, "refresh_rate").contains("900"),
+            dev.claimed, dev.batteryVolts.contains(4.1), dev.wifiRssi.contains(-60),
+            st.config.pin.isEmpty, // the next-wake pin was used up
+            picture._1 == Status.Ok, image(picture._2.toArray).getWidth == 800,
+            field(stranger._2, "status").contains("500"),
+          )
+      })
+    } @@ withDb @@ TestAspect.withLiveClock,
+    test("settings, show now and messages from the page") {
+      ZIO.scoped(TestDatabase.pool(TrmnlApp.Schema).flatMap(TrmnlApp.build(_, Base)).flatMap { r =>
+        val as = Some("ana@example.com")
+        for
+          bad     <- call(r, Method.PUT, "/api/config", as, Lineup(busFrom = "Nowhere").toJson)
+          good    <- call(r, Method.PUT, "/api/config", as, Lineup(refreshMinutes = 30, playlist = List(Slot("fun"), Slot("glance"))).toJson)
+          hour    <- call(r, Method.POST, "/api/show", as, ShowNow("groceries", "hour").toJson)
+          cleared <- call(r, Method.DELETE, "/api/show", as)
+          empty   <- call(r, Method.POST, "/api/message", as, NewMessage("  ").toJson)
+          photo    = { val o = java.io.ByteArrayOutputStream(); ImageIO.write(java.awt.image.BufferedImage(300, 200, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", o); java.util.Base64.getEncoder.encodeToString(o.toByteArray) }
+          sent    <- call(r, Method.POST, "/api/message", as, NewMessage("Snow day!", s"data:image/png;base64,$photo").toJson)
+          preview <- call(r, Method.GET, "/api/preview/message.png", as)
+          gone    <- call(r, Method.DELETE, "/api/message", as)
+          glance  <- call(r, Method.GET, "/api/preview/glance.png", as)
+          nobody  <- call(r, Method.PUT, "/api/config", None, Lineup().toJson)
+        yield
+          def settings(c: Chunk[Byte]) = text(c).fromJson[Lineup].toOption.get
+          assertTrue(
+            bad._1 == Status.BadRequest,
+            good._1 == Status.Ok, settings(good._2).refreshMinutes == 30,
+            settings(hour._2).pin.exists(p => p.screen == "groceries" && p.until.isDefined),
+            settings(cleared._2).pin.isEmpty,
+            empty._1 == Status.BadRequest,
+            settings(sent._2).message.exists(m => m.photo && m.text == "Snow day!"), settings(sent._2).pin.exists(_.screen == "message"),
+            preview._1 == Status.Ok, image(preview._2.toArray).getHeight == 480,
+            settings(gone._2).message.isEmpty, settings(gone._2).pin.isEmpty,
+            glance._1 == Status.Ok,
+            nobody._1 == Status.Unauthorized,
+          )
+      })
+    } @@ withDb @@ TestAspect.withLiveClock,
+  ) @@ TestAspect.sequential @@ TestAspect.timeout(60.seconds)

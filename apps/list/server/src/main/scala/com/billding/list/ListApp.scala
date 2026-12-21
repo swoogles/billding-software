@@ -103,6 +103,14 @@ final class Groceries(store: ListStore, live: LiveUpdates[String, Changed]):
   /** How many Groceries items carry this recipe's amounts (0: none on the list). */
   def recipeStatus(recipeId: String): Task[Int] = store.recipeStatus(recipeId)
 
+  /** What's still to buy, by section in walking order: (section, [(name, amount text)]). For
+    * TRMNL's Groceries screen, which reads and never changes the list.
+    */
+  def toBuy: Task[List[(String, List[(String, String)])]] =
+    store.view(GroceriesId, "").map(_.toList.flatMap(_.sections).map(s =>
+      s.name -> s.rows.filterNot(_.checked).map(r => r.name -> r.amountText)
+    ).filter(_._2.nonEmpty))
+
 object Groceries:
   /** One ingredient as Feasts has it: "yellow onion", 1, None. */
   final case class Item(name: String, amount: Option[Double] = None, unit: Option[String] = None):
@@ -110,17 +118,15 @@ object Groceries:
       val clean = name.replaceAll("\\s+", " ").trim
       Entry(clean, Entry.key(clean), amount, unit)
 
-  private val current = java.util.concurrent.atomic.AtomicReference(Option.empty[Groceries])
+  private val current = com.billding.platform.hosting.Running[Groceries]()
 
   /** Called when List's routes start: this is the one Feasts reaches. The newest start wins. */
-  private[list] def started(g: Groceries): UIO[Unit] = ZIO.succeed(current.set(Some(g)))
+  private[list] def started(g: Groceries): UIO[Unit] = current.started(g)
 
   /** List's Groceries. The host starts apps side by side, so right after a deploy Feasts may ask
     * before List is up: it waits up to `patience` for it, then None (List didn't start).
     */
-  def running(patience: Duration = 15.seconds): UIO[Option[Groceries]] =
-    ZIO.succeed(current.get).repeat(Schedule.spaced(100.millis) && Schedule.recurUntil[Option[Groceries]](_.isDefined))
-      .map(_._2).timeout(patience).map(_.flatten)
+  def running(patience: Duration = 15.seconds): UIO[Option[Groceries]] = current.get(patience)
 
 /** The list API. Every change answers with the list as it now is (so the phone can draw it at
   * once) and tells the other open pages through [[LiveUpdates]].

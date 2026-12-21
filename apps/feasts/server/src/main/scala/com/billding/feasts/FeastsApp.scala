@@ -2,7 +2,7 @@ package com.billding.feasts
 
 import com.billding.platform.llm.{LlmError, Need, Tier, llm}
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, SignedInUser}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Running, SignedInUser}
 import com.billding.list.Groceries
 import com.billding.platform.hosting.Refused
 import com.billding.platform.hosting.Requests.{body, error, handle, me, refuse}
@@ -39,11 +39,16 @@ object FeastsApp extends HostedApp:
     acceptsShares   = true,
   )
 
+  /** The recipes, for other apps in the host to read (TRMNL's recipe of the day). */
+  val recipes = Running[RecipeStore]()
+
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       reader   <- context.llm("Recipe import", Tier.Cheap, Set(Need.Images, Need.Pdfs)).map(_.map(RecipeReader(_)))
       pool     <- context.database(Schema)
-    yield Api(RecipeStore(pool), reader, Groceries.running()).routes
+      store     = RecipeStore(pool)
+      _        <- recipes.started(store)
+    yield Api(store, reader, Groceries.running()).routes
 
 /** The pages (one client-side app) and the recipe API. `groceries` is List's Groceries, called
   * in-process (both apps run in one host), or None when List isn't running.

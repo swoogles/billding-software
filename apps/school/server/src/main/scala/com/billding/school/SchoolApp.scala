@@ -2,7 +2,7 @@ package com.billding.school
 
 import com.billding.platform.llm.{LlmError, Need, Tier, llm}
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Running}
 import com.billding.platform.hosting.Requests.*
 import com.billding.platform.pwa.WebApp
 import zio.*
@@ -41,11 +41,16 @@ object SchoolApp extends HostedApp:
   /** The school's days run on Gunnison time. */
   val Zone: ZoneId = ZoneId.of("America/Denver")
 
+  /** The menus, for other apps in the host to read (TRMNL's lunch of the day). */
+  val menus = Running[MenuStore]()
+
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       llm      <- context.llm("Reading lunch menus", Tier.Cheap, Set(Need.Pdfs))
       pool     <- context.database(Schema)
-    yield Api(MenuStore(pool), llm.map(MenuReader(_))).routes
+      store     = MenuStore(pool)
+      _        <- menus.started(store)
+    yield Api(store, llm.map(MenuReader(_))).routes
 
 final class Api(store: MenuStore, reader: Option[MenuReader]):
   import SchoolApp.web

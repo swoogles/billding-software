@@ -16,6 +16,7 @@ All of Bill's small apps in one sbt build, so a fix or upgrade reaches every app
 | Learn your lines | `apps/lines` | `lines.<domain>`. Memorize a part: pick a play and your character, then see your lines whole, blank with the cues around them, as the first word of each sentence, or as first letters (tap a word to see it); narrow it to a span of scenes; or have the browser read the other parts aloud and say yours. Eleven Shakespeare plays open to anyone, offline too; signed in, you can add your own scripts, private to you. The revival of memorizemylines.com (swoogles/PublicDomainScripts; the domain itself has lapsed) |
 | Move the Butte | `apps/dance` | `dance.<domain>`, anyone signed in. One page for the show: the countdown to opening night, the dates for the pieces you pick (Uprising, Roller Disco), rehearsals left, the leaders' teaching videos, links, and to-dos you tick off. The schedule lives in `Butte.scala`; edit and push to change it |
 | Help | `apps/help` | `help.<domain>`, app grant required. Private check-ins and a personal library. |
+| TRMNL | `apps/trmnl` | `trmnl.<domain>`, anyone signed in. The e-ink display by the door: what it shows, and when |
 | Sign-in | `platform/auth` | `auth.<domain>`: central sign-in, and `/admin` to manage who can use what |
 
 ## Layout

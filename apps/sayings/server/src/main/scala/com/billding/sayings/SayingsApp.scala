@@ -1,7 +1,7 @@
 package com.billding.sayings
 
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Running}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -40,6 +40,11 @@ object SayingsApp extends HostedApp:
 
   val Schema = "sayings"
 
+  /** The founding family's sayings, for other apps in the host to read (TRMNL's saying of the day):
+    * a random one, or None when there are none yet.
+    */
+  val founding = Running[UIO[Option[Entry]]]()
+
   /** Set once the app is up: its invites, for email sign-in. */
   @volatile private var invites: Option[FamilyStore] = None
 
@@ -72,7 +77,13 @@ object SayingsApp extends HostedApp:
                       ZIOAspect.annotated("stage", "sayings-migrate")
                   )
       _        <- ZIO.logInfo(s"Sayings photos are kept in $dir/photos")
-    yield Api(SayingsStore(pool, dir), families, context.publicUrl).routes
+      store     = SayingsStore(pool, dir)
+      _        <- founding.started(
+                    families.founding.flatMap(_.fold(ZIO.none)(id => store.random(List(id), None)))
+                      .tapError(e => ZIO.logWarning(s"A saying for another app failed: ${e.getMessage}") @@ ZIOAspect.annotated("stage", "sayings-founding"))
+                      .orElseSucceed(None)
+                  )
+    yield Api(store, families, context.publicUrl).routes
 
   /** SAYINGS_DIR: where photos live. Required in production, where it must be on the persistent
     * volume; locally it defaults to ~/.billding/sayings.

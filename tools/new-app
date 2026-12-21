@@ -227,7 +227,7 @@ object Main:
         with open(out, "w") as f:
             f.write(text)
 
-    subprocess.run(["java", os.path.join(ROOT, "tools", "AppIcons.java"),
+    subprocess.run(["java", "-Djava.awt.headless=true", os.path.join(ROOT, "tools", "AppIcons.java"),
                     os.path.join(base, "server", "src", "main", "resources", app), color, title[0]], check=True)
 
     add_to_build(app, title)

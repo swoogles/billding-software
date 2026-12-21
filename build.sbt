@@ -129,6 +129,13 @@ lazy val list = Apps.fullStack("list",
   serverSettings = Seq(libraryDependencies += Deps.squants),
 )
 
+// TRMNL: our own server for the TRMNL e-ink display. It draws its screens from the other family
+// apps in-process (read only), with Java2D and the Liberation Sans font that ships inside PDFBox.
+lazy val trmnl = Apps.fullStack("trmnl",
+  serverDependsOnApps = Seq("list", "feasts", "cbbus", "school", "dance", "sayings"),
+  serverSettings = Seq(libraryDependencies += Deps.pdfbox),
+)
+
 // ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------

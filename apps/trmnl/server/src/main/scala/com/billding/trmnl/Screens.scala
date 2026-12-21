@@ -1,0 +1,126 @@
+package com.billding.trmnl
+
+import com.billding.cbbus.CbBusTools
+import com.billding.dance.{Butte, Kind}
+import com.billding.feasts.FeastsApp
+import com.billding.list.Groceries
+import com.billding.sayings.SayingsApp
+import com.billding.school.SchoolApp
+import zio.*
+
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.{LocalDate, OffsetDateTime, ZoneId, ZonedDateTime}
+import java.util.Locale
+
+/** Which screen a wake gets: a pin first, else the next screen in the rotation allowed now. */
+object Rotation:
+  /** The screen, the rotation's new place, and the settings to save if the pin was used up. */
+  def pick(config: Lineup, now: ZonedDateTime, last: Int): (Screen, Int, Option[Lineup]) =
+    val pinNow = config.pin.filter(_.until.forall(u => java.time.Instant.parse(u).isAfter(now.toInstant)))
+    val expired = config.pin.isDefined && pinNow.isEmpty
+    pinNow.flatMap(p => Screen.find(p.screen).map(p -> _)) match
+      case Some((p, screen)) => (screen, last, Option.when(p.once)(config.copy(pin = None)))
+      case None =>
+        val eligible = config.playlist
+          .filter(_.allows(now.getHour, now.getDayOfWeek.getValue))
+          .filter(s => s.screen != Screen.Message.id || config.message.isDefined)
+          .flatMap(s => Screen.find(s.screen))
+        val cleared = Option.when(expired)(config.copy(pin = None))
+        if eligible.isEmpty then (Screen.Glance, last, cleared)
+        else
+          val next = Math.floorMod(last + 1, eligible.size)
+          (eligible(next), next, cleared)
+
+/** Gathers each screen's content from the other apps in the host (in-process, read only) and draws
+  * it. Every source has a short wait and falls back to "not reachable": a display must never get
+  * an error instead of a picture.
+  */
+final class Screens(store: TrmnlStore, publicUrl: String):
+  private val Zone = ZoneId.of("America/Denver")
+  private val Patience = 3.seconds
+  private val funTurn = java.util.concurrent.atomic.AtomicInteger(0)
+
+  private def now: UIO[ZonedDateTime] = Clock.instant.map(_.atZone(Zone))
+
+  private def dateLine(t: ZonedDateTime) = t.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US))
+
+  private[trmnl] def clock(minuteOfDay: Int): String =
+    val h = (minuteOfDay / 60) % 24
+    f"${if h % 12 == 0 then 12 else h % 12}:${minuteOfDay % 60}%02d ${if h < 12 then "AM" else "PM"}"
+
+  private def quietly[A](stage: String)(effect: Task[Option[A]]): UIO[Option[A]] =
+    effect.timeout(Patience).map(_.flatten)
+      .tapError(e => ZIO.logWarning(s"TRMNL couldn't read $stage: ${e.getMessage}") @@ ZIOAspect.annotated("stage", s"trmnl-source-$stage"))
+      .orElseSucceed(None)
+
+  /** Today's lunch until 1 PM, then the next school day's. */
+  def lunch(t: ZonedDateTime): UIO[Option[Content.Lunch]] =
+    quietly("lunch") {
+      SchoolApp.menus.get(Patience).flatMap(_.fold(ZIO.none) { menus =>
+        val from = if t.getHour >= 13 then t.toLocalDate.plusDays(1) else t.toLocalDate
+        menus.lunch(from).map(_._1.headOption.map { d =>
+          val date = LocalDate.parse(d.date)
+          val day =
+            if date == t.toLocalDate then "Today"
+            else if date == t.toLocalDate.plusDays(1) then "Tomorrow"
+            else date.getDayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.US)
+          Content.Lunch(day, d.items, d.noSchool, d.note)
+        })
+      })
+    }
+
+  def bus(config: Lineup, t: ZonedDateTime): Option[Content.Bus] =
+    CbBusTools.upcoming(config.busFrom, config.busTo, t, 6).toOption
+      .map(u => Content.Bus(u.from, u.to, u.trips.map(tr => clock(tr.departs) -> tr.inMinutes)))
+
+  def dance(t: ZonedDateTime): Content.Dance =
+    val ahead = Butte.events.filter(e => OffsetDateTime.parse(e.start).toInstant.isAfter(t.toInstant)).sortBy(e => OffsetDateTime.parse(e.start).toInstant)
+    val next = ahead.headOption.map { e =>
+      val start = OffsetDateTime.parse(e.start).atZoneSameInstant(Zone)
+      val when = if e.allDay then start.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.US))
+                 else start.format(DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US))
+      (e.title, when, e.place.name)
+    }
+    val show = ahead.find(_.kind == Kind.Show).map { e =>
+      e.title -> ChronoUnit.DAYS.between(t.toLocalDate, OffsetDateTime.parse(e.start).atZoneSameInstant(Zone).toLocalDate)
+    }
+    Content.Dance(next, show)
+
+  def groceries: UIO[Option[Content.Groceries]] =
+    quietly("groceries") {
+      Groceries.running(Patience).flatMap(_.fold(ZIO.none)(_.toBuy.map(sections =>
+        Some(Content.Groceries(sections.map((s, items) => s -> items.map((n, amt) => if amt.isEmpty then n else s"$n ($amt)"))))
+      )))
+    }
+
+  /** A saying and a recipe take turns; if one has nothing, the other shows. */
+  def fun: UIO[Content.Fun] =
+    val saying = quietly("saying")(SayingsApp.founding.get(Patience).flatMap(_.fold(ZIO.none)(identity)).map(_.map { e =>
+      Content.Fun.Saying(e.text, e.authorName.takeWhile(_ != ' '), e.createdAt.atZone(Zone).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)))
+    }))
+    val recipe = quietly("recipe")(FeastsApp.recipes.get(Patience).flatMap(_.fold(ZIO.none)(_.all.flatMap(all =>
+      Random.shuffle(all).map(_.headOption.map(r => Content.Fun.Recipe(r.title, r.ingredients.map(i =>
+        (i.amount.map(a => if a == a.floor then a.toLong.toString else a.toString).toList ++ i.unit.toList :+ i.name).mkString(" ")
+      ))))
+    ))))
+    val order = if funTurn.getAndIncrement() % 2 == 0 then List(saying, recipe) else List(recipe, saying)
+    ZIO.collectFirst(order)(identity).map(_.getOrElse(Content.Fun.Nothing))
+
+  /** The screen as a PNG, drawn with the household's settings now. */
+  def render(screen: Screen, config: Lineup): UIO[Array[Byte]] =
+    now.flatMap { t =>
+      val date = dateLine(t)
+      val drawn: UIO[java.awt.image.BufferedImage] = screen match
+        case Screen.Glance =>
+          lunch(t).zipPar(groceries).map((l, g) => Draw.glance(Content.Glance(date, l, bus(config, t), dance(t), g)))
+        case Screen.Groceries => groceries.map(Draw.groceries(_, date))
+        case Screen.Bus       => ZIO.succeed(Draw.bus(bus(config, t), date))
+        case Screen.Fun       => fun.map(Draw.fun(_, date))
+        case Screen.Message =>
+          store.messagePhoto.orElseSucceed(None).map(p => Draw.message(config.message.fold("")(_.text), p, date))
+      drawn.flatMap(img => ZIO.attemptBlocking(Draw.png(img)).orDie)
+    }
+
+  def claim(code: String): UIO[Array[Byte]] =
+    ZIO.attemptBlocking(Draw.png(Draw.claim(code, publicUrl.stripPrefix("https://").stripPrefix("http://")))).orDie

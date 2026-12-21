@@ -27,13 +27,40 @@ object CbBusTools:
         ZIO.succeed((RtaStops.nearest(gps)._1, Some(gps)))
       case _ => named(raw).map(l => (l, None))
 
-  private def named(raw: String): IO[String, Location] =
+  private def named(raw: String): IO[String, Location] = ZIO.fromEither(find(raw))
+
+  private def find(raw: String): Either[String, Location] =
     val key = aliases.getOrElse(normalize(raw), normalize(raw))
     val matches = Location.values.filter(l => List(l.name, label(l), l.altName).exists(s => normalize(s) == key))
     matches.toList match
-      case List(one) if key.nonEmpty => ZIO.succeed(one)
-      case _ if key == "4way" => ZIO.succeed(Location.FourWayUphill) // segmentFrom matches both directions
-      case _ => ZIO.fail("Choose a specific stop from the timetables or supply latitude,longitude.")
+      case List(one) if key.nonEmpty => Right(one)
+      case _ if key == "4way" => Right(Location.FourWayUphill) // segmentFrom matches both directions
+      case _ => Left("Choose a specific stop from the timetables or supply latitude,longitude.")
+
+  /** Every stop's name as people pick it, e.g. for TRMNL's bus settings. */
+  def stopNames: List[String] = Location.values.toList.map(label).distinct.sorted
+
+  /** The next `count` direct trips from one stop to another after `now`, as minutes of the day
+    * (departure, arrival) in Mountain time, soonest first; for TRMNL's bus screen.
+    */
+  def upcoming(from: String, to: String, now: ZonedDateTime, count: Int): Either[String, Upcoming] =
+    for
+      f <- find(from)
+      t <- find(to)
+    yield
+      val minutes = now.getHour * 60 + now.getMinute
+      val trips = routes.flatMap(_.routeWithTimes.legs.flatMap(_.segmentFrom(f, t)))
+        .map(s => (s.start.t.localTime.value, s.end.t.localTime.value, label(s.start.l), label(s.end.l)))
+        .distinctBy(_._1)
+        .sortBy(s => Math.floorMod(s._1 - minutes, 1440))
+        .take(count)
+      Upcoming(trips.headOption.fold(label(f))(_._3), trips.headOption.fold(label(t))(_._4),
+        trips.map(s => Upcoming.Trip(s._1, s._2, Math.floorMod(s._1 - minutes, 1440))))
+
+  final case class Upcoming(from: String, to: String, trips: List[Upcoming.Trip])
+  object Upcoming:
+    /** Minutes of the day, and how many minutes from now it leaves. */
+    final case class Trip(departs: Int, arrives: Int, inMinutes: Int)
 
   private val routes = List(RTA.Northbound.fullSchedule, RTA.Southbound.fullSchedule)
 
