@@ -142,9 +142,9 @@ dialog.dialog .actions { justify-content: flex-end; margin: 1rem 0 0; }
 .settings .settings-heading { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
   margin: 0 0 0.5rem; }
 .settings-section > .hint:first-of-type { margin: -0.25rem 0 0.5rem; }
-.settings-toggle { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: var(--tap); cursor: pointer; }
-.settings-toggle-text { display: flex; flex-direction: column; }
-.settings-toggle-text .hint { margin: 0; }
+.toggle, .settings-toggle { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: var(--tap); cursor: pointer; }
+.toggle-text, .settings-toggle-text { display: flex; flex-direction: column; }
+.toggle-text .hint, .settings-toggle-text .hint { margin: 0; }
 input.switch { appearance: none; flex: none; position: relative; width: 3rem; height: 1.75rem; margin: 0; border-radius: 999px;
   background: var(--line); cursor: pointer; transition: background 0.2s; }
 input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: calc(1.75rem - 6px); height: calc(1.75rem - 6px);
@@ -159,6 +159,23 @@ input.switch:checked::after { transform: translateX(1.25rem); }
 .check-table-cell { display: flex; align-items: center; justify-content: center; align-self: stretch; cursor: pointer; }
 .check-table-cell input { width: 1.4rem; height: 1.4rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
 @media (max-width: 380px) { .check-table-head, .check-table-row { grid-template-columns: 1fr repeat(var(--columns), 4.5rem); } }
+
+/* Checklist (platform/client): rows to tick off under headings; a tap anywhere on a row ticks it. */
+.checklist-group h2 { margin-bottom: 0.25rem; }
+.checklist-row { display: flex; align-items: stretch; border-top: 1px solid var(--line); min-height: var(--tap); }
+.checklist-check { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; }
+.checklist-check input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.checklist-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.45rem; }
+.checklist-name { overflow-wrap: anywhere; }
+.checklist-detail { flex-basis: 100%; font-size: 0.85rem; color: var(--muted); }
+.checklist-row--checked .checklist-text { opacity: 0.6; }
+.checklist-row--checked .checklist-name { text-decoration: line-through; color: var(--muted); }
+.checklist-open { flex: none; min-width: var(--tap); padding: 0; border: 0; background: none; color: var(--muted); font: inherit;
+  font-size: 1.3rem; line-height: 1; cursor: pointer; border-radius: 10px; }
+.checklist-open:hover { color: var(--fg); }
+.checklist-completed summary { min-height: var(--tap); display: flex; align-items: center; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 0.9rem; font-weight: 600; cursor: pointer; }
 
 /* BottomTabs (platform/client): the app's main parts along the bottom; the page makes room for them. */
 .bottom-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding-bottom: var(--safe-bottom);

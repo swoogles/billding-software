@@ -2,7 +2,7 @@ package com.billding.dance
 
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -828,7 +828,12 @@ object Main:
     private val todoNotice  = Notice()
     /** The leaders' to-do being written: `id` None for a new one. */
     private case class TodoDraft(id: Option[String], text: String, piece: String)
-    private val todoDraft   = Var(Option.empty[TodoDraft])
+    /** A to-do's row in the [[Checklist]]: one the leaders posted, or one of this person's own. */
+    private enum TodoKey:
+      case Posted(id: String)
+      case Own(id: String)
+    /** The to-do opened from its row's ⋯, to edit or remove. */
+    private val opened = Var(Option.empty[TodoKey])
 
     private def loadTodos(): Unit = Http.get[TodoList]("/api/todos").foreach(r => todoList.set(Some(r)))
 
@@ -846,52 +851,63 @@ object Main:
         onChange.mapToValue --> onPick,
       )
 
-    /** Keep the disclosure mounted while its rows change, including when a leader edits one. */
-    private def todoGroup(title: String, rows: Signal[List[(Boolean, HtmlElement)]]): HtmlElement =
-      val groups = rows.map(_.partition(_._1))
-      val completed = groups.map(_._1.map(_._2))
-      sectionTag(
-        hidden <-- rows.map(_.isEmpty),
-        h2(title),
-        children <-- groups.map(_._2.map(_._2)),
-        child.maybe <-- completed.map(_.nonEmpty).distinct.map { any =>
-          Option.when(any)(detailsTag(cls := "completed",
-            summaryTag(child.text <-- completed.map(items => s"Completed (${items.size})")),
-            children <-- completed,
-          ))
-        },
-      )
+    private def posted: Signal[Option[TodoList]] = todoList.signal.map(_.flatMap(_.toOption))
+
+    /** Whether this person may change a posted to-do: their own pieces' ones; one for everyone
+      * takes leading every piece.
+      */
+    private def mayEdit(list: TodoList, t: Todo): Boolean = t.piece.fold(list.leads == PieceLeader.all)(list.leads)
+
+    private def todoRow(key: TodoKey, text: String, done: Boolean, piece: Option[String], canOpen: Boolean): Checklist.Row[TodoKey] =
+      val p = piece.flatMap(Butte.piece)
+      Checklist.Row(key, text, pill = p.map(_.name), checked = done, pillCls = p.fold("")(p => s"piece-tag piece-${p.id}"), canOpen = canOpen)
 
     private def todos: HtmlElement =
       div(
         cls := "todos",
         todoNotice.view,
-        todoGroup("From your leaders", prefs.combineWith(shown, todoList.signal, todoDraft.signal).map { (p, c, list, draft) =>
-          val done    = p.map(_.done).getOrElse(Set.empty)
-          val posted  = list.flatMap(_.toOption)
-          val leads   = posted.fold(Set.empty[String])(_.leads)
-          val leaders = posted.toList.flatMap(_.todos).filter(_.piece.forall(c)).map { t =>
-            // Their own pieces' to-dos; one for everyone takes leading every piece.
-            val edit = t.piece.fold(leads == PieceLeader.all)(leads)
-            val row = draft.filter(_.id.contains(t.id)) match
-              case Some(d) => todoForm(d)
-              case None => todoRow(t.text, done(t.id), t.piece,
-                on => saved.update(p => p.copy(done = if on then p.done + t.id else p.done - t.id)),
-                Option.when(edit)(() => removePosted(t)),
-                Option.when(edit)(() => todoDraft.set(Some(TodoDraft(Some(t.id), t.text, t.piece.getOrElse(""))))))
-            done(t.id) -> row
-          }
-          val failed = list.collect { case Left(err) => false -> Text.error(s"Couldn't load the leaders' to-dos: $err") }
-          failed.toList ++ leaders
-        }),
-        todoGroup("Only for me", prefs.combineWith(shown).map { (p, c) =>
-          val own = p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c))
-          own.map { t =>
-            t.done -> todoRow(t.text, t.done, t.piece,
-              on => saved.update(p => p.copy(own = p.own.map(o => if o.id == t.id then o.copy(done = on) else o))),
-              Some(() => removeOwn(t)), None)
-          }
-        }),
+        child.maybe <-- todoList.signal.map(_.collect { case Left(err) => Text.error(s"Couldn't load the leaders' to-dos: $err") }),
+        Checklist(
+          prefs.combineWith(shown, posted).map { (p, c, list) =>
+            val done    = p.map(_.done).getOrElse(Set.empty)
+            val leaders = list.toList.flatMap(l => l.todos.filter(_.piece.forall(c)).map(t =>
+              todoRow(TodoKey.Posted(t.id), t.text, done(t.id), t.piece, mayEdit(l, t))))
+            val own = p.map(_.own).getOrElse(Nil).filter(_.piece.forall(c)).map(t => todoRow(TodoKey.Own(t.id), t.text, t.done, t.piece, true))
+            List(Checklist.Group(Some("From your leaders"), leaders), Checklist.Group(Some("Only for me"), own))
+          },
+          onToggle = {
+            case TodoKey.Posted(id) => saved.update(p => p.copy(done = if p.done(id) then p.done - id else p.done + id))
+            case TodoKey.Own(id)    => saved.update(p => p.copy(own = p.own.map(o => if o.id == id then o.copy(done = !o.done) else o)))
+          },
+          onOpen = Some(key => opened.set(Some(key))),
+          ticked = Checklist.Ticked.Folded,
+          openLabel = "Edit or remove",
+        ),
+        todoSheet,
+      )
+
+    /** A to-do opened from its row: leaders edit or remove a posted one; anyone removes their own. */
+    private def todoSheet: HtmlElement =
+      def close(): Unit = opened.set(None)
+      Sheet("To-do", opened.signal.map(_.nonEmpty), () => close(),
+        // Distinct, so a reload of the list doesn't wipe what's being typed.
+        child <-- opened.signal.combineWith(posted, prefs).map {
+          case (Some(TodoKey.Posted(id)), Some(list), _) => list.todos.find(_.id == id).filter(mayEdit(list, _)).map(Left(_))
+          case (Some(TodoKey.Own(id)), _, pr)           => pr.flatMap(_.own.find(_.id == id)).map(Right(_))
+          case _                                        => None
+        }.distinct.map {
+          case Some(Left(t)) =>
+            div(
+              todoForm(TodoDraft(Some(t.id), t.text, t.piece.getOrElse(""))),
+              Actions(Button.danger("Remove", onClick --> (_ => { close(); removePosted(t) }))),
+            )
+          case Some(Right(t)) =>
+            div(
+              p(t.text),
+              Actions(Button.danger("Remove", onClick --> (_ => { close(); removeOwn(t) }))),
+            )
+          case None => emptyNode
+        },
       )
 
     /** Posting or editing one of the leaders' to-dos. */
@@ -906,7 +922,7 @@ object Main:
           case Some(id) => Http.put[Todo](s"/api/todos/$id", body)
         )(loadTodos()) {
           todoNotice.clear()
-          if d.id.isEmpty then added(Part.Home) else todoDraft.set(None)
+          if d.id.isEmpty then added(Part.Home) else opened.set(None)
         }
       Card(cls := "todo-form",
         h3(if start.id.isEmpty then "Post a to-do for dancers" else "Edit to-do"),
@@ -927,7 +943,7 @@ object Main:
             ),
           ),
           submission.controls(if start.id.isEmpty then "Post" else "Save",
-            () => if start.id.isEmpty then closeCreate() else todoDraft.set(None),
+            () => if start.id.isEmpty then closeCreate() else opened.set(None),
           ),
         ),
       )
@@ -950,20 +966,4 @@ object Main:
       Undo.offer("To-do removed")(saved.update(p =>
         if p.own.exists(_.id == t.id) then p else p.copy(own = p.own.patch(at.max(0).min(p.own.size), List(t), 0))
       ))
-
-    private def todoRow(
-      text: String, done: Boolean, piece: Option[String], toggle: Boolean => Unit, remove: Option[() => Unit], edit: Option[() => Unit],
-    ): HtmlElement =
-      val box = input(typ := "checkbox", checked := done, onClick.mapToChecked --> toggle)
-      def words: List[HtmlElement] = span(text) :: piece.flatMap(Butte.piece).map(tag).toList
-      div(cls := "todo", cls := (if done then "done" else ""),
-        edit match
-          // Leaders tap the words to edit; only the box ticks it off.
-          case Some(e) => List(
-            label(cls := "tick", box, aria.label := s"Done: $text"),
-            button(typ := "button", cls := "todo-text editable", aria.label := s"Edit $text", words, onClick --> (_ => e())),
-          )
-          case None => List(label(box, span(cls := "todo-text", words))),
-        remove.map(r => button(typ := "button", cls := "text-button remove", aria.label := s"Remove $text", "×", onClick --> (_ => r()))),
-      )
 

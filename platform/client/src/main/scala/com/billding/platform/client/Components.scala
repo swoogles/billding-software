@@ -69,6 +69,23 @@ object Field:
       if hint.nonEmpty then p(cls := "hint", hint) else emptyNode,
     )
 
+/** One on/off choice, as a switch: the label (and a hint under it) on the left, the switch on the
+  * right, and a tap anywhere on the row flips it. [[Settings.toggle]] is this.
+  *
+  * {{{
+  * Toggle("Sound effects", sound.signal, sound.set, hint = "Clicks and chimes")
+  * }}}
+  */
+object Toggle:
+  def apply(label: String, on: Signal[Boolean], set: Boolean => Unit, hint: String = "", mods: Modifier[HtmlElement]*): HtmlElement =
+    // `settings-toggle` is its older name, still styled by some apps' own stylesheets.
+    com.raquo.laminar.api.L.label(
+      cls := "toggle settings-toggle",
+      span(cls := "toggle-text settings-toggle-text", span(label), if hint.nonEmpty then span(cls := "hint", hint) else emptyNode),
+      input(typ := "checkbox", role := "switch", cls := "switch", checked <-- on, onClick.mapToChecked --> set),
+      mods,
+    )
+
 /** Small rounded labels: tags, counts and states. */
 object Pill:
   def apply(mods: Modifier[HtmlElement]*): HtmlElement   = span(cls := "pill", mods)

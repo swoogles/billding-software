@@ -82,11 +82,7 @@ object Settings:
 
   /** One on/off setting, as a switch. */
   def toggle(label: String, on: Signal[Boolean], set: Boolean => Unit, hint: String = ""): HtmlElement =
-    com.raquo.laminar.api.L.label(
-      cls := "settings-toggle",
-      span(cls := "settings-toggle-text", span(label), if hint.nonEmpty then span(cls := "hint", hint) else emptyNode),
-      input(typ := "checkbox", role := "switch", cls := "switch", checked <-- on, onClick.mapToChecked --> set),
-    )
+    Toggle(label, on, set, hint)
 
   /** One box in a [[checkTable]] row. */
   final case class Cell(on: Signal[Boolean], set: Boolean => Unit)
