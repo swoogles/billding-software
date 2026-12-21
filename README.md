@@ -139,7 +139,7 @@ Copies left on purpose, to fold into the platform when the trigger comes:
   `LiveUpdates`; fold OpenSpaces in only if a second app needs a two-way protocol.
 - Invite links: Sayings (one-time) and Discuss (reusable) each have their own. Extract when a third
   app needs invites.
-- Routing: Sayings (hash views), Discuss and OpenSpaces hand-roll pushState/popstate; move each to
+- Routing: Sayings (hash views) and Discuss hand-roll pushState/popstate; move each to
   platform/client's `Router` when it's next touched.
 - Database pools: one per app. One for the whole host would need `SET search_path` per checkout;
   weigh cross-app contention first.

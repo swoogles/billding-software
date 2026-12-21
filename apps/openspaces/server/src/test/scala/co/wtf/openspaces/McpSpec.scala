@@ -152,7 +152,7 @@ object McpSpec extends ZIOSpecDefault:
         assertTrue(
           text.contains(s"${slot.room.name}: Scheduled topic (alice)"),
           text.contains("1 proposed topics aren't scheduled yet."),
-          text.contains("https://openspaces.test/#schedule"),
+          text.contains("https://openspaces.test/schedule"),
         )
     },
     test("set_chaos: refused for non-admins, applied for an admin, unknown modes rejected") {

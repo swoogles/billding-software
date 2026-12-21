@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import com.billding.platform.client.Storage
+import com.billding.platform.client.{Router, Storage}
 
 import com.raquo.laminar.api.L.{*, given}
 import neotype.unwrap
@@ -97,12 +97,10 @@ object AppState:
   // URL Routing
   // ============================================
 
-  /** Parse URL hash to AppView */
-  def parseHashToView(hash: String): Option[AppView] =
-    // Strip # prefix and any query params (e.g., #replay?skip=500 -> replay)
-    val withoutHash = hash.stripPrefix("#").stripPrefix("/")
-    val withoutQuery = if withoutHash.contains("?") then withoutHash.substring(0, withoutHash.indexOf("?")) else withoutHash
-    val normalized = withoutQuery.toLowerCase.trim
+  /** A view by its name in the address: `/schedule`, or an old `#schedule` link. */
+  def viewNamed(name: String): Option[AppView] =
+    // Strip any query params (e.g., replay?skip=500 -> replay)
+    val normalized = name.stripPrefix("#").stripPrefix("/").takeWhile(_ != '?').toLowerCase.trim
     normalized match
       case "topics" => Some(AppView.Topics)
       case "schedule" => Some(AppView.Schedule)
@@ -113,41 +111,37 @@ object AppState:
       case "calendar" => Some(AppView.CalendarDayView)
       case _ => None
 
-  /** Get the URL hash for a view */
-  def viewToHash(view: AppView): String =
+  /** The address of a view. */
+  def viewPath(view: AppView): String =
     view match
-      case AppView.Topics => ""  // Default view, no hash
-      case AppView.Schedule => "#schedule"
-      case AppView.LightningTalks => "#activities"
-      case AppView.Hackathon => "#hackathon"
-      case AppView.Replay => "#replay"
-      case AppView.Admin => "#admin"
-      case AppView.CalendarDayView => "#calendar"
+      case AppView.Topics => "/"
+      case AppView.Schedule => "/schedule"
+      case AppView.LightningTalks => "/activities"
+      case AppView.Hackathon => "/hackathon"
+      case AppView.Replay => "/replay"
+      case AppView.Admin => "/admin"
+      case AppView.CalendarDayView => "/calendar"
 
-  /** Navigate to a view (updates URL hash and state) */
-  def navigateTo(view: AppView): Unit =
-    currentAppView.set(view)
-    val hash = viewToHash(view)
-    if hash.nonEmpty then
-      dom.window.history.pushState(null, "", hash)
-    else
-      // Clear hash for default view
-      dom.window.history.pushState(null, "", dom.window.location.pathname)
+  private def viewInAddress(): AppView =
+    viewNamed(dom.window.location.hash)
+      .orElse(Router.segments().headOption.flatMap(viewNamed))
+      .getOrElse(AppView.Topics)
 
-  /** Initialize routing from current URL hash */
+  /** The views at real paths (platform/client's Router): Back and Forward, reloads and shared
+    * links all land on the same view. `currentAppView` follows it.
+    */
+  val router: Router[AppView] =
+    Router[AppView](viewInAddress, viewPath, onChange = (_, to) => currentAppView.set(to), scrollTop = false)
+
+  /** Moves to a view, as a new entry in the history. */
+  def navigateTo(view: AppView): Unit = router.go(view)
+
+  /** An old `#schedule` link becomes `/schedule`, without a new history entry. */
   def initRouting(): Unit =
-    // Set initial view from URL hash
-    val initialHash = dom.window.location.hash
-    parseHashToView(initialHash).foreach(currentAppView.set)
+    if viewNamed(dom.window.location.hash).isDefined then router.go(viewInAddress(), replace = true)
 
-    // Listen for browser back/forward navigation
-    dom.window.addEventListener("popstate", { (_: dom.PopStateEvent) =>
-      parseHashToView(dom.window.location.hash).foreach(currentAppView.set)
-    })
-
-  // Current app view (Schedule or Topics)
-  val currentAppView: Var[AppView] =
-    Var(parseHashToView(dom.window.location.hash).getOrElse(AppView.Topics))
+  // Current app view (Schedule or Topics), as the router has it
+  lazy val currentAppView: Var[AppView] = Var(router.now())
 
   // Name from auth cookie (immutable from GitHub)
   val name: Var[Person] = AuthService.getGitHubUsername()

@@ -66,7 +66,7 @@ object FrontEnd extends ZIOAppDefault{
   // Expose view switcher to browser console for hidden views
   import scala.scalajs.js
   dom.window.asInstanceOf[js.Dynamic].showCalendarView = { () =>
-    AppState.currentAppView.set(AppView.CalendarDayView)
+    AppState.navigateTo(AppView.CalendarDayView)
   }: js.Function0[Unit]
 
   lazy val container = dom.document.getElementById("app")

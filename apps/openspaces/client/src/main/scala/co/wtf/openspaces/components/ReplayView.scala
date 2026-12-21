@@ -20,7 +20,7 @@ object ReplayView:
   private val BoardResetDelayMs = 220
   private val AvatarSizePx = 22
 
-  /** Parse the 'skip' query parameter from URL (e.g., #replay?skip=500) */
+  /** Parse the 'skip' query parameter from URL (e.g., /replay?skip=500, or an old #replay?skip=500) */
   private def getSkipCount: Int =
     val search = dom.window.location.search
     val hash = dom.window.location.hash

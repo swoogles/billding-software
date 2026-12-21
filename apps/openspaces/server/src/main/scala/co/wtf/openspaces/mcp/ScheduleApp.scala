@@ -163,5 +163,5 @@ object ScheduleApp:
       (List("# OpenSpaces schedule") ++ days ++
         Option.when(activities.nonEmpty)("## Activities\n" + activities.mkString("\n")).toList ++
         Option.when(unscheduled > 0)(s"$unscheduled proposed topics aren't scheduled yet.").toList ++
-        List(s"Full schedule: $base/#schedule")).mkString("\n\n")
+        List(s"Full schedule: $base/schedule")).mkString("\n\n")
     McpAppsFallbackText.parse(text).fold(_ => throw IllegalStateException("empty schedule text"), identity)

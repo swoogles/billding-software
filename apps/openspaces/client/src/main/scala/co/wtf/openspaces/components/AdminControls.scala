@@ -189,7 +189,7 @@ object AdminControls:
         cls := "AdminControls-button button small",
         cls := "AdminControls-button--primary primary",
         "📅 Calendar",
-        onClick --> { _ => AppState.currentAppView.set(AppView.CalendarDayView) },
+        onClick --> { _ => AppState.navigateTo(AppView.CalendarDayView) },
       ),
 
       // Version display
