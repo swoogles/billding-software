@@ -38,6 +38,7 @@ final case class Lineup(
   busTo: String = "Mountaineer Square",
   pin: Option[Pin] = None,
   message: Option[Message] = None,
+  button: String = Lineup.DefaultButton,
 ) derives JsonCodec
 
 object Lineup:
@@ -48,6 +49,18 @@ object Lineup:
     Slot(Screen.Fun.id),
   )
   val RefreshChoices: List[Int] = List(5, 10, 15, 30, 60, 120)
+
+  /** What a double-press of the display's button does (the firmware's `special_function` names).
+    * A single press always wakes it for the next screen. Only the ones the server carries out are
+    * offered: the firmware does others itself (Wi-Fi setup, sleep) or needs TRMNL's cloud.
+    */
+  val ButtonChoices: List[(String, String)] = List(
+    "rewind"           -> "Go back a screen",
+    "toggle_hold"      -> "Hold this screen (again to let go)",
+    "restart_playlist" -> "Start the rotation over",
+    "none"             -> "Nothing",
+  )
+  val DefaultButton = "rewind"
   val MaxMessage = 280
 
   /** Tidies what came in, or says what's wrong with it (shown to the person). */
@@ -57,6 +70,7 @@ object Lineup:
     else if slots.exists(s => s.from < 0 || s.until > 24 || s.from >= s.until) then Left("Each screen's hours must start before they end, between 0 and 24.")
     else if slots.exists(s => s.days.isEmpty || !s.days.subsetOf(Slot.EveryDay)) then Left("Each screen needs at least one day.")
     else if in.busFrom.trim.isEmpty || in.busTo.trim.isEmpty then Left("Pick both bus stops.")
+    else if !ButtonChoices.exists(_._1 == in.button) then Left("Pick one of the offered button actions.")
     else Right(in.copy(playlist = slots, busFrom = in.busFrom.trim, busTo = in.busTo.trim))
 
 /** A display, as the page shows it. `claimed` is false until someone in the family takes it. */
@@ -69,6 +83,10 @@ final case class DeviceView(
   batteryVolts: Option[Double],
   wifiRssi: Option[Int],
   showing: Option[String],
+  batteryPercent: Option[Int] = None,
+  charging: Option[Boolean] = None,
+  width: Option[Int] = None,
+  height: Option[Int] = None,
 ) derives JsonCodec
 
 /** What the page loads: the settings, the displays, and the choices it offers. `calendar` says
@@ -80,7 +98,17 @@ final case class State(
   busStops: List[String],
   publicUrl: String,
   calendar: Option[String] = None,
+  latestFirmware: Option[String] = None,
 ) derives JsonCodec
+
+object Firmware:
+  /** Whether `have` ("1.8.16" or "v1.8.16") is an older release than `latest`. */
+  def behind(have: String, latest: String): Boolean =
+    def parts(v: String) = v.trim.stripPrefix("v").split("[.-]").toList.map(_.toIntOption.getOrElse(0))
+    val (a, b) = (parts(have), parts(latest))
+    val n = math.max(a.size, b.size)
+    val cmp = a.padTo(n, 0).zip(b.padTo(n, 0)).map((x, y) => x.compare(y)).find(_ != 0).getOrElse(0)
+    have.trim.nonEmpty && cmp < 0
 
 /** A calendar's private iCal address, pasted on the page. */
 final case class CalendarLink(url: String) derives JsonCodec

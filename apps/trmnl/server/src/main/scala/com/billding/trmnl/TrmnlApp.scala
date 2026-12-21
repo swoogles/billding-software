@@ -90,7 +90,7 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
       case Some(mac) =>
         for
           d        <- store.setup(mac.toUpperCase(java.util.Locale.ROOT), header(r, "Model").getOrElse(""), header(r, "FW-Version").getOrElse(""))
-          picture  <- screens.claim(d.friendlyId)
+          picture  <- screens.claim(d.friendlyId, Report.size(header(r, "Width"), header(r, "Height")))
           (url, _) <- offer(picture)
           _        <- ZIO.logInfo(s"TRMNL ${d.friendlyId} set up (${d.model} ${d.firmware})") @@ ZIOAspect.annotated("stage", "trmnl-setup")
         yield Response.json(SetupReply(200, d.apiKey, d.friendlyId, url, s"Claim it at ${publicUrl.stripPrefix("https://")} with code ${d.friendlyId}").toJson)
@@ -105,20 +105,27 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
             // Unknown key (forgotten on the page): set up again for a new one.
             ZIO.succeed(Response.json(DisplayReply(500, "", "", 300, resetFirmware = true, error = Some("Unknown device; set it up again.")).toJson))
           case Some(d) =>
-            val report = Report(header(r, "Battery-Voltage").flatMap(_.toDoubleOption), header(r, "RSSI").flatMap(_.toIntOption), header(r, "FW-Version"))
+            val report = Report.from(header(r, _))
+            val pressed = header(r, "special_function")
             for
-              config  <- store.config
+              config0 <- store.config
               t       <- Clock.instant.map(_.atZone(Zone))
-              last    <- turns.get.map(_.getOrElse(d.mac, -1))
+              last0   <- turns.get.map(_.getOrElse(d.mac, -1))
+              action   = pressed.filter(_ => d.claimedBy.isDefined).map(Button.action(_, config0))
+              (config, last) = action.fold((config0, last0))(Button.press(_, config0, last0, d.showing))
               chosen   = if d.claimedBy.isEmpty then None else Some(Rotation.pick(config, t, last))
               _       <- ZIO.foreachDiscard(chosen)((_, next, _) => turns.update(_ + (d.mac -> next)))
-              _       <- ZIO.foreachDiscard(chosen.flatMap(_._3))(c => store.saveConfig(c, "trmnl"))
-              picture <- chosen.fold(screens.claim(d.friendlyId))(c => screens.render(c._1, chosen.flatMap(_._3).getOrElse(config)))
+              toSave   = chosen.flatMap(_._3).orElse(Option.when(config != config0)(config))
+              _       <- ZIO.foreachDiscard(toSave)(c => store.saveConfig(c, "trmnl"))
+              picture <- chosen.fold(screens.claim(d.friendlyId, report.size))(c => screens.render(c._1, toSave.getOrElse(config), report.size))
               offered <- offer(picture)
               showing  = chosen.fold("claim")(_._1.id)
               _       <- store.seen(d.mac, report, showing)
-              _       <- ZIO.logInfo(s"TRMNL ${d.friendlyId} shows $showing (${picture.length} bytes)") @@ ZIOAspect.annotated("stage", "trmnl-display")
-            yield Response.json(DisplayReply(0, offered._1, offered._2, config.refreshMinutes * 60).toJson)
+              _       <- ZIO.foreachDiscard(header(r, "Reset-Reason").filter(Api.troubling))(why =>
+                           ZIO.logWarning(s"TRMNL ${d.friendlyId} restarted after $why") @@ ZIOAspect.annotated("stage", "trmnl-device-reset"))
+              _       <- ZIO.logInfo(s"TRMNL ${d.friendlyId} shows $showing (${picture.length} bytes${action.fold("")(a => s", button: $a")})") @@
+                           ZIOAspect.annotated("stage", "trmnl-display")
+            yield Response.json(DisplayReply(0, offered._1, offered._2, config.refreshMinutes * 60, special_function = config.button).toJson)
         }
 
   /** The display's own problem reports, kept in our logs. */
@@ -140,7 +147,8 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
       config  <- store.config
       devices <- store.devices
       cal     <- store.calendarUrl
-    yield ok(State(config, devices.map(_.view), CbBusTools.stopNames, publicUrl, cal.map(Api.calendarHint)))
+      latest  <- FirmwareWatch.latest.timeout(1500.millis).map(_.flatten)
+    yield ok(State(config, devices.map(_.view), CbBusTools.stopNames, publicUrl, cal.map(Api.calendarHint), latest))
 
   /** Connects a calendar, after checking that its feed can be read. */
   private def saveCalendar(r: Request): Task[Response] =
@@ -273,6 +281,10 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
     ) ++ web.routes
 
 object Api:
+  /** Restarts worth a look in the logs (a crash, a hang, a power dip), as the firmware names them. */
+  def troubling(resetReason: String): Boolean =
+    List("PANIC", "WDT", "BROWNOUT").exists(resetReason.toUpperCase(java.util.Locale.ROOT).contains)
+
   /** Which calendar is connected, without the private part of its address. */
   def calendarHint(url: String): String =
     scala.util.Try(java.net.URI(url).getHost).toOption.filter(_ != null).getOrElse("a calendar")
@@ -288,5 +300,6 @@ final case class DisplayReply(
   refresh_rate: Int,
   @jsonField("reset_firmware") resetFirmware: Boolean = false,
   update_firmware: Boolean = false,
+  special_function: String = "none",
   error: Option[String] = None,
 ) derives JsonEncoder

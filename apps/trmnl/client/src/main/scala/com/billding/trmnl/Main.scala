@@ -91,9 +91,15 @@ object Main:
             Text.muted(List(
               d.lastSeen.map(t => s"last woke ${new scala.scalajs.js.Date(t).toLocaleString()}"),
               d.showing.flatMap(Screen.find).map(sc => s"showing ${sc.title}"),
-              d.batteryVolts.map(v => f"battery $v%.2f V"),
-              d.wifiRssi.map(r => s"Wi-Fi $r dBm"),
+              battery(d),
+              d.wifiRssi.map(r => s"Wi-Fi ${signal(r)}"),
+              d.width.zip(d.height).filter(_ != (800, 480)).map((w, h) => s"$w×$h"),
+              Option(d.firmware).filter(_.nonEmpty).map(f => s"firmware $f"),
             ).flatten.mkString(" · ")),
+            s.latestFirmware.filter(l => d.claimed && Firmware.behind(d.firmware, l)).map(l =>
+              Text.hint(span(s"Firmware $l is out. ", a(href := s"https://github.com/usetrmnl/trmnl-firmware/releases/tag/v$l",
+                target := "_blank", rel := "noopener", "What's new")))
+            ).getOrElse(emptyNode),
           ),
           if d.claimed then Button.quiet("Forget", onClick --> (_ =>
             Dialog.confirm(s"Forget TRMNL ${d.friendlyId}?", yes = "Forget", danger = true,
@@ -110,6 +116,14 @@ object Main:
       ),
       Text.hint(s"The display's server: $host"),
     )
+
+  private def battery(d: DeviceView): Option[String] =
+    val level = d.batteryPercent.map(p => s"battery about $p%").orElse(d.batteryVolts.map(v => f"battery $v%.2f V"))
+    if d.charging.contains(true) then Some(level.fold("charging")(l => s"$l, charging")) else level
+
+  private def signal(rssi: Int): String =
+    val word = if rssi >= -60 then "strong" else if rssi >= -70 then "good" else if rssi >= -80 then "weak" else "very weak"
+    s"$word ($rssi dBm)"
 
   private def claim(c: String): Unit =
     if c.trim.nonEmpty then
@@ -276,6 +290,11 @@ object Main:
         select(onChange.mapToValue.map(_.toInt) --> (m => save(c.copy(refreshMinutes = m))),
           Lineup.RefreshChoices.map(m => option(value := m.toString, selected := m == c.refreshMinutes, if m < 60 then s"$m minutes" else s"${m / 60} hour${if m > 60 then "s" else ""}"))),
         "More often is fresher; less often makes the battery last longer.",
+      ),
+      Field("Button double-press",
+        select(onChange.mapToValue --> (b => save(c.copy(button = b))),
+          Lineup.ButtonChoices.map((id, name) => option(value := id, selected := id == c.button, name))),
+        "A single press always shows the next screen. Takes effect after the display's next wake.",
       ),
       Field("Bus from", stopPicker(s.busStops, c.busFrom, v => save(c.copy(busFrom = v)))),
       Field("Bus to", stopPicker(s.busStops, c.busTo, v => save(c.copy(busTo = v)))),

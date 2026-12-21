@@ -126,3 +126,33 @@ final class AgendaCache(ttl: Duration = 10.minutes):
     yield body
 
   def clear: UIO[Unit] = cached.set(None)
+
+/** The newest TRMNL firmware release, so the page can say when a display is behind. We only tell:
+  * TRMNL publishes no firmware files to point a display at, and a wrong one could brick it.
+  */
+object FirmwareWatch:
+  private val Releases = "https://api.github.com/repos/usetrmnl/trmnl-firmware/releases/latest"
+  private val Ttl = 6.hours
+  private val cached = Unsafe.unsafe(implicit u => Ref.unsafe.make(Option.empty[(Instant, Option[String])]))
+
+  private def fetch: UIO[Option[String]] =
+    ZIO.attemptBlockingInterrupt {
+      val req = HttpRequest.newBuilder(URI(Releases)).timeout(java.time.Duration.ofSeconds(4))
+        .header("Accept", "application/vnd.github+json").header("User-Agent", "billding-trmnl").GET().build()
+      val res = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString())
+      if res.statusCode != 200 then throw RuntimeException(s"GitHub answered ${res.statusCode}")
+      """"tag_name"\s*:\s*"([^"]+)"""".r.findFirstMatchIn(res.body).map(_.group(1).stripPrefix("v"))
+    }.timeoutFail(RuntimeException("GitHub took over 5 seconds"))(5.seconds)
+      .tapError(e => ZIO.logWarning(s"TRMNL couldn't check for new firmware: ${e.getMessage}") @@ ZIOAspect.annotated("stage", "trmnl-firmware-check"))
+      .orElseSucceed(None)
+
+  /** The latest version ("1.8.22"), checked at most every six hours (failures too, to stay quiet). */
+  def latest: UIO[Option[String]] =
+    for
+      now  <- Clock.instant
+      have <- cached.get
+      v    <- have match
+        case Some((at, v)) if at.plus(Ttl).isAfter(now) => ZIO.succeed(v)
+        // On its own fiber, so a page that stops waiting still leaves the answer for next time.
+        case _ => fetch.tap(v => cached.set(Some((now, v.orElse(have.flatMap(_._2)))))).forkDaemon.flatMap(_.join)
+    yield v.orElse(have.flatMap(_._2))

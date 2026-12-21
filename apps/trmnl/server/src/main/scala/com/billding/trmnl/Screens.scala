@@ -32,6 +32,26 @@ object Rotation:
           val next = Math.floorMod(last + 1, eligible.size)
           (eligible(next), next, cleared)
 
+/** A double-press of the display's button (it sends the action's name, or "true" on older
+  * firmware, in a `special_function` header). Returns the settings to use (and save, if changed)
+  * and the rotation place to pick the next screen from.
+  */
+object Button:
+  def press(action: String, config: Lineup, last: Int, showing: Option[String]): (Lineup, Int) =
+    action match
+      case "rewind"           => (config, last - 2) // the pick steps forward one, so this lands one back
+      case "restart_playlist" => (config.copy(pin = None), -1)
+      case "toggle_hold" =>
+        if config.pin.isDefined then (config.copy(pin = None), last)
+        else showing.flatMap(Screen.find) match
+          case Some(screen) => (config.copy(pin = Some(Pin(screen.id))), last)
+          case None         => (config, last)
+      case _ => (config, last)
+
+  /** The action a press means: the one the device named if we carry it out, else the household's. */
+  def action(header: String, config: Lineup): String =
+    if Lineup.ButtonChoices.exists(_._1 == header) then header else config.button
+
 /** Gathers each screen's content from the other apps in the host (in-process, read only) and draws
   * it. Every source has a short wait and falls back to "not reachable": a display must never get
   * an error instead of a picture.
@@ -134,19 +154,22 @@ final class Screens(store: TrmnlStore, publicUrl: String):
     ZIO.collectFirst(order)(identity).map(_.getOrElse(Content.Fun.Nothing))
 
   /** The screen as a PNG, drawn with the household's settings now. */
-  def render(screen: Screen, config: Lineup): UIO[Array[Byte]] =
+  /** The screen as a PNG for a display of `size` (800x480 when it didn't say). Gathering waits on
+    * the other apps; drawing happens in one go afterwards, on a blocking thread.
+    */
+  def render(screen: Screen, config: Lineup, size: Option[(Int, Int)] = None): UIO[Array[Byte]] =
     now.flatMap { t =>
       val date = dateLine(t)
-      val drawn: UIO[java.awt.image.BufferedImage] = screen match
+      val drawn: UIO[() => java.awt.image.BufferedImage] = screen match
         case Screen.Glance =>
-          (lunch(t) <&> groceries <&> calendar(t)).map((l, g, cal) => Draw.glance(Content.Glance(date, l, bus(config, t), dance(t), g, cal)))
-        case Screen.Groceries => groceries.map(Draw.groceries(_, date))
-        case Screen.Bus       => ZIO.succeed(Draw.bus(bus(config, t), date))
-        case Screen.Fun       => fun.map(Draw.fun(_, date))
+          (lunch(t) <&> groceries <&> calendar(t)).map((l, g, cal) => () => Draw.glance(Content.Glance(date, l, bus(config, t), dance(t), g, cal)))
+        case Screen.Groceries => groceries.map(gr => () => Draw.groceries(gr, date))
+        case Screen.Bus       => ZIO.succeed(() => Draw.bus(bus(config, t), date))
+        case Screen.Fun       => fun.map(f => () => Draw.fun(f, date))
         case Screen.Message =>
-          store.messagePhoto.orElseSucceed(None).map(p => Draw.message(config.message.fold("")(_.text), p, date))
-      drawn.flatMap(img => ZIO.attemptBlocking(Draw.png(img)).orDie)
+          store.messagePhoto.orElseSucceed(None).map(p => () => Draw.message(config.message.fold("")(_.text), p, date))
+      drawn.flatMap(picture => ZIO.attemptBlocking(Draw.png(Draw.sized(size)(picture()))).orDie)
     }
 
-  def claim(code: String): UIO[Array[Byte]] =
-    ZIO.attemptBlocking(Draw.png(Draw.claim(code, publicUrl.stripPrefix("https://").stripPrefix("http://")))).orDie
+  def claim(code: String, size: Option[(Int, Int)] = None): UIO[Array[Byte]] =
+    ZIO.attemptBlocking(Draw.png(Draw.sized(size)(Draw.claim(code, publicUrl.stripPrefix("https://").stripPrefix("http://"))))).orDie

@@ -43,16 +43,32 @@ object Draw:
   private def font(size: Float, bold: Boolean = false): Font =
     baseFont.deriveFont(if bold then Font.BOLD else Font.PLAIN, size)
 
+  /** The size of the display being drawn for. Screens are laid out for 800x480; on another size
+    * (the TRMNL X's 1872x1404) the same layout is scaled up as vectors, so text stays sharp, and
+    * centred with white bars where the shape differs.
+    */
+  private val target = scala.util.DynamicVariable[(Int, Int)]((Width, Height))
+
+  /** Draws `picture` (one of the screens below) for a display of this size. */
+  def sized[A](size: Option[(Int, Int)])(picture: => A): A =
+    target.withValue(size.getOrElse((Width, Height)))(picture)
+
   /** A white canvas and its pen (black, no anti-aliasing: there are no grays to blend into). */
   private def canvas(): (BufferedImage, Graphics2D) =
-    val img = BufferedImage(Width, Height, BufferedImage.TYPE_BYTE_BINARY)
+    val (w, h) = target.value
+    val img = BufferedImage(w, h, BufferedImage.TYPE_BYTE_BINARY)
     val g = img.createGraphics()
     g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF)
     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF)
     g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
+    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
     g.setColor(Color.WHITE)
-    g.fillRect(0, 0, Width, Height)
+    g.fillRect(0, 0, w, h)
     g.setColor(Color.BLACK)
+    if (w, h) != (Width, Height) then
+      val scale = math.min(w.toDouble / Width, h.toDouble / Height)
+      g.translate((w - Width * scale) / 2, (h - Height * scale) / 2)
+      g.scale(scale, scale)
     (img, g)
 
   def png(img: BufferedImage): Array[Byte] =

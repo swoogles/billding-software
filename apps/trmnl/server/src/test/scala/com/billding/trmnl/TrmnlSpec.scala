@@ -39,6 +39,10 @@ object TrmnlSpec extends ZIOSpecDefault:
     ZIO.foreachDiscard(sys.env.get("TRMNL_SNAPSHOTS"))(dir =>
       ZIO.attemptBlocking(java.nio.file.Files.write(java.nio.file.Path.of(dir, s"$name.png"), bytes)).orDie)
 
+  private def checkPictureX(name: String, img: java.awt.image.BufferedImage) =
+    val bytes = Draw.png(img)
+    snapshot(name, bytes).as(assertTrue(img.getWidth == 1872, img.getHeight == 1404, bytes.length < 750_000))
+
   private def checkPicture(name: String, img: java.awt.image.BufferedImage) =
     val bytes = Draw.png(img)
     snapshot(name, bytes).as(assertTrue(img.getWidth == 800, img.getHeight == 480, bytes.length < 90_000))
@@ -140,6 +144,41 @@ object TrmnlSpec extends ZIOSpecDefault:
         )
       },
     ),
+    suite("the button")(
+      test("rewind goes back one; restart starts over; hold pins what's showing, and lets go") {
+        val c = Lineup(playlist = List(Slot("glance"), Slot("groceries"), Slot("fun")))
+        val t = at(21, 12)
+        def after(action: String, last: Int, cfg: Lineup = c, showing: Option[String] = None) =
+          val (cfg2, from) = Button.press(action, cfg, last, showing)
+          (Rotation.pick(cfg2, t, from)._1.id, cfg2)
+        assertTrue(
+          after("none", 1)._1 == "fun",                 // last showed groceries (place 1): next is fun
+          after("rewind", 1)._1 == "glance",            // back one
+          after("rewind", 0)._1 == "fun",               // back from the first wraps round
+          after("restart_playlist", 2)._1 == "glance",
+          after("toggle_hold", 1, showing = Some("groceries")) == ("groceries", c.copy(pin = Some(Pin("groceries")))),
+          after("toggle_hold", 1, cfg = c.copy(pin = Some(Pin("groceries")))) == ("fun", c),
+          Button.action("true", c) == "rewind", Button.action("toggle_hold", c) == "toggle_hold",
+          Button.action("add_wifi", c.copy(button = "none")) == "none",
+          Lineup.check(c.copy(button = "add_wifi")).isLeft, Lineup.check(c.copy(button = "toggle_hold")).isRight,
+        )
+      },
+    ),
+    test("what a display reports: battery percent (sent or estimated), charging, size") {
+      def from(h: Map[String, String]) = Report.from(h.get)
+      val og = from(Map("Battery-Voltage" -> "3.84", "RSSI" -> "-61", "FW-Version" -> "1.8.16", "Width" -> "800", "Height" -> "480", "USB-Connected" -> "false"))
+      val x = from(Map("Battery-Voltage" -> "3.90", "Percent-Charged" -> "88", "Battery-Charging" -> "1", "Width" -> "1872", "Height" -> "1404"))
+      val odd = from(Map("Battery-Voltage" -> "0.00", "Width" -> "99999", "Height" -> "480"))
+      assertTrue(
+        og.batteryPercent.contains(50), og.charging.contains(false), og.size.contains((800, 480)), og.firmware.contains("1.8.16"),
+        x.batteryPercent.contains(88), x.charging.contains(true), x.size.contains((1872, 1404)),
+        odd.batteryVolts.isEmpty, odd.batteryPercent.isEmpty, odd.size.isEmpty,
+        Report.percentFromVolts(4.3) == 100, Report.percentFromVolts(3.0) == 0, Report.percentFromVolts(4.05) == 83,
+        Firmware.behind("1.8.16", "1.8.22"), Firmware.behind("v1.7.9", "1.8.0"), !Firmware.behind("1.8.22", "1.8.22"),
+        !Firmware.behind("1.9.0", "1.8.22"), !Firmware.behind("", "1.8.22"),
+        Api.troubling("ESP_RST_PANIC"), !Api.troubling("ESP_RST_DEEPSLEEP"),
+      )
+    },
     test("settings are checked") {
       assertTrue(
         Lineup.check(Lineup(refreshMinutes = 7)).isLeft,
@@ -172,6 +211,10 @@ object TrmnlSpec extends ZIOSpecDefault:
       test("a busy calendar runs out of room gracefully") {
         val busy = Content.Calendar((0 until 5).toList.map(d => s"Day $d" -> (0 until 4).toList.map(i => s"${i + 8}a" -> s"Something with a fairly long name number $i")))
         checkPicture("glance-calendar-busy", Draw.glance(Content.Glance("Monday, December 21", None, None, Content.Dance(None, None), None, Some(busy))))
+      },
+      test("drawn for a TRMNL X: same layout, scaled up sharp, centred") {
+        val img = Draw.sized(Some((1872, 1404)))(Draw.claim("A4PMEN", "trmnl.example.com"))
+        checkPictureX("claim-x", img)
       },
       test("the glance with nothing to show") {
         checkPicture("glance-empty", Draw.glance(Content.Glance("Saturday, July 4", None, None, Content.Dance(None, None), None)))
@@ -256,6 +299,12 @@ object TrmnlSpec extends ZIOSpecDefault:
           _       <- call(r, Method.POST, "/api/show", Some("ana@example.com"), ShowNow("bus", "once").toJson)
           after   <- call(r, Method.GET, "/api/display", headers = Map("ID" -> mac, "Access-Token" -> key))
           next    <- call(r, Method.GET, "/api/display", headers = Map("ID" -> mac, "Access-Token" -> key))
+          // A TRMNL X wake, then a double-press to hold the screen, then another to let go.
+          xWake    = Map("ID" -> mac, "Access-Token" -> key, "Width" -> "1872", "Height" -> "1404", "Percent-Charged" -> "73.0", "Battery-Charging" -> "1")
+          held    <- call(r, Method.GET, "/api/display", headers = xWake + ("special_function" -> "toggle_hold"))
+          heldPic <- call(r, Method.GET, field(held._2, "image_url").get.stripPrefix(Base))
+          holding <- call(r, Method.GET, "/api/state", Some("ana@example.com"))
+          _       <- call(r, Method.GET, "/api/display", headers = xWake + ("special_function" -> "toggle_hold"))
           url      = field(after._2, "image_url").get
           picture <- call(r, Method.GET, url.stripPrefix(Base))
           state   <- call(r, Method.GET, "/api/state", Some("ana@example.com"))
@@ -271,6 +320,11 @@ object TrmnlSpec extends ZIOSpecDefault:
             text(seen1._2).fromJson[State].toOption.get.devices.find(_.friendlyId == code).exists(d => !d.claimed && d.showing.contains("claim")),
             wrong._1 == Status.NotFound, claimed._1 == Status.Ok,
             field(after._2, "refresh_rate").contains("900"),
+            field(after._2, "special_function").contains("rewind"),
+            image(heldPic._2.toArray).getWidth == 1872, image(heldPic._2.toArray).getHeight == 1404,
+            text(holding._2).fromJson[State].toOption.get.config.pin.exists(p => p.until.isEmpty && !p.once &&
+              text(next._2).nonEmpty && Screen.find(p.screen).isDefined),
+            dev.batteryPercent.contains(73), dev.charging.contains(true), dev.width.contains(1872),
             dev.claimed, dev.batteryVolts.contains(4.1), dev.wifiRssi.contains(-60),
             st.config.pin.isEmpty, // the next-wake pin was used up
             picture._1 == Status.Ok, image(picture._2.toArray).getWidth == 800,
