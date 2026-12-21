@@ -1,13 +1,14 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Pwa, Router, Sheet, Text, Undo}
+import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Pwa, Router, Sheet, Text, Toast, Toggle, Undo}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.collection.mutable
+import scala.concurrent.ExecutionContext.Implicits.global
 
 /** List's page. It opens on Groceries and draws whatever the server sends (sections, rows, amounts
   * and detail lines are all the server's); the page only sends what was typed or tapped.
@@ -72,10 +73,11 @@ object Main:
 
   // ---- writes: all through the Outbox, drawn here first ------------------------------------
 
-  private def add(text: String): Unit =
-    val pieces = text.split("[,\n]").toList.map(_.trim).filter(_.nonEmpty).map(t => Piece(newId(), t.take(MaxText)))
+  private def add(text: String): Unit = addPieces(current.now(), Api.split(text))
+
+  private def addPieces(listId: String, texts: List[String]): Unit =
+    val pieces = texts.map(t => Piece(newId(), t.take(MaxText)))
     if pieces.nonEmpty then
-      val listId = current.now()
       outbox.post(s"/api/lists/$listId/items", AddItems(pieces).toJson,
         optimistic = change(listId)(Local.added(pieces)),
         reply = text => { drawn(listId)(text); suggestions.refresh() },
@@ -209,6 +211,7 @@ object Main:
     stores.start()
     opened(router.now())
     outbox.start()
+    if Router.segments() == List("share") then startShare()
     val root = Option(dom.document.getElementById("root")).getOrElse(dom.document.body)
     root.innerHTML = ""
     render(root, page)
@@ -216,6 +219,16 @@ object Main:
   private def page: HtmlElement =
     div(
       AppBar("List"),
+      child <-- sharing.signal.map(_.isDefined).distinct.map(if _ then shareScreen else listScreen),
+      itemSheet,
+      pickerSheet,
+      storeSheet,
+      shareListSheet,
+      toast.view,
+    )
+
+  private def listScreen: HtmlElement =
+    div(
       mainTag(
         cls := "list-main",
         header,
@@ -230,9 +243,6 @@ object Main:
         },
       ),
       addBar,
-      itemSheet,
-      pickerSheet,
-      storeSheet,
     )
 
   /** The list's name (tap to switch lists) and the trip: Start shopping, or where and Done. */
@@ -430,5 +440,118 @@ object Main:
         input(typ := "text", cls := tw"flex-1", aria.label := "Another store", placeholder := "Another store", maxLength := 60,
           controlled(value <-- newStore, onInput.mapToValue --> newStore)),
         button(typ := "submit", cls := "button", "Go"),
+      ),
+    )
+
+  // ---- shared into List (Android's share sheet: GET /share?title&text&url) ------------------
+
+  /** One piece of what was shared: as cut, then as the server reads it (name, amount, section)
+    * once it answers. With no signal the piece shows as it was cut.
+    */
+  private final case class Shared(text: String, name: String, amount: String, section: Option[String], on: Boolean)
+
+  /** None: not on the share screen. */
+  private val sharing        = Var(Option.empty[List[Shared]])
+  private val shareTo        = Var(GroceriesId)
+  private val shareListsOpen = Var(false)
+  private val toast          = Toast(2500)
+
+  private def startShare(): Unit =
+    val raw    = Router.param("text").filter(_.trim.nonEmpty).orElse(Router.param("title")).getOrElse("")
+    val pieces = Api.split(raw).take(MaxPieces).map(_.take(MaxText))
+    sharing.set(Some(pieces.map(t => Shared(t, t, "", None, on = true))))
+    if pieces.nonEmpty then
+      Http.post[List[Parsed]]("/api/parse", ParseRequest(pieces).toJson).foreach {
+        case Right(read) =>
+          sharing.update(_.map(_.map(s => read.find(_.text == s.text).fold(s)(p => s.copy(name = p.name, amount = p.amount, section = Some(p.section))))))
+        case Left(_) => () // offline or refused: the pieces stay as they were cut
+      }
+
+  private def listName(id: String, all: Option[List[ListSummary]]): String =
+    all.getOrElse(Nil).find(_.id == id).map(_.name).getOrElse(if id == GroceriesId then "Groceries" else "the list")
+
+  private val shareToName: Signal[String] = shareTo.signal.combineWith(lists.signal).map(listName)
+
+  /** Leaves the share screen for `to`, so Back doesn't come back to it. */
+  private def leaveShare(to: String): Unit =
+    sharing.set(None)
+    shareListsOpen.set(false)
+    router.go(to, replace = true)
+
+  private def addShared(): Unit =
+    val chosen = sharing.now().getOrElse(Nil).filter(_.on).map(_.text)
+    val to     = shareTo.now()
+    if chosen.nonEmpty then
+      val name = listName(to, lists.now())
+      addPieces(to, chosen)
+      leaveShare(to)
+      toast.show(s"${chosen.size} added to $name")
+
+  private def shareScreen: HtmlElement =
+    val count = sharing.signal.map(_.getOrElse(Nil).count(_.on))
+    div(
+      mainTag(
+        cls := "list-main",
+        div(
+          cls := tw"flex items-center justify-between gap-2 pt-2",
+          h1(cls := "share-title", "Shared with List"),
+          Button.quiet("Cancel", onClick --> (_ => leaveShare(GroceriesId))),
+        ),
+        child <-- sharing.signal.map(_.exists(_.isEmpty)).distinct.map {
+          case true =>
+            div(Text.muted(cls := tw"mt-6", "There was nothing in what was shared to add."),
+              Button("Back to List", cls := tw"mt-4", onClick --> (_ => leaveShare(GroceriesId))))
+          case false =>
+            div(
+              div(
+                cls := tw"mt-2 flex items-center gap-2",
+                span(cls := "muted", "Add to"),
+                button(typ := "button", cls := "chip", aria.label := "Choose list",
+                  child.text <-- shareToName.map(n => s"$n ▾"),
+                  onClick --> (_ => { lists.refresh(); shareListsOpen.set(true) })),
+              ),
+              div(
+                cls := "share-pieces",
+                // Keyed by what's shown, so a piece is drawn again when the server's reading comes.
+                children <-- sharing.signal.map(_.getOrElse(Nil).zipWithIndex).split((s, i) => (i, s.name, s.amount, s.section)) { (key, initial, piece) =>
+                  val (i, first) = (key._1, initial._1)
+                  Toggle(first.name, piece.map(_._1.on), on => sharing.update(_.map(all => all.updated(i, all(i).copy(on = on)))),
+                    hint = List(first.amount, first.section.getOrElse("")).filter(_.nonEmpty).mkString(" · "))
+                },
+              ),
+            )
+        },
+      ),
+      child.maybe <-- sharing.signal.map(_.exists(_.nonEmpty)).distinct.map(Option.when(_)(
+        div(
+          cls := "add-bar share-bar",
+          Button.primary(
+            cls := tw"flex-1",
+            disabled <-- count.map(_ == 0),
+            child.text <-- count.combineWith(shareToName).map((n, name) => s"Add $n to $name"),
+            onClick --> (_ => addShared()),
+          ),
+        )
+      )),
+    )
+
+  private def shareListSheet: HtmlElement =
+    Sheet(
+      "Add to which list?",
+      shareListsOpen.signal,
+      () => shareListsOpen.set(false),
+      div(
+        cls := tw"flex flex-col",
+        children <-- lists.signal.combineWith(shareTo.signal).map { (all, chosen) =>
+          val open = all.getOrElse(Nil).filterNot(_.archived)
+          (if open.exists(_.groceries) then open else ListSummary(GroceriesId, "Groceries", true, false, 0) :: open).map(l =>
+            button(
+              typ := "button", cls := "list-pick",
+              aria.current := (if l.id == chosen then "page" else "false"),
+              span(l.name), span(cls := "muted", if l.open > 0 then l.open.toString else ""),
+              onClick --> (_ => { shareTo.set(l.id); shareListsOpen.set(false) }),
+            )
+          )
+        },
       ),
     )

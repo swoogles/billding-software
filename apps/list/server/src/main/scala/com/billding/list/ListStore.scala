@@ -226,6 +226,10 @@ final class ListStore(ds: DataSource):
     val rs = s.executeQuery()
     Option.when(rs.next())(rs.getString(1))
 
+  /** The section each key would go under if added now (for the share screen's preview). */
+  def sectionsFor(keys: List[String]): Task[Map[String, String]] =
+    db("sections-for") { c => keys.distinct.map(k => k -> sectionFor(c, k)).toMap }
+
   private def sectionFor(c: Connection, key: String): String =
     val s = c.prepareStatement("SELECT section FROM section_overrides WHERE key = ?")
     s.setString(1, key)

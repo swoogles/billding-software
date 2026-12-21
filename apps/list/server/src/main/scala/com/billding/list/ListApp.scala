@@ -34,6 +34,8 @@ object ListApp extends HostedApp:
     description     = "The family's shopping lists: Groceries from Feasts, everything else by hand",
     themeColor      = "#2f8f5b",
     backgroundColor = "#2f8f5b",
+    // Android's share sheet: shared text (a recipe's ingredients, a note) opens /share to pick from.
+    acceptsShares   = true,
   )
 
   val Schema = "list"
@@ -140,6 +142,20 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                       -> page,
     Method.GET / "lists" / string("id")   -> handler((_: String, _: Request) => web.page),
+    Method.GET / "share"                  -> page,
+
+    // What shared text would add, read the way an add reads it, without adding anything.
+    Method.POST / "api" / "parse" -> handler((r: Request) => as("list-parse", r) { _ =>
+      for
+        in     <- body[ParseRequest](r)
+        _      <- refuse(Status.BadRequest, s"At most $MaxPieces at once.").when(in.pieces.size > MaxPieces)
+        texts  <- ZIO.foreach(in.pieces)(text(_, "name"))
+        parsed  = texts.map(t => t -> Entry.parse(t)).filter(_._2.key.nonEmpty)
+        sects  <- store.sectionsFor(parsed.map(_._2.key))
+      yield ok(parsed.map((t, e) =>
+        Parsed(t, e.name, Quantities.total(List(Quantities.Part(e.amount, e.unit))), sects.getOrElse(e.key, SectionGuess.Other))
+      ))
+    }),
 
     // Lists
     Method.GET / "api" / "lists" -> handler((r: Request) => as("list-lists", r)(_ => store.lists.map(ok(_)))),

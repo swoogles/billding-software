@@ -217,4 +217,49 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield result
       }
     } @@ withDb,
+    test("shared from another app (Android's share sheet): pick what to add, and it lands on Groceries") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              val text = java.net.URLEncoder.encode("2 cups flour\n• eggs, milk", "UTF-8").replace("+", "%20")
+              page.navigate(s"$base/share?title=Pancakes&text=$text")
+              page.getByText("Shared with List").waitFor()
+              page.getByText("2 cups · Pantry").waitFor() // the server's reading has come
+              val toggle = (name: String) => page.locator(".share-pieces .toggle", new Page.LocatorOptions().setHasText(name))
+              val pieces = page.locator(".share-pieces .toggle").count()
+              toggle("milk").locator("input").click()
+              page.getByText("Add 2 to Groceries").waitFor()
+              page.waitForTimeout(200)
+              shot(page, "m7-share.png")
+              page.getByLabel("Choose list").click()
+              page.locator(".sheet--open").getByText("Groceries").click()
+              page.waitForTimeout(400)
+              page.getByText("Add 2 to Groceries").click()
+              page.getByText("2 added to Groceries").waitFor()
+              val row = (name: String) => page.locator(".checklist-name", new Page.LocatorOptions().setHasText(name))
+              row("flour").waitFor()
+              row("eggs").waitFor()
+              page.getByText("2 cups").waitFor()
+              val path = page.evaluate("location.pathname")
+              page.waitForTimeout(300)
+              shot(page, "m7-share-added.png")
+              val milk = row("milk").count()
+
+              // Cancel adds nothing and goes back to the list.
+              page.navigate(s"$base/share?text=${java.net.URLEncoder.encode("butter", "UTF-8")}")
+              page.getByText("Add 1 to Groceries").waitFor()
+              page.getByText("Cancel", new Page.GetByTextOptions().setExact(true)).click()
+              row("flour").waitFor()
+              assertTrue(pieces == 3, milk == 0, path == "/", row("butter").count() == 0)
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
   ) @@ TestAspect.withLiveClock

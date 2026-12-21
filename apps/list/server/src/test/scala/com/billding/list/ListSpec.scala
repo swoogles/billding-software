@@ -89,6 +89,19 @@ object ListSpec extends ZIOSpecDefault:
       test("Claude can read Groceries (list_get_items)") {
         assertTrue(ListApp.agentReads.map(_.name) == List("get_items"))
       },
+      test("shared text is cut like the add bar, with bullets, dashes, boxes and list numbers gone") {
+        assertTrue(
+          Api.split("2 cups flour\n• eggs, milk") == List("2 cups flour", "eggs", "milk"),
+          Api.split("Shopping\r\n- [ ] butter\n* 1 1/2 cups sugar\n▢ 3 lemons\n☐ salt\n1. olive oil\n\n  ,  ") ==
+            List("Shopping", "butter", "1 1/2 cups sugar", "3 lemons", "salt", "olive oil"),
+          Api.split("- [x] 1.5 lb chicken\nhttps://example.com/recipe") == List("1.5 lb chicken"),
+          Api.split("milk, 2 cups flour") == List("milk", "2 cups flour"),
+        )
+      },
+      test("Android's share sheet opens List: share_target in the manifest, and /share is the page") {
+        for body <- ListApp.web.routes.runZIO(Request.get(URL.root / "manifest.webmanifest")).flatMap(_.body.asString)
+        yield assertTrue(body.contains("share_target"), body.contains("\"/share\""))
+      },
       test("the page is the app's") {
         for body <- ListApp.web.page.body.asString
         yield assertTrue(body.contains("<title>List</title>"))
@@ -123,6 +136,30 @@ object ListSpec extends ZIOSpecDefault:
             _    <- ZIO.foreachParDiscard(1 to 6)(i => add(r, s"q$i" -> "1 cup sugar")())
             last <- call(r, Method.GET, s"/api/lists/$G", ana).map(b => view(b._2))
           yield assertTrue(rows(last).map(r => r.name -> r.amountText) == List("sugar" -> "6 cups"))
+        })
+      } @@ withDb,
+      test("parse reads shared pieces the way an add would, without adding anything") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            v1     <- add(r, "p1" -> "tortilla chips")()
+            _      <- call(r, Method.PUT, s"/api/items/${rows(v1._2).head.id}", ana, ItemEdit(section = Some("Bakery")).toJson)
+            parsed <- call(r, Method.POST, "/api/parse", ana, ParseRequest(List("2 cups flour", "eggs", "Tortilla Chips", "1 gallon milk")).toJson)
+            read    = parsed._2.fromJson[List[Parsed]].fold(e => throw RuntimeException(s"$e: ${parsed._2}"), identity)
+            after  <- call(r, Method.GET, s"/api/lists/$G", ana).map(b => view(b._2))
+            tooMany <- call(r, Method.POST, "/api/parse", ana, ParseRequest(List.fill(MaxPieces + 1)("x")).toJson)
+            anon   <- call(r, Method.POST, "/api/parse", None, ParseRequest(List("eggs")).toJson)
+          yield assertTrue(
+            parsed._1 == Status.Ok,
+            read.map(p => (p.text, p.name, p.amount, p.section)) == List(
+              ("2 cups flour", "flour", "2 cups", "Pantry"),
+              ("eggs", "eggs", "", "Dairy & Eggs"),
+              ("Tortilla Chips", "Tortilla Chips", "", "Bakery"), // someone's earlier pick wins
+              ("1 gallon milk", "milk", "1 gal", "Dairy & Eggs"),
+            ),
+            rows(after).map(_.name) == List("tortilla chips"),
+            tooMany._1 == Status.BadRequest,
+            anon._1 == Status.Unauthorized,
+          )
         })
       } @@ withDb,
       test("a section someone picks is remembered for that name") {

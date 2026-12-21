@@ -61,6 +61,27 @@ object Api:
   final case class Piece(id: String, text: String) derives JsonCodec
   final case class AddItems(pieces: List[Piece]) derives JsonCodec
 
+  /** What was typed or shared, cut into pieces: commas and new lines part them, and a leading
+    * bullet, dash, checkbox ("▢", "[ ]", "- [x]") or list number ("1.") goes, as notes and recipe
+    * pages put them in front of each line. Empty pieces and bare links are dropped.
+    */
+  def split(text: String): List[String] =
+    text.split("[,\n\r]").toList.map(clean).filter(p => p.nonEmpty && !p.matches("(?i)https?://\\S*"))
+
+  private val Marker = "^(?:[-*+•·◦▪▫‣⁃–—○●□■▢☐☑☒✓✔✗✘]+\\s*|\\[[ xX✓]?\\]\\s*|\\d{1,2}[.)]\\s+)"
+
+  private def clean(piece: String): String =
+    val once = piece.replaceAll("\\s+", " ").trim.replaceFirst(Marker, "").trim
+    if once == piece.trim then once else clean(once) // "- [ ] eggs": dash, then box
+
+  /** Shared text to read without adding anything: the pieces as [[split]] cut them. */
+  final case class ParseRequest(pieces: List[String]) derives JsonCodec
+
+  /** One piece as it would be added: `name` and `amount` ("2 cups") as the row would show them,
+    * and the section it would go under on Groceries (someone's earlier pick, else a guess).
+    */
+  final case class Parsed(text: String, name: String, amount: String, section: String) derives JsonCodec
+
   /** Only the fields given change. A new section is remembered for the item's name. */
   final case class ItemEdit(name: Option[String] = None, note: Option[String] = None, section: Option[String] = None) derives JsonCodec
 

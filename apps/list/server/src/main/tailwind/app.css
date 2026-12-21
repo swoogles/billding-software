@@ -29,3 +29,8 @@
 .ask-host { bottom: calc(4.6rem + var(--safe-bottom)); }
 body:has(.undo-bar) .ask-host { bottom: calc(8.6rem + var(--safe-bottom)); }
 body:has(.ask-bar) .list-main { padding-bottom: calc(15rem + var(--safe-bottom)); }
+
+/* Shared with List: the pieces as switches, one per row, and Add at the bottom where the add bar was. */
+.share-title { margin: 0; font-size: 1.5rem; font-weight: 700; }
+.share-pieces { margin-top: 0.75rem; }
+.share-pieces .toggle { padding: 0.35rem 0; border-top: 1px solid var(--line); }
