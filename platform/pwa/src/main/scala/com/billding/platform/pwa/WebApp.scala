@@ -43,6 +43,10 @@ final case class WebApp(
     * such as /stage-sheet.pdf, and anything under /api/ and /auth/ always goes to the server.)
     */
   serverPages: List[String] = Nil,
+  /** Long-press actions on the Home Screen icon (Android, and desktop Chrome/Edge; iOS ignores
+    * them), e.g. "Add to Groceries" opening `/?add=1`. The client reads the URL's parameters.
+    */
+  shortcuts: List[WebApp.Shortcut] = Nil,
 ):
   import WebApp.*
 
@@ -117,6 +121,7 @@ final case class WebApp(
         "params" -> Json.Obj("title" -> Json.Str("title"), "text" -> Json.Str("text"), "url" -> Json.Str("url")),
       )
     )
+    val shortcutList = Option.when(shortcuts.nonEmpty)("shortcuts" -> Json.Arr(Chunk.fromIterable(shortcuts.map(_.json))))
     Json.Obj(Chunk(
       "id"               -> Json.Str("/"),
       "name"             -> Json.Str(name),
@@ -128,7 +133,7 @@ final case class WebApp(
       "background_color" -> Json.Str(backgroundColor),
       "theme_color"      -> Json.Str(themeColor),
       "icons"            -> icons,
-    ) ++ Chunk.fromIterable(share) ++ Chunk.fromIterable(orientation.map(o => "orientation" -> Json.Str(o)))).toJsonPretty
+    ) ++ Chunk.fromIterable(share) ++ Chunk.fromIterable(shortcutList) ++ Chunk.fromIterable(orientation.map(o => "orientation" -> Json.Str(o)))).toJsonPretty
 
   /** Everything the service worker keeps; the page is stored under "/". */
   def shellFiles: List[String] = ("/" :: shell ::: List("/icon.svg", ManifestPath, PlatformCssPath, LauncherIconPath)).distinct
@@ -210,6 +215,22 @@ object WebApp:
     * `url` (focusing an open window). A newer one with the same `tag` replaces it.
     */
   final case class PushNotice(body: String, url: String = "/", tag: String = "push")
+
+  /** One of the Home Screen icon's long-press actions: `name` is shown, `url` (the app's own, e.g.
+    * "/?add=1") is opened. With no `icon` (a path in the app's folder, PNG or SVG) the app's
+    * own icon is used.
+    */
+  final case class Shortcut(name: String, url: String, shortName: Option[String] = None, icon: Option[String] = None):
+    private[pwa] def json: Json =
+      Json.Obj(Chunk("name" -> Json.Str(name), "url" -> Json.Str(url)) ++
+        Chunk.fromIterable(shortName.map(n => "short_name" -> Json.Str(n))) ++
+        Chunk.fromIterable(icon.map(src =>
+          "icons" -> Json.Arr(Json.Obj(
+            "src"   -> Json.Str(src),
+            "sizes" -> Json.Str(if src.endsWith(".svg") then "any" else "192x192"),
+            "type"  -> Json.Str(contentType(src).fullType),
+          ))
+        )))
 
   /** How a new version of the app reaches people who already have it. */
   enum Updates:

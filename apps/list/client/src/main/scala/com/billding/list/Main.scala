@@ -132,11 +132,15 @@ object Main:
     */
   private def removeRecipe(recipe: RecipeRef): Unit =
     val removal = newId()
+    val gone    = cacheOf(GroceriesId).now().fold(Nil)(Local.recipeRows(recipe.id))
     outbox.delete(s"/api/recipes/${Router.encode(recipe.id)}?removal=$removal",
       optimistic = change(GroceriesId)(Local.recipeRemoved(recipe.id)),
       reply = text => Http.read[RecipeRemoved](text).foreach { r => cacheOf(GroceriesId).set(r.view); failed.set(None) },
     )
-    Undo.offer(s"${recipe.title}'s items removed")(outbox.post(s"/api/removals/$removal/undo", reply = drawn(GroceriesId)))
+    Undo.offer(s"${recipe.title}'s items removed")(
+      outbox.post(s"/api/removals/$removal/undo",
+        optimistic = change(GroceriesId)(v => gone.foldLeft(v)((acc, r) => Local.put(r)(acc))), reply = drawn(GroceriesId))
+    )
 
   private def edit(id: String, change: ItemEdit): Unit =
     val listId = current.now()
@@ -213,9 +217,31 @@ object Main:
     outbox.start()
     loadHeadsUp()
     if Router.segments() == List("share") then startShare()
+    showBadge()
+    // The Home Screen icon's shortcuts (WebApp.shortcuts): /?add=1 and /?shopping=1.
+    focusAdd = Router.param("add").isDefined
+    if Router.param("shopping").isDefined then { stores.refresh(); storesOpen.set(true) }
+    if focusAdd || Router.param("shopping").isDefined then dom.window.history.replaceState(null, "", "/")
     val root = Option(dom.document.getElementById("root")).getOrElse(dom.document.body)
     root.innerHTML = ""
     render(root, page)
+
+  /** Focus the add field once it's drawn (the "Add to Groceries" shortcut). */
+  private var focusAdd = false
+
+  /** What's left to get on Groceries, on the Home Screen icon; kept current from whatever changes
+    * it (this phone's taps, the server's copy, live updates), and fetched again when the app comes
+    * back on screen, since live updates only follow the list that's open.
+    */
+  private def showBadge(): Unit =
+    val groceries = cacheOf(GroceriesId)
+    groceries.signal
+      .map(_.map(_.sections.flatMap(_.rows).count(!_.checked)))
+      .distinct
+      .foreach(_.foreach(Pwa.badge))(using unsafeWindowOwner)
+    dom.document.addEventListener("visibilitychange", (_: dom.Event) =>
+      if dom.document.visibilityState == "visible" && current.now() != GroceriesId then groceries.refresh()
+    )
 
   private def page: HtmlElement =
     div(
@@ -343,6 +369,12 @@ object Main:
         typ := "text", cls := tw"flex-1", aria.label := "Add items", placeholder := "Add milk, 2 cups flour…",
         listId := "list-suggestions", autoComplete := "off", htmlAttr("enterkeyhint", com.raquo.laminar.codecs.StringAsIsCodec) := "done",
         controlled(value <-- draft, onInput.mapToValue --> draft),
+        onMountCallback { ctx =>
+          if focusAdd then
+            focusAdd = false
+            val field = ctx.thisNode.ref
+            scalajs.js.timers.setTimeout(0)(field.focus())
+        },
       ),
       button(typ := "submit", cls := "button primary", "Add"),
       dataList(idAttr := "list-suggestions", children <-- suggestions.signal.map(_.getOrElse(Nil).map(s => option(value := s)))),
@@ -517,9 +549,11 @@ object Main:
 
   /** Leaves the share screen for `to`, so Back doesn't come back to it. */
   private def leaveShare(to: String): Unit =
-    sharing.set(None)
-    shareListsOpen.set(false)
-    router.go(to, replace = true)
+    Router.transition {
+      sharing.set(None)
+      shareListsOpen.set(false)
+      router.go(to, replace = true)
+    }
 
   private def addShared(): Unit =
     val chosen = sharing.now().getOrElse(Nil).filter(_.on).map(_.text)

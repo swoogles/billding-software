@@ -121,6 +121,9 @@ body:has(.undo-bar) .ask-host { bottom: calc(5rem + env(safe-area-inset-bottom))
 .ask-input { flex: 1; min-width: 0; }
 .ask-input[aria-invalid='true'] { border-color: var(--danger, #c0392b); }
 .ask-skip { margin-left: auto; }
+/* Above the on-screen keyboard while it's up (Pwa.Keyboard sets these on <html>). */
+:root[data-keyboard] .undo-host, :root[data-keyboard] .ask-host { bottom: calc(1rem + var(--keyboard-inset)); }
+:root[data-keyboard] body:has(.undo-bar) .ask-host { bottom: calc(5rem + var(--keyboard-inset)); }
 
 /* Dialog (platform/client): a question drawn over the page. */
 dialog.dialog { width: min(26rem, calc(100vw - 2rem)); margin: auto; border: 1px solid var(--line); border-radius: 18px; padding: 1.1rem 1.2rem;

@@ -15,8 +15,16 @@
   max-width: 36rem; margin: 0 auto; padding: 0.6rem 1rem calc(0.6rem + var(--safe-bottom));
   background: var(--bg); border-top: 1px solid var(--line); }
 .add-bar input { border-radius: 999px; padding-left: 1rem; }
-/* Undo sits just above the add bar. */
+/* Undo sits just above the add bar, and the list makes room so it never covers the last row. */
 .undo-host { bottom: calc(4.6rem + var(--safe-bottom)); }
+body:has(.undo-bar) .list-main { padding-bottom: calc(10.5rem + var(--safe-bottom)); }
+/* Holds still while the screens cross-fade (Router's View Transitions). */
+.add-bar { view-transition-name: add-bar; }
+/* With the keyboard up (Pwa.Keyboard), the bar rides on top of it, with no home-indicator gap. */
+:root[data-keyboard] .add-bar { bottom: var(--keyboard-inset); padding-bottom: 0.6rem; }
+:root[data-keyboard] .undo-host,
+:root[data-keyboard] .ask-host { bottom: calc(4.6rem + var(--keyboard-inset)); }
+:root[data-keyboard] body:has(.undo-bar) .ask-host { bottom: calc(8.6rem + var(--keyboard-inset)); }
 
 /* The list's name is the way to the other lists. */
 .list-switch { display: inline-flex; align-items: center; gap: 0.35rem; min-height: var(--tap); padding: 0; border: 0;

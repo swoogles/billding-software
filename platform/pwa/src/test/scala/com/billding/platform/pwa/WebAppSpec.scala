@@ -37,6 +37,27 @@ object WebAppSpec extends ZIOSpecDefault:
         field("share_target").isDefined,
       )
     },
+    test("shortcuts are in the manifest only when the app has some, each with its name, url and icon") {
+      val withShortcuts = app.copy(shortcuts = List(
+        WebApp.Shortcut("Add to Groceries", "/?add=1", shortName = Some("Add")),
+        WebApp.Shortcut("Start shopping", "/?shopping=1", icon = Some("/icons/icon-192.png")),
+      ))
+      val json      = withShortcuts.manifest.fromJson[Json].toOption.get
+      val shortcuts = json.asObject.flatMap(_.get("shortcuts")).flatMap(_.asArray).getOrElse(Chunk.empty)
+      def field(i: Int, k: String) = shortcuts.lift(i).flatMap(_.asObject).flatMap(_.get(k))
+      val icon = field(1, "icons").flatMap(_.asArray).flatMap(_.headOption).flatMap(_.asObject)
+      assertTrue(
+        !app.manifest.contains("shortcuts"),
+        shortcuts.size == 2,
+        field(0, "name").contains(Json.Str("Add to Groceries")),
+        field(0, "url").contains(Json.Str("/?add=1")),
+        field(0, "short_name").contains(Json.Str("Add")),
+        field(0, "icons").isEmpty,
+        field(1, "url").contains(Json.Str("/?shopping=1")),
+        icon.flatMap(_.get("src")).contains(Json.Str("/icons/icon-192.png")),
+        icon.flatMap(_.get("type")).contains(Json.Str("image/png")),
+      )
+    },
     test("with no index.html of its own, the page is built from the app's facts") {
       for body <- app.page.body.asString
       yield assertTrue(

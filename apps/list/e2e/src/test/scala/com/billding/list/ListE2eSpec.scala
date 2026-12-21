@@ -288,4 +288,62 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield assertTrue(!result)
       }
     } @@ withDb,
+    test("the icon's shortcuts open with the add field focused or the store picker up, and the badge counts what's left") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              // Chromium has no badge outside an installed app: record what the page asks for.
+              page.addInitScript(
+                "navigator.setAppBadge = (n) => { window.__badge = n; return Promise.resolve() };" +
+                  "navigator.clearAppBadge = () => { window.__badge = 0; return Promise.resolve() };"
+              )
+              page.navigate(s"$base/?add=1")
+              page.getByText("Nothing on Groceries yet").waitFor()
+              page.waitForFunction("document.activeElement && document.activeElement.getAttribute('aria-label') === 'Add items'")
+              val addPath = page.evaluate("location.pathname + location.search")
+              val field   = page.getByLabel("Add items")
+              val many    = List("milk", "eggs", "bread", "butter", "apples", "bananas", "carrots", "onions", "rice", "beans",
+                "cheese", "yogurt", "coffee", "tea", "pasta", "tomatoes", "lettuce", "chicken", "flour", "sugar")
+              field.fill(many.mkString(", "))
+              field.press("Enter")
+              val row = (name: String) => page.locator(".checklist-name", new Page.LocatorOptions().setHasText(name))
+              row("sugar").waitFor()
+              page.waitForFunction("window.__badge === 20")
+              page.locator(".checklist-row", new Page.LocatorOptions().setHasText("milk")).locator("input").click()
+              page.waitForFunction("window.__badge === 19")
+              // Once the server's sections are drawn and Undo shows, scroll to the very end.
+              page.getByText("milk checked off").waitFor()
+              page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Dairy")).waitFor()
+              page.waitForTimeout(300)
+              page.evaluate("window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })")
+              page.waitForTimeout(300)
+              // The last row stays clear of the add bar (and of Undo while it shows).
+              val gap = page.evaluate(
+                "(() => { const rows = document.querySelectorAll('.checklist-row'); const last = rows[rows.length - 1].getBoundingClientRect();" +
+                  " const bars = [...document.querySelectorAll('.add-bar, .undo-bar')].map(b => b.getBoundingClientRect().top);" +
+                  " return Math.min(...bars) - last.bottom })()"
+              ).toString.toDouble
+              shot(page, "p5-add-bar-bottom.png")
+              // A keyboard 300px tall (as Pwa.Keyboard reports it): the bar and Undo ride on top of it.
+              page.evaluate("document.documentElement.style.setProperty('--keyboard-inset', '300px'); document.documentElement.setAttribute('data-keyboard', '')")
+              val barBottom = page.evaluate("Math.round(document.querySelector('.add-bar').getBoundingClientRect().bottom)").toString.toDouble
+              shot(page, "p5-keyboard-up.png")
+
+              page.navigate(s"$base/?shopping=1")
+              page.locator(".sheet--open").getByText("Where are you shopping?").waitFor()
+              val shopPath = page.evaluate("location.pathname + location.search")
+              page.waitForTimeout(400)
+              shot(page, "p5-shortcut-shopping.png")
+              assertTrue(addPath == "/", shopPath == "/", gap >= 0, barBottom == 844 - 300)
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
   ) @@ TestAspect.withLiveClock

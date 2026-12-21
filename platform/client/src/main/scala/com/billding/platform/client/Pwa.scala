@@ -51,6 +51,7 @@ object Pwa:
       */
     def register(signInOn401: Boolean = true): Unit =
       watchReplies(signInOn401)
+      Keyboard.track()
       val navigator = dom.window.navigator.asInstanceOf[js.Dynamic]
       if js.isUndefined(navigator.serviceWorker) then
         problemVar.set(Some("Offline use isn't available in this browser."))
@@ -359,6 +360,45 @@ object Pwa:
       else
         dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker.getRegistration()
           .asInstanceOf[js.Promise[js.UndefOr[js.Dynamic]]].toFuture.map(_.toOption)
+
+  /** The number on the app's Home Screen icon (0 takes it away): installed apps on Android,
+    * desktop Chrome/Edge, and iOS 16.4+ once the person has allowed notifications. Does nothing
+    * where the browser has no badge, and never fails the page.
+    */
+  def badge(count: Int): Unit =
+    val navigator = dom.window.navigator.asInstanceOf[js.Dynamic]
+    if !js.isUndefined(navigator.setAppBadge) then
+      Try(if count > 0 then navigator.setAppBadge(count) else navigator.clearAppBadge()).foreach { p =>
+        // Refused (not installed, no permission): nothing to show, nothing to say.
+        if !js.isUndefined(p) && p != null then p.asInstanceOf[js.Promise[Any]].`then`[Unit]((_: Any) => (), (_: Any) => ())
+      }
+
+  /** Keeps what's fixed along the bottom (an add bar, Undo) above the on-screen keyboard: sets
+    * `--keyboard-inset` on `<html>` to how much of the window the keyboard covers (0px when it's
+    * down) and `data-keyboard` while it's up, so the page can drop the home-indicator gap. iOS and
+    * Android's default leave fixed elements under the keyboard otherwise. `Offline.register`
+    * starts it; platform.css uses it for Undo and Ask.
+    */
+  object Keyboard:
+    private var started = false
+
+    def track(): Unit =
+      val viewport = dom.window.asInstanceOf[js.Dynamic].visualViewport
+      if !started && !js.isUndefined(viewport) && viewport != null then
+        started = true
+        val root = dom.document.documentElement.asInstanceOf[dom.html.Element]
+        def update(): Unit =
+          val scale = viewport.scale.asInstanceOf[Double]
+          // Pinch-zoomed: the visual viewport is small because of the zoom, not a keyboard.
+          val covered =
+            if scale > 1.01 then 0.0
+            else math.max(0.0, dom.window.innerHeight - viewport.height.asInstanceOf[Double] - viewport.offsetTop.asInstanceOf[Double])
+          root.style.setProperty("--keyboard-inset", s"${math.round(covered)}px")
+          // Browser bars coming and going move it a little; a keyboard is far taller.
+          if covered > 120 then root.setAttribute("data-keyboard", "") else root.removeAttribute("data-keyboard")
+        viewport.addEventListener("resize", (_: dom.Event) => update())
+        viewport.addEventListener("scroll", (_: dom.Event) => update())
+        update()
 
   /** Opened from the Home Screen, so with no browser bars and no back button. */
   def installed: Boolean =

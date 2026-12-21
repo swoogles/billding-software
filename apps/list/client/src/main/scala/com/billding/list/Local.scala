@@ -48,8 +48,12 @@ object Local:
   def tripAt(trip: Trip)(v: ListView): ListView = v.copy(trip = Some(v.trip.fold(trip)(_.copy(store = trip.store))))
 
   /** A recipe's rows that held only its amounts go; rows with other amounts wait for the server. */
-  def recipeRemoved(recipeId: String)(v: ListView): ListView =
-    rows(r => Option.unless(r.recipes.map(_.id) == List(recipeId) && r.sources.size <= 1 && !r.checked)(r))(v)
+  def recipeRemoved(recipeId: String)(v: ListView): ListView = rows(r => Option.unless(onlyFrom(recipeId)(r))(r))(v)
+
+  /** The rows [[recipeRemoved]] takes away, to put back on Undo before the server answers. */
+  def recipeRows(recipeId: String)(v: ListView): List[Row] = v.sections.flatMap(_.rows).filter(onlyFrom(recipeId))
+
+  private def onlyFrom(recipeId: String)(r: Row): Boolean = r.recipes.map(_.id) == List(recipeId) && r.sources.size <= 1 && !r.checked
 
   def renamed(name: String)(v: ListView): ListView = v.copy(list = v.list.copy(name = name))
 

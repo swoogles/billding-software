@@ -40,6 +40,11 @@ object ListApp extends HostedApp:
     acceptsShares   = true,
     // The "someone's shopping" heads-up (HeadsUp): fixed wording, a tap opens Groceries.
     push            = Some(WebApp.PushNotice(HeadsUp.Notice, url = "/", tag = "shopping")),
+    // Long-press on the icon (Android): the client reads ?add (focus the add field) and ?shopping (pick a store).
+    shortcuts       = List(
+      WebApp.Shortcut("Add to Groceries", "/?add=1", shortName = Some("Add")),
+      WebApp.Shortcut("Start shopping", "/?shopping=1", shortName = Some("Shop")),
+    ),
   )
 
   val Schema = "list"
