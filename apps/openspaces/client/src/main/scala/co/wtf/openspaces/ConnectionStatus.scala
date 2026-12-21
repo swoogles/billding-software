@@ -167,30 +167,11 @@ class ConnectionStatusManager[Receive, Send](
   private val isOnlineVar: Var[Boolean] = Var(dom.window.navigator.onLine)
   private val isConnectedVar: Var[Boolean] = Var(false)
 
-  // After the WebSocket's own quick retries run out, it keeps trying: a fresh connection after
-  // 2 s, 4 s, 8 s… up to 30 s, each with its own quick retries, until one connects.
-  private val waitingVar: Var[Boolean] = Var(false)
-  private var waitRound: Int = 0
-  private var waitHandle: Option[Int] = None
-  private val MaxWaitMs = 30000
-
-  private def keepTrying(): Unit =
-    waitHandle.foreach(dom.window.clearTimeout)
-    val delay = math.min(MaxWaitMs, 2000 * math.pow(2, math.min(waitRound, 10)).toInt)
-    waitRound += 1
-    waitingVar.set(true)
-    println(s"WebSocket retries ran out - trying again in ${delay / 1000}s")
-    waitHandle = Some(dom.window.setTimeout(() => {
-      waitHandle = None
-      // Hidden or offline: the page coming back or the network returning tries at once instead.
-      if dom.document.visibilityState == "visible" && dom.window.navigator.onLine && !isConnectedVar.now() then forceReconnect()
-    }, delay))
-
-  private def stopWaiting(): Unit =
-    waitHandle.foreach(dom.window.clearTimeout)
-    waitHandle = None
-    waitRound = 0
-    waitingVar.set(false)
+  // After the WebSocket's own quick retries run out, it keeps trying (platform/client's
+  // Reconnect): a fresh connection after 2 s, 4 s, 8 s… up to 30 s, each with its own quick
+  // retries, and at once when the page is shown again or the network returns.
+  private val reconnect =
+    com.billding.platform.client.Reconnect(() => if !isConnectedVar.now() then forceReconnect(), firstMs = 2000)
   
   // ============================================
   // Sync State
@@ -406,11 +387,8 @@ class ConnectionStatusManager[Receive, Send](
       healthCheckHandle = None
     else if dom.document.visibilityState == "visible" then
       startHealthChecks()
-      // Shown again while still trying to get back: try now rather than at the next wait.
-      if waitingVar.now() && !isConnectedVar.now() then
-        lastHiddenTime = None
-        forceReconnect()
-      lastHiddenTime.foreach { hiddenTime =>
+      // Not connected: Reconnect tries again now. Connected: it may have gone stale while away.
+      lastHiddenTime.filter(_ => isConnectedVar.now()).foreach { hiddenTime =>
         val awayDuration = System.currentTimeMillis().toDouble - hiddenTime
         val awaySeconds = (awayDuration / 1000).toInt
         
@@ -440,10 +418,6 @@ class ConnectionStatusManager[Receive, Send](
     
     if connected && timeSinceLastMessage > 2 * 60 * 1000 then
       println(s"No messages received in ${(timeSinceLastMessage / 1000 / 60).toInt} minutes - connection may be stale")
-      forceReconnect()
-    else if !connected && waitingVar.now() && waitHandle.isEmpty then
-      // A wait that ended while the page was hidden or offline: try now.
-      println("Still disconnected after a wait - attempting reconnect")
       forceReconnect()
 
   // ============================================
@@ -538,14 +512,14 @@ class ConnectionStatusManager[Receive, Send](
       else
         reconnectAttemptVar.set(0)
         // The quick retries ran out (not our own off-and-on in forceReconnect): keep trying.
-        if connectionEnabled.now() then keepTrying()
+        if connectionEnabled.now() then reconnect.dropped()
   }
 
   /** Observer to handle successful connection */
   val connectedObserver: Observer[dom.WebSocket] = Observer { _ =>
     setConnected(true)
     reconnectAttemptVar.set(0)
-    stopWaiting()
+    reconnect.connected()
   }
 
   // ============================================
@@ -559,7 +533,7 @@ class ConnectionStatusManager[Receive, Send](
       ws.isConnecting,
       isOnlineVar.signal,
       reconnectAttemptVar.signal,
-      waitingVar.signal,
+      reconnect.waiting,
     ).map { case (isConnected, isConnecting, isOnline, attempts, waiting) =>
       if isConnected then
         ConnectionState.Connected
