@@ -1,3 +1,14 @@
+/* Learn your lines's stylesheet, compiled by tailwind4s into lines/app.css (Apps.fullStack).
+ *
+ * Tailwind's theme and utilities, without its reset (preflight): /platform.css is the base. Write new styles
+ * as tw"…" classes in the Scala code, checked when it compiles; the hand-written rules below stay
+ * outside any layer, so where both style the same thing these still win. Moving a component over
+ * means deleting its rules here.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* Learn your lines; the rest is platform/pwa's /platform.css. */
 :root { --accent: #3b3366; --on-accent: #ffffff; --mine: #efeaff; }
 @media (prefers-color-scheme: dark) { :root { --accent: #b9adff; --on-accent: #17132d; --mine: #221d3d; } }
@@ -30,9 +41,9 @@ main { max-width: 42rem; }
 .line { font-family: ui-serif, Georgia, serif; font-size: 1.05rem; line-height: 1.55; }
 
 /* A hidden word keeps its width (the transparent text) and shows only its hint. */
-.word.hidden { cursor: pointer; }
-.word.hidden:not(.revealed) { position: relative; color: transparent; border-bottom: 2px solid var(--muted); }
-.word.hidden:not(.revealed)::before { content: attr(data-hint); position: absolute; left: 0; color: var(--fg); }
+.word.masked { cursor: pointer; }
+.word.masked:not(.revealed) { position: relative; color: transparent; border-bottom: 2px solid var(--muted); }
+.word.masked:not(.revealed)::before { content: attr(data-hint); position: absolute; left: 0; color: var(--fg); }
 .word.revealed { color: var(--accent); }
 
 /* Room at the bottom for the bars below that stay in reach. */

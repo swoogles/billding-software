@@ -1,3 +1,14 @@
+/* Help's stylesheet, compiled by tailwind4s into help/app.css (Apps.fullStack).
+ *
+ * Tailwind's theme and utilities, without its reset (preflight): /platform.css is the base. Write new styles
+ * as tw"…" classes in the Scala code, checked when it compiles; the hand-written rules below stay
+ * outside any layer, so where both style the same thing these still win. Moving a component over
+ * means deleting its rules here.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 :root {
   --accent: #21685c;
   --bg: #f7f7f2;

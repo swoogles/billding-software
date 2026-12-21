@@ -32,7 +32,7 @@ background tab: a screenshot of a hidden tab is a still photograph, not the traf
   are gone.
 - Scene save and load (play-json, posting to a server on `localhost:8080` that no longer exists,
   with nothing in the page to trigger it) was removed, with its tests.
-- Bootstrap and bttn were unused by the controls and are gone; `css/controls.css` is the page's
+- Bootstrap and bttn were unused by the controls and are gone; `server/src/main/tailwind/app.css` is the page's
   only stylesheet.
 - The tests stay on scalatest (about a thousand matchers). "hold steady when pacing the target
   car" in `PilotedVehicleSpec` failed in the old repo too; it's `pendingUntilFixed`.

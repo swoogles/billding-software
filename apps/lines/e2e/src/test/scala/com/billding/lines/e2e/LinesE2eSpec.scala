@@ -41,11 +41,11 @@ object LinesE2eSpec extends ZIOSpecDefault:
         page.locator("#section-to").selectOption(thirdActFirstScene.toString)
         page.locator(".speech.mine").first().waitFor()
         val url        = page.url()
-        val hidden     = page.locator(".speech.mine .word.hidden").count()
-        val hint       = page.locator(".speech.mine .word.hidden").first().getAttribute("data-hint")
+        val hidden     = page.locator(".speech.mine .word.masked").count()
+        val hint       = page.locator(".speech.mine .word.masked").first().getAttribute("data-hint")
         val actOneGone = page.getByText("Who's there?").count() == 0
-        val toBe       = page.locator(".speech.mine .word.hidden[data-hint='T']").count() > 0
-        page.locator(".speech.mine .word.hidden").first().click()
+        val toBe       = page.locator(".speech.mine .word.masked[data-hint='T']").count() > 0
+        page.locator(".speech.mine .word.masked").first().click()
         val revealed   = page.locator(".word.revealed").count() == 1
         // « ‹ › »: hop through Hamlet's lines in the scene.
         val lineCount  = page.locator(".speech.mine").count()
@@ -63,7 +63,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
         page.context().setOffline(true)
         page.reload()
         page.locator(".speech.mine").first().waitFor(new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(15000))
-        val offlineHidden = page.locator(".speech.mine .word.hidden").count()
+        val offlineHidden = page.locator(".speech.mine .word.masked").count()
         val offlineSaid   = page.locator(".offline-status").textContent().contains("Offline")
         Chromium.shot(page, "offline.png", fullPage = false)
         browser.close()
@@ -85,7 +85,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
         page.getByText("My lines blank").click()
         page.locator(".speech.mine").first().waitFor()
         val mine      = page.locator(".speech.mine").count()
-        val blanks    = page.locator(".speech.mine .word.hidden[data-hint='']").count()
+        val blanks    = page.locator(".speech.mine .word.masked[data-hint='']").count()
         val cueShown  = page.getByText("We could play Monopoly?").isVisible
         // The other parts read aloud: it starts, marking where it is.
         page.getByText("Read the other parts aloud").click()

@@ -1,3 +1,14 @@
+/* Move the Butte's stylesheet, compiled by tailwind4s into dance/app.css (Apps.fullStack).
+ *
+ * Tailwind's theme and utilities, without its reset (preflight): /platform.css is the base. Write new styles
+ * as tw"…" classes in the Scala code, checked when it compiles; the hand-written rules below stay
+ * outside any layer, so where both style the same thing these still win. Moving a component over
+ * means deleting its rules here.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* Move the Butte: a purple accent over the shared tokens, plus the countdown, chips and schedule. */
 :root { --accent: #6a35d9; --uprising: #7a3ff2; --disco: #e0457b;
   /* Dancer groups: deep enough to stand out on a light stage, light enough for dark numbers. */

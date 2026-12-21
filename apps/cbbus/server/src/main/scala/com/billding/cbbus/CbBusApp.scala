@@ -31,7 +31,7 @@ object CbBusApp extends HostedApp:
        |<title>CB Buses</title>
        |<link rel="stylesheet" href="$base/styling/popup_nojs.css">
        |<link rel="stylesheet" href="$base/platform.css">
-       |<link rel="stylesheet" href="$base/styling/style.css">
+       |<link rel="stylesheet" href="$base/app.css">
        |<style>
        |  /* The app fills the screen; a view is as tall as its content, or reporting its size would grow it forever. */
        |  html, body, #app { margin: 0; min-height: 0 !important; height: auto !important; }

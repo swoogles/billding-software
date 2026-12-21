@@ -44,8 +44,8 @@ object CbBusAppSpec extends ZIOSpecDefault:
         root.contains("client.js"),
         shared == root,
         get("/").headers.get(Header.CacheControl).isDefined,
-        get("/styling/style.css").status == Status.Ok,
-        get("/styling/style.css").headers.get(Header.ContentType).exists(_.mediaType == MediaType.text.css),
+        get("/app.css").status == Status.Ok,
+        get("/app.css").headers.get(Header.ContentType).exists(_.mediaType == MediaType.text.css),
       )
     },
     test("the bundle the build adds is served") {
@@ -64,7 +64,7 @@ object CbBusAppSpec extends ZIOSpecDefault:
         sw.headers.get(Header.CacheControl).isDefined,
         swBody.contains("const CACHE_FIRST = true"),
         swBody.contains("\"/client.js\""),
-        swBody.contains("\"/styling/style.css\""),
+        swBody.contains("\"/app.css\""),
         manifest.contains("\"orientation\" : \"portrait\""),
         icon.status == Status.Ok,
         page.status == Status.Ok,
@@ -80,7 +80,7 @@ object CbBusAppSpec extends ZIOSpecDefault:
       val assets = "(?:src|href)=\"([^\"]+)\"".r.findAllMatchIn(html).map(_.group(1)).toList
       assertTrue(
         html.contains("<script src=\"https://bus.example/agentview.js\"></script>"),
-        html.contains("href=\"https://bus.example/styling/style.css\""),
+        html.contains("href=\"https://bus.example/app.css\""),
         html.contains("data-app-url=\"https://bus.example\""),
         assets.size >= 4,
         assets.forall(_.startsWith("https://bus.example/")),

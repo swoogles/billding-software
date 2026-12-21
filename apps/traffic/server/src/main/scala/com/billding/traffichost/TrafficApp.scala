@@ -46,7 +46,7 @@ object TrafficApp extends HostedApp:
     description     = description,
     themeColor      = "#23282f",
     backgroundColor = "#23282f",
-    shell           = List(s"/$BundlePath", "/css/controls.css", "/images/sedan.svg"),
+    shell           = List(s"/$BundlePath", "/app.css", "/images/sedan.svg"),
   )
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =

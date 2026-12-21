@@ -1,3 +1,14 @@
+/* DistributedDiscussion's stylesheet, compiled by tailwind4s into distributeddiscussion/app.css (Apps.fullStack).
+ *
+ * Tailwind's theme and utilities, without its reset (preflight): /platform.css is the base. Write new styles
+ * as tw"…" classes in the Scala code, checked when it compiles; the hand-written rules below stay
+ * outside any layer, so where both style the same thing these still win. Moving a component over
+ * means deleting its rules here.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* Discuss's own pieces on top of /platform.css: the talking stick, the timer, recordings. */
 :root { --accent: #0b7a99; --good: #2e7d32; --warn: #b26a00; --rec: #c62828; }
 @media (prefers-color-scheme: dark) { :root { --accent: #4fd3f0; --on-accent: #062a33; --good: #81c784; --warn: #ffb74d; --rec: #ef9a9a; } }

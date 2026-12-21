@@ -150,7 +150,7 @@ object Practicing:
             sectionPicker("from", "From", script, place.signal.map(_.from), v => place.now().copy(from = v)),
             sectionPicker("to", "To", script, place.signal.map(_.to), v => place.now().copy(to = v)),
           ),
-        Actions(Button("Show all words", onClick --> (_ => dom.document.querySelectorAll(".word.hidden").foreach(_.classList.add("revealed")))),
+        Actions(Button("Show all words", onClick --> (_ => dom.document.querySelectorAll(".word.masked").foreach(_.classList.add("revealed")))),
           Button("Hide them again", onClick --> (_ => dom.document.querySelectorAll(".word.revealed").foreach(_.classList.remove("revealed")))),
           RunLines.controls(script),
         ),
@@ -160,7 +160,7 @@ object Practicing:
         // One listener for every word: tapping a hidden word shows it (and tapping again hides it).
         onClick --> { e =>
           val t = e.target.asInstanceOf[dom.Element]
-          if t.classList.contains("hidden") then t.classList.toggle("revealed")
+          if t.classList.contains("masked") then t.classList.toggle("revealed")
         },
         children <-- place.signal.map(p => (p.as, p.view, p.from, p.to)).distinct.map((as, view, from, to) => blocks(script, as, view, script.range(from, to))),
       ),
@@ -190,7 +190,7 @@ object Practicing:
               else
                 div(cls := "line", Practice.words(line, view).flatMap { w =>
                   val word = w.hint.fold(span(cls := "word", w.text))(hint =>
-                    span(cls := "word hidden", dataAttr("hint") := hint, styleAttr := s"--len: ${w.text.length}", w.text))
+                    span(cls := "word masked", dataAttr("hint") := hint, styleAttr := s"--len: ${w.text.length}", w.text))
                   List(word, span(" "))
                 })
             },

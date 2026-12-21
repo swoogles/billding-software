@@ -22,7 +22,8 @@ object CbBus {
       (resources / "styling" ** "*.css").get() ++
       (resources / "glyphicons" ** "*.svg").get() ++
       (resources / "images" ** "*.png").get()
-    val paths   = (s"/$BundlePath" +: assets.map(f => "/" + IO.relativize(resources, f).get)).sorted
+    // The bundle and app.css are built (Bundle, tailwind4s), so they aren't in the folder.
+    val paths   = (Seq(s"/$BundlePath", "/app.css") ++ assets.map(f => "/" + IO.relativize(resources, f).get)).sorted
     val content =
       s"""package com.billding.cbbus
          |

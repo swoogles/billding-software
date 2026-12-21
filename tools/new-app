@@ -204,7 +204,12 @@ object Main:
       notes.update(n => n.copy(items = n.items :+ text))
       draft.set("")
 ''',
-        f"server/src/main/resources/{app}/app.css": f'''/* {title}: the shared look (/platform.css) with this app's accent. Its own rules go below. */
+        f"server/src/main/tailwind/app.css": f'''/* {title}: the shared look (/platform.css) with this app's accent, compiled by tailwind4s into
+   {app}/app.css. Prefer tw"…" classes in the Scala code; rules of its own go below. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 :root {{ --accent: {color}; }}
 @media (prefers-color-scheme: dark) {{
   :root:where(:not([data-theme='light'])) {{ --accent: {lighter(color)}; }}

@@ -1,3 +1,14 @@
+/* Secret Santa's stylesheet, compiled by tailwind4s into santa/app.css (Apps.fullStack).
+ *
+ * Tailwind's theme and utilities, without its reset (preflight): /platform.css is the base. Write new styles
+ * as tw"…" classes in the Scala code, checked when it compiles; the hand-written rules below stay
+ * outside any layer, so where both style the same thing these still win. Moving a component over
+ * means deleting its rules here.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* Secret Santa's own touches; the rest is platform/pwa's /platform.css. */
 :root { --bg: #fbf7f2; --accent: #9b2335; --on-accent: #ffffff; }
 @media (prefers-color-scheme: dark) { :root { --bg: #15110f; --accent: #f08a8a; --on-accent: #2a0b0e; } }

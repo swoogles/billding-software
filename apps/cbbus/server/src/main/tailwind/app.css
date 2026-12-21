@@ -1,3 +1,14 @@
+/* cb-bus's stylesheet, compiled by tailwind4s into cbbus/app.css (Apps.fullStack).
+ *
+ * Tailwind's theme and utilities, without its reset (preflight): /platform.css is the base. Write new styles
+ * as tw"…" classes in the Scala code, checked when it compiles; the hand-written rules below stay
+ * outside any layer, so where both style the same thing these still win. Moving a component over
+ * means deleting its rules here.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* cb-bus's own look on top of /platform.css (loaded first): teal, and what only the bus has.
    Colors come from the shared tokens, so dark mode follows the phone. */
 :root { --accent: #007267; --on-accent: #ffffff; --bus-red: #d93a2b;

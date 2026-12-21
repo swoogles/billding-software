@@ -1,3 +1,14 @@
+/* Family Feasts's stylesheet, compiled by tailwind4s into feasts/app.css (Apps.fullStack).
+ *
+ * Tailwind's theme and utilities, without its reset (preflight): /platform.css is the base. Write new styles
+ * as tw"…" classes in the Scala code, checked when it compiles; the hand-written rules below stay
+ * outside any layer, so where both style the same thing these still win. Moving a component over
+ * means deleting its rules here.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* Family Feasts' own look on top of platform/pwa's /platform.css (loaded first): the forest
    palette, then what only Feasts has. data-theme on <html> (set in index.html from the phone's
    setting or the choice in the app's menu) picks light or dark; /platform.css honors it too. */
