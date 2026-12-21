@@ -1,7 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.push.{Pusher, PushSubscriptions, Vault}
 import com.billding.platform.testkit.Calls.call
 import zio.*

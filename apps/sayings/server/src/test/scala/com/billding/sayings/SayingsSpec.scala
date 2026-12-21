@@ -1,6 +1,6 @@
 package com.billding.sayings
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.hosting.{AppTool, SignedInUser}
 import zio.*
 import zio.test.*

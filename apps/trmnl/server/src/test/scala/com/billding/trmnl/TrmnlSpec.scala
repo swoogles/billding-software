@@ -1,6 +1,6 @@
 package com.billding.trmnl
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.hosting.SignedInUser
 import zio.*
 import zio.http.*

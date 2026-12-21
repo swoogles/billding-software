@@ -1,6 +1,6 @@
 package com.billding.platform.push
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Instant
 import java.util.Base64

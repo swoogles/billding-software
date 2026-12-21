@@ -1,7 +1,7 @@
 package com.billding.lines.e2e
 
 import com.billding.lines.*
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.testkit.{Chromium, LocalServer}
 import com.microsoft.playwright.{Browser, Page}
 import com.microsoft.playwright.options.WaitForSelectorState

@@ -1,6 +1,7 @@
 package com.billding.dance
 
-import com.billding.platform.db.{Sql, TestDatabase}
+import com.billding.platform.db.Sql
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.hosting.{Access, SignedInUser}
 import zio.*
 import zio.http.*

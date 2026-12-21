@@ -1,6 +1,6 @@
 package com.billding.platform.auth
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import zio.*
 import zio.test.*
 

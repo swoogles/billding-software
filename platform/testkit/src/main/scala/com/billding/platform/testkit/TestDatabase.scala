@@ -1,5 +1,6 @@
-package com.billding.platform.db
+package com.billding.platform.testkit
 
+import com.billding.platform.db.{Database, DbSettings}
 import zio.*
 
 import java.sql.DriverManager
@@ -7,7 +8,7 @@ import javax.sql.DataSource
 
 /** For any app's tests: a throwaway database in the local Postgres (localhost:5432, as the
   * current user, or TEST_DB_USER / TEST_DB_PASSWORD), with the app's schema migrated, dropped
-  * afterwards. Depend on it with `.dependsOn(platformDb % "test->test")`.
+  * afterwards. Comes with `platformTestkit % Test`.
   */
 object TestDatabase:
   private val user     = sys.env.getOrElse("TEST_DB_USER", sys.props.getOrElse("user.name", "postgres"))

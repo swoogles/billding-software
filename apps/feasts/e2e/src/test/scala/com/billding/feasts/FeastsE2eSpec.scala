@@ -3,7 +3,7 @@ package com.billding.feasts
 import com.billding.cookbook.Ingredient
 import com.billding.list.{Groceries, ListApi, ListApp, ListStore}
 import com.billding.list.Api.{Changed, GroceriesId}
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.hosting.LiveUpdates
 import com.billding.platform.testkit.{Chromium, LocalServer}
 import com.billding.platform.testkit.Calls.call

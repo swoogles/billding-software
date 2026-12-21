@@ -40,7 +40,7 @@ lazy val platformClient = (project in file("platform/client"))
 // Web Push for any app: payload-free VAPID pushes to the big browser push services, keys and
 // subscriptions sealed in a Vault (platform/client's Push is the browser half).
 lazy val platformPush = (project in file("platform/push"))
-  .dependsOn(platformDb % "compile->compile;test->test")
+  .dependsOn(platformDb, platformTestkit % Test)
   .settings(libraryDependencies ++= Seq(Deps.zio))
 
 // Email for any app (one SMTP account, AUTH_SMTP_*): sign-in links, Secret Santa's letters.
@@ -53,13 +53,14 @@ lazy val platformCookbook = Apps.sharedLibrary("cookbook", file("platform/cookbo
 
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
-  .dependsOn(platformHosting, platformDb % "compile->compile;test->test", platformPwa, platformMail)
+  .dependsOn(platformHosting, platformDb, platformPwa, platformMail, platformTestkit % Test)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioHttpTestkit % Test, Deps.zioHttpMcp, Deps.zioSchemaDerivation))
 
-// What every app's tests share: calling its routes as someone, its real server on a free port,
-// and Chromium for its browser tests (Playwright comes from `Apps.e2e`).
+// What every app's tests share: calling its routes as someone, a throwaway Postgres database
+// (TestDatabase), its real server on a free port, and Chromium for its browser tests (Playwright
+// comes from `Apps.e2e`).
 lazy val platformTestkit = (project in file("platform/testkit"))
-  .dependsOn(platformHosting)
+  .dependsOn(platformHosting, platformDb)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioTest, Deps.playwright % Provided))
 
 // ---------------------------------------------------------------------------------------------
@@ -146,7 +147,7 @@ lazy val host = (project in file("host"))
   // Every apps/<app>/server, and their HostedApp objects as AllApps.list (project/AllApps.scala).
   .dependsOn(platformAuth)
   // TestDatabase, for the MCP chains that cross apps (feasts_prepare_groceries onto List's Groceries).
-  .dependsOn(platformDb % "test->test")
+  .dependsOn(platformTestkit % Test)
   .dependsOn(AllApps.servers(file("."))*)
   .settings(
     Compile / sourceGenerators += AllApps.generate.taskValue,

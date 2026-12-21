@@ -64,4 +64,4 @@ serves them to anyone. Only `/api/mine` needs signing in.
 ## Working on it
 
 `sbt ~host/runReload`, then http://lines.localhost:8080. `sbt linesSharedJVM/test linesServer/test
-linesE2e/test`; the last two use the local Postgres (see platform/db's `TestDatabase`).
+linesE2e/test`; the last two use the local Postgres (see platform/testkit's `TestDatabase`).

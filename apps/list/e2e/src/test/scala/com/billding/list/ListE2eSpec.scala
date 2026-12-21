@@ -1,6 +1,6 @@
 package com.billding.list
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.push.{Pusher, PushSubscriptions, Vault}
 import com.billding.platform.testkit.{Chromium, LocalServer}
 import com.microsoft.playwright.{Locator, Page}

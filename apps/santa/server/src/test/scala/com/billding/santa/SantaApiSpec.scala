@@ -1,7 +1,7 @@
 package com.billding.santa
 
 import com.billding.platform.hosting.SignedInUser
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.mail.Mailer
 import zio.*
 import zio.http.*

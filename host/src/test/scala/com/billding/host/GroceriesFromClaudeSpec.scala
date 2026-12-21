@@ -5,7 +5,7 @@ import com.billding.feasts.{Api as FeastsApi, FeastsApp, RecipeDraft, RecipeStor
 import com.billding.list.{Groceries, ListApi, ListApp, ListStore}
 import com.billding.list.Api.Changed
 import com.billding.platform.auth.*
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.hosting.*
 import zio.*
 import zio.http.*

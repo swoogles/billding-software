@@ -1,6 +1,6 @@
 package com.billding.santa.e2e
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.mail.Mailer
 import com.billding.santa.*
 import com.billding.platform.testkit.{Chromium, LocalServer}

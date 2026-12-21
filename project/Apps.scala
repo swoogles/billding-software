@@ -103,12 +103,12 @@ object Apps {
   }
 
   /** `apps/<app>/server`: a HostedApp the host serves, with what every app's server uses:
-    * platform/hosting, platform/pwa (`WebApp`), platform/db (`context.database`, and its tests'
-    * `TestDatabase`) and an MCP server (zio-http-mcp).
+    * platform/hosting, platform/pwa (`WebApp`), platform/db (`context.database`), platform/testkit
+    * for its tests (`TestDatabase`) and an MCP server (zio-http-mcp).
     */
   def server(app: String): Project =
     Project(s"${app}Server", file(s"apps/$app/server"))
-      .dependsOn(LocalProject("platformHosting"), LocalProject("platformPwa"), LocalProject("platformDb") % "compile->compile;test->test", LocalProject("platformTestkit") % Test)
+      .dependsOn(LocalProject("platformHosting"), LocalProject("platformPwa"), LocalProject("platformDb"), LocalProject("platformTestkit") % Test)
       .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpMcp, Deps.zioHttpTestkit % Test))
 
   /** The usual app server: [[server]], with `client`'s bundle served as `/client.js` (from

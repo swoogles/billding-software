@@ -1,6 +1,6 @@
 package com.billding.help
 
-import com.billding.platform.db.TestDatabase
+import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.hosting.{Access, AppContext}
 import com.billding.platform.push.{Vault, WebPush}
 import com.billding.platform.testkit.Calls.call
