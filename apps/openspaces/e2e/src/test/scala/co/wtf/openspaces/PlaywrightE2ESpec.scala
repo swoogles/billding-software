@@ -38,12 +38,14 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
     */
   type McpEnv = co.wtf.openspaces.mcp.OpenSpacesMcp.Env
 
-  val embeddedServerLayer: ZLayer[BackendSocketApp & TicketRoutesApp & McpEnv & co.wtf.openspaces.mcp.ScheduleEvents & Client, Throwable, Unit] =
+  val embeddedServerLayer: ZLayer[BackendSocketApp & TicketRoutesApp & co.wtf.openspaces.auth.AuthRoutes & McpEnv & co.wtf.openspaces.mcp.ScheduleEvents & Client, Throwable, Unit] =
     ZLayer.scoped {
       for
         // Get WebSocket and ticket routes from services
         socketApp <- ZIO.service[BackendSocketApp]
         ticketRoutesApp <- ZIO.service[TicketRoutesApp]
+        // Auth status and the admin API, as in production (the preview server mounts them the same way).
+        authRoutes <- ZIO.serviceWith[co.wtf.openspaces.auth.AuthRoutes](a => co.wtf.openspaces.auth.AdminGuard(a.routes))
         mcpEnv <- ZIO.environment[McpEnv]
         scheduleEvents <- ZIO.service[co.wtf.openspaces.mcp.ScheduleEvents]
 
@@ -69,7 +71,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
         // The port first, then the routes, which need the address (the MCP view's script URL).
         base <- LocalServer.serveAt { base =>
           val mcpRoutes = co.wtf.openspaces.mcp.OpenSpacesMcp.routes(base, Some(scheduleEvents.pollAndPush)).provideEnvironment(mcpEnv)
-          ZIO.succeed(TestGate(StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ mcpRoutes))
+          ZIO.succeed(TestGate(StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ authRoutes ++ mcpRoutes))
         }
         _ <- ZIO.succeed(baseRef.set(base))
       yield ()
@@ -384,6 +386,31 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
       }
     },
 
+    test("a connection dropped while offline shows, and the app reconnects on its own when the network returns") {
+      withPage { page =>
+        for
+          // Keep hold of the page's sockets: going offline doesn't close an open one, so the test does.
+          _ <- ZIO.attemptBlocking(page.addInitScript(
+                 "(() => { const Real = WebSocket; window.__sockets = [];" +
+                 " window.WebSocket = function (...a) { const ws = new Real(...a); window.__sockets.push(ws); return ws; };" +
+                 " window.WebSocket.prototype = Real.prototype; Object.assign(window.WebSocket, Real); })()"))
+          _ <- authenticate(page, "e2e-reconnect-user")
+          _ <- goToApp(page)
+          _ <- waitForElement(page, ".connection-indicator-dot.connection-connected", 20.seconds)
+          // Closed first: with the network already off, the close handshake would never finish.
+          // The app's next try comes a second later, by when there's no network.
+          _ <- ZIO.attemptBlocking(page.evaluate("window.__sockets.forEach(ws => ws.close())"))
+          _ <- ZIO.attemptBlocking(page.context().setOffline(true))
+          _ <- ZIO.attemptBlocking(page.waitForFunction(
+                 "() => !document.querySelector('.connection-indicator-dot')?.classList.contains('connection-connected')"))
+          _ <- ZIO.attemptBlocking(page.context().setOffline(false))
+          // No reload: the online event and Reconnect bring the socket back.
+          _ <- ZIO.attemptBlocking(page.waitForFunction(
+                 "() => document.querySelector('.connection-indicator-dot')?.classList.contains('connection-connected')"))
+        yield assertCompletes
+      }
+    },
+
     test("user can vote on topic and see vote count increment") {
       withPage { page =>
         for
@@ -516,6 +543,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
     Chromium.layer,
     BackendSocketApp.layer,
     TicketRoutesApp.layer,
+    co.wtf.openspaces.auth.AuthRoutes.layer,
     TestLayers.profilesLayer,
     SessionService.layer,
     AuthenticatedTicketService.layer,
