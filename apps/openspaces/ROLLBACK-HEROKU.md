@@ -37,8 +37,12 @@ If you change one of these, update this file.
    heroku buildpacks:set heroku/scala --app <app-name>
    ```
 3. **Database.** Pick one:
-   - **Keep Neon (recommended):** the data carries over, and there's nothing to set up.
-     Use the same `DATABASE_URL` as on Fly.
+   - **Keep Neon (recommended):** use the same `DATABASE_URL` as on Fly. The standalone app
+     keeps its tables in `public`, and the monorepo keeps them in `openspaces` (the old
+     `public` copies were dropped 2026-12-21), so the Heroku app starts empty and its
+     migrations create its tables. To carry the data back, copy it in before starting it:
+     `pg_dump -n openspaces "$NEON_URL" | sed 's/openspaces\./public./g' | psql "$NEON_URL"`
+     (check the output first; it's a rough copy, not a tested migration).
    - **Heroku Postgres:** run
      `heroku addons:create heroku-postgresql:essential-0 --app <app-name>`.
      Heroku sets `DATABASE_URL` itself, so leave it out of the config below. The database
