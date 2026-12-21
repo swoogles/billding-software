@@ -115,7 +115,9 @@ final case class AppContext(
   hasGrant: String => UIO[Boolean] = _ => ZIO.succeed(false),
   /** The app's name (`HostedApp.name`), for its log lines. */
   app: String = "app",
-  /** Where the app reads its settings. The process's environment, except in tests. */
+  /** Where the app reads its settings. The process's environment (checked for pasting mistakes
+    * as each variable is first read: see [[Settings]]), except in tests.
+    */
   env: Map[String, String] = sys.env,
 ):
   /** Served from this machine (`localhost` or `*.localhost`), as in development and tests. */

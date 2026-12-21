@@ -57,7 +57,6 @@ object OpenSpacesApp extends HostedApp {
       // The shared database, with OpenSpaces' tables in its own schema, migrated from db/openspaces.
       pool   <- context.database("openspaces")
       env    <- services(context, pool).build
-      _      <- ConfigCheck.logProblems
       // The jobs below start with `.fork`, which makes each one a child of the fiber that starts
       // it. That fiber has to outlive them, so it starts them and then waits until the host's
       // scope closes.

@@ -23,8 +23,10 @@ object Host:
       // Flyway checking its schema), so one after another kept a deploy down ~25 s longer.
       built <- ZIO.foreachPar(apps) { app =>
                  val publicUrl = config.publicUrl(app.subdomain)
+                 val settings  = Settings.checked(app.name, sys.env)
                  ZIO.logInfo(s"Starting app ${app.name} at $publicUrl (${app.access})") *>
-                   app.routes(AppContext(publicUrl, who => gatekeeper.hasGrant(app, who), app.name))
+                   app.routes(AppContext(publicUrl, who => gatekeeper.hasGrant(app, who), app.name, settings))
+                     .ensuring(settings.logProblems)
                      .map(app -> _)
                      .tapErrorCause(cause =>
                        ZIO.logErrorCause(s"App ${app.name} failed to start", cause)
