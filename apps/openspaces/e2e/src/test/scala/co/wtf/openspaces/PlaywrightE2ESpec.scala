@@ -374,15 +374,14 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
               val hasContinuousDeploymentTopic = content.contains("Continuous Deployment")
               val hasEmotionalEnergyTopic = content.contains("emotional energy") || content.contains("Managing emotional")
               val hasCoffeeTopic = content.contains("great cup") || content.contains("coffee")
-              hasContinuousDeploymentTopic || hasEmotionalEnergyTopic || hasCoffeeTopic
+              // Everything asserted below, together: a title can show before its card has rendered.
+              (hasContinuousDeploymentTopic || hasEmotionalEnergyTopic || hasCoffeeTopic) &&
+                content.contains("bottom-tabs") && content.contains("TopicCard")
             },
-            description = "server-seeded discussion topics to appear",
-            maxDuration = 20.seconds, // the first sync can be slow while the whole suite runs in one JVM
+            description = "server-seeded topics, rendered as topic cards",
+            maxDuration = 30.seconds, // the first sync can be slow while the whole suite runs in one JVM
           )
-
-          // Verify UI elements are present
-          result = content.contains("bottom-tabs") && content.contains("TopicCard")
-        yield assertTrue(result)
+        yield assertTrue(content.contains("bottom-tabs"), content.contains("TopicCard"))
       }
     },
 
@@ -397,16 +396,27 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           _ <- authenticate(page, "e2e-reconnect-user")
           _ <- goToApp(page)
           _ <- waitForElement(page, ".connection-indicator-dot.connection-connected", 20.seconds)
+          // The page notes the moment the indicator leaves "connected". The app can get back in the
+          // instant before the test goes offline, so a test that only looked now and then could miss it.
+          _ <- ZIO.attemptBlocking(page.evaluate(
+                 """() => {
+                   window.__sawDrop = false
+                   const check = () => {
+                     const dot = document.querySelector('.connection-indicator-dot')
+                     if (dot && !dot.classList.contains('connection-connected')) window.__sawDrop = true
+                   }
+                   new MutationObserver(check).observe(document.body,
+                     { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+                 }"""))
           // Closed first: with the network already off, the close handshake would never finish.
-          // The app's next try comes a second later, by when there's no network.
           _ <- ZIO.attemptBlocking(page.evaluate("window.__sockets.forEach(ws => ws.close())"))
           _ <- ZIO.attemptBlocking(page.context().setOffline(true))
-          _ <- ZIO.attemptBlocking(page.waitForFunction(
-                 "() => !document.querySelector('.connection-indicator-dot')?.classList.contains('connection-connected')"))
+          _ <- ZIO.attemptBlocking(page.waitForFunction("() => window.__sawDrop"))
           _ <- ZIO.attemptBlocking(page.context().setOffline(false))
-          // No reload: the online event and Reconnect bring the socket back.
+          // No reload: a new socket, open, and the indicator says so.
           _ <- ZIO.attemptBlocking(page.waitForFunction(
-                 "() => document.querySelector('.connection-indicator-dot')?.classList.contains('connection-connected')"))
+                 "() => window.__sockets.length > 1 && window.__sockets.at(-1).readyState === 1 && " +
+                   "document.querySelector('.connection-indicator-dot')?.classList.contains('connection-connected')"))
         yield assertCompletes
       }
     },
