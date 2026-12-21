@@ -7,8 +7,8 @@ import zio.json.*
 /** Who is really calling, for routes that must not trust a username the caller supplies.
   *
   * - Every `/api/admin/...` request must come from someone central sign-in verified (see
-  *   [[RequestIdentity]]) whose OpenSpaces name is in `ADMIN_USERS`: 401 without one, 403 for
-  *   anyone else. Query parameters such as `adminUsername`, and any Authorization header, decide
+  *   [[RequestIdentity]]) who is a site admin (the gate's admin claim): 401 without one, 403
+  *   for anyone else. Query parameters such as `adminUsername`, and any Authorization header, decide
   *   nothing.
   * - `/api/auth/status` is open, but learns the verified login through [[caller]], so only an
   *   admin sees the user lists.
@@ -25,7 +25,7 @@ object AdminGuard:
   private def refuse(status: Status, message: String): Response =
     Response.json(Map("success" -> false.toString, "message" -> message).toJson).status(status)
 
-  def apply[R](routes: Routes[R, Response]): Routes[R & AdminConfig, Response] =
+  def apply[R](routes: Routes[R, Response]): Routes[R, Response] =
     routes.transform: handler =>
       Handler.fromFunctionZIO[Request]: request =>
         val path = request.path.encode
@@ -33,7 +33,7 @@ object AdminGuard:
         else
           for
             who      <- caller.get
-            admin    <- ZIO.serviceWith[AdminConfig](config => who.exists(config.isAdmin))
+            admin    <- RequestIdentity.access.get.map(_.admin && who.isDefined)
             response <-
               if isAdminPath(path) && who.isEmpty then
                 ZIO.succeed(refuse(Status.Unauthorized, "Sign in as an admin."))

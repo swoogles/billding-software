@@ -238,7 +238,7 @@ object TopicCard:
               .sortBy(_.firstVotedAtEpochMs.getOrElse(Long.MaxValue))
               .map(_.voter),
             voterListExpanded,
-            AppState.approvedUsers.signal,
+            AppState.knownPeople.signal,
           ),
         )
 

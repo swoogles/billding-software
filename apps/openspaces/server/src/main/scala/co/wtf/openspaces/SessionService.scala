@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
+import co.wtf.openspaces.auth.{Access, AuthenticatedTicketService, RequestIdentity, TicketGrant}
 import co.wtf.openspaces.db.{ConfirmedActionRepository, DiscussionRepository, UserRepository}
 import co.wtf.openspaces.discussions.{DiscussionAction, DiscussionActionConfirmed, DiscussionState, DiscussionStore}
 import co.wtf.openspaces.hackathon.*
@@ -16,10 +16,10 @@ import zio.json.*
 import WebSocketMessageFromClient.*
 import WebSocketMessageFromServer.*
 
-/** connected: authenticated channels, mapped to the user their ticket was issued for. */
+/** connected: authenticated channels, mapped to what their ticket was issued for. */
 private case class ChannelRegistry(
   // Schedule viewers receive schedule broadcasts but have no actor for writes.
-  connected: Map[OpenSpacesServerChannel, Option[Person]],
+  connected: Map[OpenSpacesServerChannel, Option[TicketGrant]],
   pending: Map[OpenSpacesServerChannel, Vector[WebSocketMessageFromServer]],
 )
 
@@ -42,7 +42,6 @@ case class SessionService(
   activityService: ActivityService,
   locationService: LocationService,
   authenticatedTicketService: AuthenticatedTicketService,
-  adminConfig: AdminConfig,
   slackNotifier: SlackNotifier,
   confirmedActionRepository: ConfirmedActionRepository,
   userRepository: UserRepository,
@@ -71,13 +70,10 @@ case class SessionService(
       case LocationActionMessage(locationAction) =>
         // Only the connection's own user may share their location; ignore anything else.
         channelRegistry.get.flatMap { reg =>
-          ZIO.when(reg.connected.get(channel).flatten.contains(locationAction.actor))(
+          ZIO.when(reg.connected.get(channel).flatten.exists(_.owner == locationAction.actor))(
             handleLocationAction(channel, locationAction),
           ).unit
         }
-      case AuthorizationActionMessage(_) =>
-        // Authorization changes go through the HTTP admin API, not the socket.
-        ZIO.unit
 
   /** How SessionService routes one entity type's actions: authorize, apply, then
     * send rejections to the requester only and broadcast everything else (plus Slack).
@@ -334,9 +330,9 @@ case class SessionService(
             // Send the authoritative snapshots last so any queued stale deltas
             // (for example after out-of-band DB edits followed by a reload)
             // cannot override the fresh state on newly authenticated clients.
-            (queued ++ initialMessages).filter(m => !grant._2 || scheduleMessage(m)),
+            (queued ++ initialMessages).filter(m => !grant.scheduleOnly || scheduleMessage(m)),
             reg.copy(
-              connected = reg.connected + (channel -> Option.unless(grant._2)(grant._1)),
+              connected = reg.connected + (channel -> Option.unless(grant.scheduleOnly)(grant)),
               pending = reg.pending - channel,
             ),
           )
@@ -447,18 +443,6 @@ case class SessionService(
       case LocationActionConfirmedMessage(action)         => persistAction("Location", action)
       case _                                              => ZIO.unit
 
-  /** Broadcast authorization granted to all connected clients */
-  def broadcastAuthorizationGranted(username: String): Task[Unit] =
-    broadcastToAll(AuthorizationActionConfirmedMessage(
-      AuthorizationActionConfirmed.UserApproved(username)
-    ))
-
-  /** Broadcast authorization revoked to all connected clients */
-  def broadcastAuthorizationRevoked(username: String): Task[Unit] =
-    broadcastToAll(AuthorizationActionConfirmedMessage(
-      AuthorizationActionConfirmed.UserRevoked(username)
-    ))
-
   def removeChannel(channel: OpenSpacesServerChannel): Task[Unit] =
     for
       // Check if this channel had an associated user sharing location
@@ -483,7 +467,8 @@ case class SessionService(
   //
   // The same checks as the socket (see isAuthorizedFor) and the same apply/publish path, so
   // everyone's open app updates live and Slack hears about it. What's returned includes a
-  // Rejected/Unauthorized result, which only the caller sees.
+  // Rejected/Unauthorized result, which only the caller sees. What they may do is the request's
+  // (RequestIdentity.access, which the MCP route sets from the gate's claims).
 
   def actFor(person: Person, action: DiscussionAction): Task[List[DiscussionActionConfirmed]] =
     actFor(discussions, person, action)
@@ -501,12 +486,12 @@ case class SessionService(
   def shareLocationFor(person: Person, action: LocationAction): Task[Boolean] =
     if action.actor != person then ZIO.succeed(false)
     else
-      isAuthorizedFor(person, action).flatMap { ok =>
+      RequestIdentity.access.get.map(SessionService.isAuthorizedFor(_, action)).flatMap { ok =>
         ZIO.when(ok)(locationService.applyAction(action).flatMap(r => broadcastToAll(LocationActionConfirmedMessage(r)))).as(ok)
       }
 
   private def actFor[A <: ActorAction, C](entity: EntityChannel[A, C], person: Person, action: A): Task[List[C]] =
-    (if action.actor == person then isAuthorizedFor(person, action) else ZIO.succeed(false)).flatMap { ok =>
+    (if action.actor == person then RequestIdentity.access.get.map(SessionService.isAuthorizedFor(_, action)) else ZIO.succeed(false)).flatMap { ok =>
       if ok then entity.applyAction(action).tap(ZIO.foreachDiscard(_)(publish(entity, _, None)))
       else ZIO.succeed(List(entity.unauthorized(action)))
     }
@@ -551,7 +536,7 @@ case class SessionService(
   /** An action is authorized when:
     * - the channel authenticated with a ticket,
     * - the action's actor is the user that ticket was issued for (no acting on behalf of others),
-    * - that user is approved (or an admin), and
+    * - their ticket says central sign-in granted them OpenSpaces (or they're an admin), and
     * - admin-only actions come from an admin.
     *
     * Ownership rules (e.g. only a facilitator may rename their topic) live in the
@@ -563,27 +548,9 @@ case class SessionService(
   ): Task[Boolean] =
     import neotype.unwrap
     channelRegistry.get.map(_.connected.get(channel).flatten).flatMap {
-      case Some(user) if user == action.actor => isAuthorizedFor(user, action)
-      case _                                  => ZIO.succeed(false)
+      case Some(grant) if grant.owner == action.actor => ZIO.succeed(SessionService.isAuthorizedFor(grant.access, action))
+      case _                                          => ZIO.succeed(false)
     }
-
-  /** `user` (already known to be the action's actor) is approved, or an admin, and admin-only
-    * actions come from an admin.
-    */
-  private def isAuthorizedFor(user: Person, action: ActorAction): Task[Boolean] =
-    import neotype.unwrap
-    val username = user.unwrap
-    if adminConfig.isAdmin(username) then ZIO.succeed(true)
-    else if requiresAdmin(action) then ZIO.succeed(false)
-    else userRepository.isApproved(username)
-
-  private def requiresAdmin(action: ActorAction): Boolean =
-    action match
-      case _: DiscussionAction.Delete            => true
-      case _: DiscussionAction.SetLockedTimeslot => true
-      case _: LightningTalkAction.SetAssignment  => true
-      case _: LightningTalkAction.DrawForNextNight => true
-      case _                                     => false
 
   /** Start the background Slack reply count refresh.
     * Periodically fetches reply counts for all threads and broadcasts to clients.
@@ -629,6 +596,20 @@ case class SessionService(
       .fork
 
 object SessionService:
+  /** Taking part needs a central grant; running the event (deleting, locking, drawing talks)
+    * needs a site admin.
+    */
+  def isAuthorizedFor(access: Access, action: ActorAction): Boolean =
+    access.admin || (access.granted && !requiresAdmin(action))
+
+  private def requiresAdmin(action: ActorAction): Boolean =
+    action match
+      case _: DiscussionAction.Delete              => true
+      case _: DiscussionAction.SetLockedTimeslot   => true
+      case _: LightningTalkAction.SetAssignment    => true
+      case _: LightningTalkAction.DrawForNextNight => true
+      case _                                       => false
+
   def discussionStateReplace(state: DiscussionState): WebSocketMessageFromServer =
     DiscussionActionConfirmedMessage(
       DiscussionActionConfirmed.StateReplace(state.data.values.toList, state.slots),
@@ -678,7 +659,6 @@ object SessionService:
           ZIO.service[ActivityService].run,
           ZIO.service[LocationService].run,
           ZIO.service[AuthenticatedTicketService].run,
-          ZIO.service[AdminConfig].run,
           ZIO.service[SlackNotifier].run,
           ZIO.service[ConfirmedActionRepository].run,
           ZIO.service[UserRepository].run,

@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthenticatedTicketService, AuthRoutes, CentralGrants, RequestIdentity}
+import co.wtf.openspaces.auth.{AdminGuard, AuthenticatedTicketService, AuthRoutes, RequestIdentity}
 import co.wtf.openspaces.db._
 import co.wtf.openspaces.discussions.SchedulingService
 import co.wtf.openspaces.auth.Profiles
@@ -44,10 +44,9 @@ object OpenSpacesApp extends HostedApp {
   // The schedule view (mcp/ScheduleApp) runs inside the AI assistant, with no cookie of ours:
   // its script and styles are public, and its live socket only answers a ticket from live_ticket.
   override val publicPaths    = Set("/agentview.js", "/app.css", "/discussions")
-  // OpenSpaces still keeps its own approval list; a central grant approves on it, so the admin
-  // page at auth.<domain>/admin can let people in. For them the grant is the one switch: OpenSpaces'
-  // Revoke leaves them alone (see CentralGrants). Turning the grant off doesn't revoke by itself.
-  override val grantGives     = "Approves them, as approving their access request in OpenSpaces does"
+  // Anyone signed in may look; a central grant (auth.<domain>/admin) lets them take part, and
+  // site admins run the event. Someone without a grant asks for one by using the app.
+  override val grantGives     = "Lets them propose, vote and sign up; without it they can only look"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] = {
     // The app's public URL, from the host: where the MCP schedule view loads its script from.
@@ -64,47 +63,8 @@ object OpenSpacesApp extends HostedApp {
       routes <- allRoutes(publicUrl).provideEnvironment(env)
     } yield RequestIdentity.middleware(
       routes.provideEnvironment(env),
-      onGranted = approveGranted(env.get[UserRepository], env.get[CentralGrants].approved),
-      isPending = pending(env.get[UserRepository], env.get[AdminConfig], env.get[CentralGrants].approved),
-      onAdmin   = person => env.get[AdminConfig].noteCentralAdmin(Person.unwrap(person)),
-      onName    = (person, name) => env.get[Profiles].noteName(Person.unwrap(person), name),
+      onName = (person, name) => env.get[Profiles].noteName(Person.unwrap(person), name),
     )
-  }
-
-  /** Signed in but not approved yet (nor an admin). Approval is remembered in `seen`, so approved
-    * people cost no query after the first.
-    */
-  private def pending(users: UserRepository, admins: AdminConfig, seen: Ref[Set[Person]])(person: Person): UIO[Boolean] = {
-    import neotype.unwrap
-    if (admins.isAdmin(person.unwrap)) ZIO.succeed(false)
-    else
-      seen.get.flatMap { known =>
-        if (known.contains(person)) ZIO.succeed(false)
-        else
-          users.isApproved(person.unwrap)
-            .tap(approved => ZIO.when(approved)(seen.update(_ + person)))
-            .map(!_)
-            .orElseSucceed(false)
-      }
-  }
-
-  /** Someone holding a central grant for OpenSpaces is approved on its own list, once per person
-    * per process (after that their grant is known to have been applied).
-    */
-  private def approveGranted(users: UserRepository, seen: Ref[Set[Person]])(person: Person): UIO[Unit] = {
-    import neotype.unwrap
-    ZIO.unlessZIODiscard(seen.get.map(_.contains(person))) {
-      (for {
-        result <- users.upsert(person.unwrap, Some(person.unwrap.takeWhile(_ != '@')))
-        _      <- ZIO.unless(result.user.approved)(
-                    users.approveUser(person.unwrap) *>
-                      (ZIO.logInfo("Approved through a central grant") @@ ZIOAspect.annotated("stage", "openspaces-grant"))
-                  )
-        _      <- seen.update(_ + person)
-      } yield ()).catchAllCause(cause =>
-        ZIO.logWarningCause("Couldn't apply a central grant; they stay pending", cause) @@ ZIOAspect.annotated("stage", "openspaces-grant")
-      )
-    }
   }
 
   private def allRoutes(publicUrl: String) = {
@@ -143,12 +103,11 @@ object OpenSpacesApp extends HostedApp {
   private def services(context: AppContext, pool: javax.sql.DataSource) =
     val publicUrl = context.publicUrl.stripSuffix("/")
     ZLayer.make[
-      ApplicationState & BackendSocketApp & RandomActionSpawner & AuthRoutes & CentralGrants &
+      ApplicationState & BackendSocketApp & RandomActionSpawner & AuthRoutes &
         co.wtf.openspaces.mcp.ScheduleEvents.Extension &
         Option[SlackOAuthRoutes] & SchedulingService & SessionService & RequestEnv
     ](
       ApplicationState.layer,
-      CentralGrants.layer(context.hasGrant),
       BackendSocketApp.layer,
       SessionService.layer,
       SchedulingService.layer,
@@ -208,13 +167,12 @@ object OpenSpacesApp extends HostedApp {
         ZIO.serviceWith[Option[SlackOAuthService]](_.map(SlackOAuthRoutes.apply))
       ),
       // Authorization
-      AdminConfig.layer(context.env),
       AuthRoutes.layer,
     )
 
   /** What the routes still need at request time. */
   private type RequestEnv =
-    AdminConfig & UserRepository & AuthenticatedTicketService &
+    UserRepository & AuthenticatedTicketService &
       ChaosControl & co.wtf.openspaces.discussions.DiscussionStore & co.wtf.openspaces.weather.WeatherService &
       ActivityService & LightningTalkService & HackathonProjectService & Profiles
 }

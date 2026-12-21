@@ -2,7 +2,7 @@ package co.wtf.openspaces
 
 import zio.*
 import zio.http.*
-import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthRoutes, AuthenticatedTicketService, CentralGrants}
+import co.wtf.openspaces.auth.{AdminGuard, AuthRoutes, AuthenticatedTicketService}
 import co.wtf.openspaces.discussions.DiscussionState
 
 /** OpenSpaces with sample discussions and no database, Slack or GitHub, for looking at the UI:
@@ -31,8 +31,7 @@ object PreviewServer extends ZIOAppDefault:
       socket   <- ZIO.service[BackendSocketApp]
       tickets  <- ZIO.service[TicketRoutesApp]
       auth     <- ZIO.service[AuthRoutes]
-      admin    <- ZIO.service[AdminConfig]
-      guarded   = AdminGuard(auth.routes).provideEnvironment(ZEnvironment(admin))
+      guarded   = AdminGuard(auth.routes)
       routes    = TestGate(StaticFileRoutes.routes ++ signIn ++ socket.socketRoutes ++ tickets.routes ++ guarded)
       _        <- ZIO.logInfo(s"OpenSpaces preview: http://127.0.0.1:$Port/api/test/auth?username=$Admin")
       _        <- Server.serve(routes).provide(Server.defaultWith(_.port(Port)))
@@ -42,11 +41,10 @@ object PreviewServer extends ZIOAppDefault:
     server.provide(
       BackendSocketApp.layer,
       TicketRoutesApp.layer,
+      TestLayers.profilesLayer,
       AuthRoutes.layer,
-      CentralGrants.layer(_ => ZIO.succeed(false)),
       SessionService.layer,
       AuthenticatedTicketService.layer,
-      ZLayer.succeed(AdminConfig(Set(Admin), "test-channel")),
       InMemoryDiscussionDb.storeLayer(DiscussionState.exampleWithDiscussions),
       TestLayers.lightningTalkServiceLayer,
       TestLayers.hackathonProjectServiceLayer,

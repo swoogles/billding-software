@@ -65,7 +65,7 @@ object AuthService:
 
   /** Fetch authorization status from the server and update AppState */
   def fetchAuthStatus(randomActionClient: RandomActionClient): Future[Unit] =
-    import co.wtf.openspaces.{AppState, PendingUser, ApprovedUser}
+    import co.wtf.openspaces.AppState
     val username = getCookie("github_username").getOrElse("")
     if username.isEmpty then
       Future.successful(())
@@ -74,14 +74,7 @@ object AuthService:
         AppState.isAuthorized.set(response.approved)
         AppState.isServerAdmin.set(response.isAdmin)
         AppState.slackLinked.set(response.slackLinked)
-        // Convert PendingUserInfo to PendingUser
-        response.pendingUsers.foreach { users =>
-          AppState.pendingUsers.set(users.map(u => PendingUser(u.username, u.displayName, u.requestedAt)))
-        }
-        // Convert ApprovedUserInfo to ApprovedUser
-        response.approvedUsers.foreach { users =>
-          AppState.approvedUsers.set(users.map(u => ApprovedUser(u.username, u.displayName, u.centrallyGranted)))
-        }
+        AppState.knownPeople.set(response.people)
         AppState.authStatusLoaded.set(true)
       }.recover { case e =>
         println(s"Failed to fetch auth status: ${e.getMessage}")

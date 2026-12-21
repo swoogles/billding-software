@@ -82,11 +82,6 @@ trait UserRepository:
   def upsert(username: String, displayName: Option[String]): Task[UpsertResult]
   def findAll: Task[Vector[UserRow]]
   def deleteByUsernames(usernames: List[String]): Task[Int]
-  def findPendingUsers: Task[Vector[UserRow]]
-  def findApprovedUsers: Task[Vector[UserRow]]
-  def approveUser(username: String): Task[Boolean]
-  def revokeUser(username: String): Task[Boolean]
-  def isApproved(username: String): Task[Boolean]
   def linkSlackUserId(githubUsername: String, slackUserId: String): Task[Unit]
   def linkSlackAccount(githubUsername: String, slackUserId: String, accessToken: String): Task[Unit]
   def unlinkSlackUserId(githubUsername: String): Task[Unit]
@@ -96,14 +91,14 @@ trait UserRepository:
 class UserRepositoryLive(ds: DataSource) extends UserRepository:
   def findByUsername(username: String): Task[Option[UserRow]] =
     transactZIO(ds):
-      sql"SELECT github_username, display_name, created_at, approved, slack_user_id, slack_access_token FROM users WHERE github_username = $username"
+      sql"SELECT github_username, display_name, created_at, slack_user_id, slack_access_token FROM users WHERE github_username = $username"
         .query[UserRow]
         .run()
         .headOption
 
   def upsert(username: String, displayName: Option[String]): Task[UpsertResult] =
     transactZIO(ds):
-      val existing = sql"SELECT github_username, display_name, created_at, approved, slack_user_id, slack_access_token FROM users WHERE github_username = $username"
+      val existing = sql"SELECT github_username, display_name, created_at, slack_user_id, slack_access_token FROM users WHERE github_username = $username"
         .query[UserRow]
         .run()
         .headOption
@@ -121,12 +116,12 @@ class UserRepositoryLive(ds: DataSource) extends UserRepository:
         case None =>
           val now = OffsetDateTime.now()
           val normalizedDisplayName = displayName.map(_.trim).filter(_.nonEmpty)
-          sql"""INSERT INTO users (github_username, display_name, created_at, approved) VALUES ($username, $normalizedDisplayName, $now, false)""".update.run()
-          UpsertResult(UserRow(username, normalizedDisplayName, now, approved = false, slackUserId = None, slackAccessToken = None), isNewUser = true)
+          sql"""INSERT INTO users (github_username, display_name, created_at) VALUES ($username, $normalizedDisplayName, $now)""".update.run()
+          UpsertResult(UserRow(username, normalizedDisplayName, now, slackUserId = None, slackAccessToken = None), isNewUser = true)
 
   def findAll: Task[Vector[UserRow]] =
     transactZIO(ds):
-      sql"SELECT github_username, display_name, created_at, approved, slack_user_id, slack_access_token FROM users".query[UserRow].run()
+      sql"SELECT github_username, display_name, created_at, slack_user_id, slack_access_token FROM users".query[UserRow].run()
 
   def deleteByUsernames(usernames: List[String]): Task[Int] =
     transactZIO(ds):
@@ -134,35 +129,6 @@ class UserRepositoryLive(ds: DataSource) extends UserRepository:
         deletedCount + sql"DELETE FROM users WHERE github_username = $username".update.run()
       }
 
-  def findPendingUsers: Task[Vector[UserRow]] =
-    transactZIO(ds):
-      sql"SELECT github_username, display_name, created_at, approved, slack_user_id, slack_access_token FROM users WHERE approved = false ORDER BY created_at"
-        .query[UserRow]
-        .run()
-
-  def findApprovedUsers: Task[Vector[UserRow]] =
-    transactZIO(ds):
-      sql"SELECT github_username, display_name, created_at, approved, slack_user_id, slack_access_token FROM users WHERE approved = true ORDER BY github_username"
-        .query[UserRow]
-        .run()
-
-  def approveUser(username: String): Task[Boolean] =
-    transactZIO(ds):
-      val updated = sql"UPDATE users SET approved = true WHERE github_username = $username AND approved = false".update.run()
-      updated > 0
-
-  def revokeUser(username: String): Task[Boolean] =
-    transactZIO(ds):
-      val updated = sql"UPDATE users SET approved = false WHERE github_username = $username AND approved = true".update.run()
-      updated > 0
-
-  def isApproved(username: String): Task[Boolean] =
-    transactZIO(ds):
-      sql"SELECT approved FROM users WHERE github_username = $username"
-        .query[Boolean]
-        .run()
-        .headOption
-        .getOrElse(false)
 
   def linkSlackUserId(githubUsername: String, slackUserId: String): Task[Unit] =
     transactZIO(ds):

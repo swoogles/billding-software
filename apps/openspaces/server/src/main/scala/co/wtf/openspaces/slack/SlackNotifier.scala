@@ -31,10 +31,6 @@ trait SlackNotifier:
     action: ActivityActionConfirmed,
     broadcast: ActivityActionConfirmed => Task[Unit],
   ): Task[Unit]
-  def notifyAccessRequest(
-    username: String,
-    displayName: Option[String],
-  ): Task[Unit]
   /** Fetch reply counts for all entities with Slack threads */
   def fetchReplyCounts: Task[SlackReplyCounts]
 
@@ -123,22 +119,6 @@ class SlackNotifierLive(
         handleActivityRosterUpdate(activityId).fork.unit
       case _ =>
         ZIO.unit
-
-  def notifyAccessRequest(
-    username: String,
-    displayName: Option[String],
-  ): Task[Unit] =
-    val effect = for
-      _ <- ZIO.logInfo(s"Sending access request notification for user: $username")
-      _ <- slackClient
-        .postMessage(config.accessRequestChannelId, SlackBlocks.accessRequest(username, displayName, config.appBaseUrl))
-        .retry(retryPolicy)
-    yield ()
-
-    effect
-      .catchAll(err => ZIO.logError(s"Failed to send access request notification for $username: $err"))
-      .fork
-      .unit
 
   // ---------------------------------------------------------------------------
   // Shared Slack thread plumbing
@@ -588,11 +568,6 @@ class SlackNotifierNoOp extends SlackNotifier:
     broadcast: ActivityActionConfirmed => Task[Unit],
   ): Task[Unit] =
     ZIO.unit
-  def notifyAccessRequest(
-    username: String,
-    displayName: Option[String],
-  ): Task[Unit] =
-    ZIO.unit
   def fetchReplyCounts: Task[SlackReplyCounts] =
     ZIO.succeed(SlackReplyCounts(Map.empty, Map.empty, Map.empty, Map.empty))
 
@@ -618,7 +593,6 @@ object SlackNotifier:
               lightningChannelId <- resolveOrCreateChannel(client, envConfig.botToken, envConfig.lightningChannelName)
               activityChannelId <- resolveOrCreateChannel(client, envConfig.botToken, envConfig.activityChannelName)
               hackathonChannelId <- resolveOrCreateChannel(client, envConfig.botToken, envConfig.hackathonChannelName)
-              accessRequestChannelId <- resolveOrCreateChannel(client, envConfig.botToken, envConfig.accessRequestChannelName)
               config = SlackConfig(
                 envConfig.botToken,
                 channelId,
@@ -629,14 +603,12 @@ object SlackNotifier:
                 envConfig.activityChannelName,
                 hackathonChannelId,
                 envConfig.hackathonChannelName,
-                accessRequestChannelId,
-                envConfig.accessRequestChannelName,
                 envConfig.appBaseUrl,
               )
               slackClient = SlackClientLive(client, config)
               rosterService = SlackRosterServiceLive(slackClient, rosterMessageRepo, userRepo)
               _ <- ZIO.logInfo(
-                s"Slack integration enabled for channels #${envConfig.channelName} ($channelId), #${envConfig.lightningChannelName} ($lightningChannelId), #${envConfig.activityChannelName} ($activityChannelId), #${envConfig.hackathonChannelName} ($hackathonChannelId), #${envConfig.accessRequestChannelName} ($accessRequestChannelId)"
+                s"Slack integration enabled for channels #${envConfig.channelName} ($channelId), #${envConfig.lightningChannelName} ($lightningChannelId), #${envConfig.activityChannelName} ($activityChannelId), #${envConfig.hackathonChannelName} ($hackathonChannelId)"
               )
             yield SlackNotifierLive(
               slackClient,
@@ -664,7 +636,7 @@ object SlackNotifier:
 
   private def resolveOrCreateChannel(client: Client, botToken: String, channelName: String): Task[String] =
     // Create a temporary SlackClient just for channel resolution
-    val tempConfig = SlackConfig(botToken, "", "", "", "", "", "", "", "", "", "", "")
+    val tempConfig = SlackConfig(botToken, "", "", "", "", "", "", "", "", "")
     val slackClient = SlackClientLive(client, tempConfig)
     
     for

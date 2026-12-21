@@ -176,12 +176,12 @@ object AdminControls:
         },
       ),
       
-      // User Management button
-      button(
+      // Who gets in: central sign-in's admin page (grants, and who's asking)
+      a(
         cls := "AdminControls-button button small",
         cls := "AdminControls-button--primary primary",
+        href := "/auth/admin",
         "👥 Users",
-        onClick --> { _ => AppState.showUserManagement.set(true) },
       ),
 
       // Calendar Day View button

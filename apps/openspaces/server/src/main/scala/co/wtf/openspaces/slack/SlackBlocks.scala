@@ -109,16 +109,3 @@ object SlackBlocks:
       context = s"Proposed by *${mrkdwn(creatorName)}*$time · ${appLink(appBaseUrl)}",
     )
 
-  def accessRequest(
-    username: String,
-    displayName: Option[String],
-    appBaseUrl: String,
-  ): Json =
-    val name = displayName.getOrElse(username)
-    card(
-      headline =
-        s":wave: *New Access Request*\n*${mrkdwn(name)}* (@${mrkdwn(username)}) is requesting access to OpenSpaces.",
-      avatarLogin = username,
-      altText = name,
-      context = s"<https://github.com/$username|GitHub Profile> · <$appBaseUrl|Open Admin Panel>",
-    )

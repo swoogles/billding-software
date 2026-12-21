@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AdminGuard}
+import co.wtf.openspaces.auth.AdminGuard
 import zio.*
 import zio.http.*
 import zio.test.*
@@ -15,7 +15,7 @@ object AdminGuardSpec extends ZIOSpecDefault:
       Method.GET / "api" / "auth" / "status" -> handler(AdminGuard.caller.get.map(who => Response.text(who.getOrElse("anonymous")))),
       Method.GET / "elsewhere" -> handler(Response.text("open")),
     ),
-  ).provideEnvironment(ZEnvironment(AdminConfig(Set("boss"), "access-requests"))))
+  ))
 
   private def call(method: Method, path: String, token: Option[String]) =
     val request = Request(method = method, url = URL.decode(path).toOption.get)

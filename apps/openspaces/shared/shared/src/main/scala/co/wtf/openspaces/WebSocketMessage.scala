@@ -25,7 +25,6 @@ enum WebSocketMessageFromClient extends WebSocketMessage derives Schema, JsonCod
   case LightningTalkActionMessage(action: LightningTalkAction)
   case HackathonProjectActionMessage(action: HackathonProjectAction)
   case ActivityActionMessage(action: ActivityAction)
-  case AuthorizationActionMessage(action: AuthorizationAction)
   case LocationActionMessage(action: LocationAction)
 
 enum WebSocketMessageFromServer extends WebSocketMessage derives Schema, JsonCodec:
@@ -33,48 +32,17 @@ enum WebSocketMessageFromServer extends WebSocketMessage derives Schema, JsonCod
   case LightningTalkActionConfirmedMessage(event: LightningTalkActionConfirmed)
   case HackathonProjectActionConfirmedMessage(event: HackathonProjectActionConfirmed)
   case ActivityActionConfirmedMessage(event: ActivityActionConfirmed)
-  case AuthorizationStatusMessage(status: AuthorizationStatus)
-  case AuthorizationActionConfirmedMessage(event: AuthorizationActionConfirmed)
   case LocationActionConfirmedMessage(event: LocationActionConfirmed)
   case KeepAliveMessage
   case SlackReplyCountsMessage(counts: SlackReplyCounts)
 
-// Authorization domain types
-
-/** User's current authorization status */
-case class AuthorizationStatus(
-  username: String,
-  approved: Boolean,
-  isAdmin: Boolean,
-  pendingUsers: Option[List[PendingUser]] = None, // Only populated for admins
-  approvedUsers: Option[List[ApprovedUser]] = None, // Only populated for admins
-) derives JsonCodec
-
-case class PendingUser(
+/** Someone OpenSpaces knows and the name to show for them (their GitHub profile name, from
+  * central sign-in, or their login). Who may do what is central sign-in's business.
+  */
+case class KnownPerson(
   username: String,
   displayName: Option[String],
-  requestedAt: String, // ISO datetime string
-) derives JsonCodec
-
-case class ApprovedUser(
-  username: String,
-  displayName: Option[String],
-  centrallyGranted: Boolean = false,
-) derives JsonCodec
-
-/** Admin actions for user authorization */
-enum AuthorizationAction derives JsonCodec:
-  case ApproveUser(username: String)
-  case RevokeUser(username: String)
-  case RefreshUserList // Request updated pending/approved lists
-
-/** Confirmed authorization actions broadcast to clients */
-enum AuthorizationActionConfirmed derives JsonCodec:
-  case UserApproved(username: String)
-  case UserRevoked(username: String)
-  case Unauthorized(action: AuthorizationAction)
-  case Rejected(action: AuthorizationAction, reason: String)
-  case UserListRefreshed(pendingUsers: List[PendingUser], approvedUsers: List[ApprovedUser])
+) derives Schema, JsonCodec
 
 /** Reply counts for all entity types, keyed by entity ID (as String for JSON compatibility) */
 case class SlackReplyCounts(

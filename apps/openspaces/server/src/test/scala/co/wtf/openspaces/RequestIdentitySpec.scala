@@ -1,25 +1,40 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, RequestIdentity}
+import co.wtf.openspaces.auth.{Access, RequestIdentity}
 import com.billding.platform.hosting.SignedInUser
 import zio.*
 import zio.http.*
 import zio.test.*
 
 object RequestIdentitySpec extends ZIOSpecDefault:
+  /** Answers with what the request saw: who, and what they may do. */
+  private val probe = RequestIdentity.middleware(
+    Routes(Method.GET / "" -> handler(
+      RequestIdentity.current.get.zip(RequestIdentity.access.get).map((who, may) =>
+        Response.text(s"${who.fold("nobody")(Person.unwrap)} granted=${may.granted} admin=${may.admin}"))
+    ))
+  )
+
+  private def as(email: String, login: Option[String], granted: Boolean = false, admin: Boolean = false) =
+    probe.runZIO(SignedInUser.claim(Request.get(URL.root), email, login, granted = granted, admin = admin))
+
   def spec = suite("RequestIdentity")(
-    test("a central grant is applied before the request runs, and only for people the gate marked granted") {
+    test("the request sees what central sign-in granted, under the name OpenSpaces knows them by") {
       for
-        applied <- Ref.make(List.empty[String])
-        routes   = RequestIdentity.middleware(
-                     Routes(Method.GET / "" -> handler(Response.ok)),
-                     onGranted = p => applied.update(_ :+ Person.unwrap(p)),
-                   )
-        _       <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "granted@example.com", None, granted = true))
-        _       <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "pending@example.com", None))
-        _       <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "dev@example.com", Some("octodev"), granted = true))
-        result  <- applied.get
-      yield assertTrue(result == List("granted@example.com", "octodev"))
+        granted <- as("granted@example.com", None, granted = true).flatMap(_.body.asString)
+        pending <- as("pending@example.com", None).flatMap(_.body.asString)
+        github  <- as("dev@example.com", Some("octodev"), granted = true).flatMap(_.body.asString)
+        nobody  <- probe.runZIO(Request.get(URL.root)).flatMap(_.body.asString)
+      yield assertTrue(
+        granted == "granted@example.com granted=true admin=false",
+        pending == "pending@example.com granted=false admin=false",
+        github == "octodev granted=true admin=false",
+        nobody == "nobody granted=false admin=false",
+      )
+    },
+    test("a site admin may take part and run the event, granted or not") {
+      for body <- as("boss@example.com", Some("bossy"), admin = true).flatMap(_.body.asString)
+      yield assertTrue(body == "bossy granted=true admin=true")
     },
     test("the name sign-in has for someone reaches OpenSpaces under their OpenSpaces name, accents and all") {
       for
@@ -33,26 +48,27 @@ object RequestIdentitySpec extends ZIOSpecDefault:
         result <- names.get
       yield assertTrue(result == List("zoe" -> "Zoë Ångström"))
     },
-    test("people still waiting ask for access on their responses; granted people don't") {
-      val routes = RequestIdentity.middleware(Routes(Method.GET / "" -> handler(Response.ok)), isPending = _ => ZIO.succeed(true))
+    test("people without a grant ask for access on their responses; granted people and admins don't") {
       for
-        waiting <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "pending@example.com", None))
-        granted <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "granted@example.com", None, granted = true))
+        waiting <- as("pending@example.com", None)
+        granted <- as("granted@example.com", None, granted = true)
+        admin   <- as("boss@example.com", None, admin = true)
+        nobody  <- probe.runZIO(Request.get(URL.root))
       yield assertTrue(
         waiting.headers.get(SignedInUser.AccessRequestHeader).contains("1"),
         granted.headers.get(SignedInUser.AccessRequestHeader).isEmpty,
+        admin.headers.get(SignedInUser.AccessRequestHeader).isEmpty,
+        nobody.headers.get(SignedInUser.AccessRequestHeader).isEmpty,
       )
     },
-    test("a central admin administers OpenSpaces under the name it knows them by; nobody else becomes one") {
-      val admins = AdminConfig(Set("organizer"), "access-requests")
-      val routes = RequestIdentity.middleware(Routes(Method.GET / "" -> handler(Response.ok)), onAdmin = p => admins.noteCentralAdmin(Person.unwrap(p)))
-      for
-        _ <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "boss@example.com", Some("bossy"), granted = true, admin = true))
-        _ <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "chief@example.com", None, granted = true, admin = true))
-        _ <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "guest@example.com", Some("guesty"), granted = true))
-      yield assertTrue(
-        admins.isAdmin("bossy"), admins.isAdmin("chief@example.com"), admins.isAdmin("organizer"),
-        !admins.isAdmin("guesty"), !admins.isAdmin("guest@example.com"),
+    test("socket actions: taking part needs a grant, running the event needs an admin") {
+      val vote   = co.wtf.openspaces.discussions.DiscussionAction.Vote(TopicId(1), co.wtf.openspaces.discussions.Feedback(Person("a"), co.wtf.openspaces.discussions.VotePosition.Interested))
+      val delete = co.wtf.openspaces.discussions.DiscussionAction.Delete(TopicId(1), Person("a"))
+      assertTrue(
+        SessionService.isAuthorizedFor(Access(granted = true, admin = false), vote),
+        !SessionService.isAuthorizedFor(Access(granted = true, admin = false), delete),
+        !SessionService.isAuthorizedFor(Access.none, vote),
+        SessionService.isAuthorizedFor(Access(granted = true, admin = true), delete),
       )
     },
   )

@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
+import co.wtf.openspaces.auth.AuthenticatedTicketService
 import co.wtf.openspaces.discussions.{Discussion, DiscussionAction, DiscussionActionConfirmed, DiscussionState, DiscussionStore, SchedulingService}
 import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.hackathon.*
@@ -121,9 +121,6 @@ object TestLayers:
     ): Task[Unit] = ZIO.unit
 
   private object NoOpUserRepository extends co.wtf.openspaces.db.UserRepository:
-    private def userApproved(username: String): Boolean =
-      !username.toLowerCase.startsWith("pending")
-
     def findByUsername(
       username: String,
     ): Task[Option[co.wtf.openspaces.db.UserRow]] =
@@ -132,7 +129,6 @@ object TestLayers:
           githubUsername = username,
           displayName = Some(username),
           createdAt = java.time.OffsetDateTime.now(),
-          approved = userApproved(username),
           slackUserId = None,
           slackAccessToken = None,
         ),
@@ -147,7 +143,6 @@ object TestLayers:
             githubUsername = username,
             displayName = displayName,
             createdAt = java.time.OffsetDateTime.now(),
-            approved = userApproved(username),
             slackUserId = None,
             slackAccessToken = None,
           ),
@@ -158,16 +153,6 @@ object TestLayers:
       ZIO.succeed(Vector.empty)
     def deleteByUsernames(usernames: List[String]): Task[Int] =
       ZIO.succeed(0)
-    def findPendingUsers: Task[Vector[co.wtf.openspaces.db.UserRow]] =
-      ZIO.succeed(Vector.empty)
-    def findApprovedUsers: Task[Vector[co.wtf.openspaces.db.UserRow]] =
-      ZIO.succeed(Vector.empty)
-    def approveUser(username: String): Task[Boolean] =
-      ZIO.succeed(true)
-    def revokeUser(username: String): Task[Boolean] =
-      ZIO.succeed(true)
-    def isApproved(username: String): Task[Boolean] =
-      ZIO.succeed(userApproved(username))
     def linkSlackUserId(githubUsername: String, slackUserId: String): Task[Unit] =
       ZIO.unit
     def unlinkSlackUserId(githubUsername: String): Task[Unit] =
@@ -189,7 +174,6 @@ object TestLayers:
           githubUsername = username,
           displayName = Some(username),
           createdAt = java.time.OffsetDateTime.now(),
-          approved = true,
           slackUserId = None,
           slackAccessToken = None,
         ),

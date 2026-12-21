@@ -14,6 +14,6 @@ object PendingApprovalBanner:
       display <-- AppState.authStatusLoaded.signal.combineWith(AppState.isAuthorized.signal).map {
         case (loaded, authorized) => if loaded && !authorized then "block" else "none"
       },
-      strong("Waiting for approval. "),
-      "An organizer will look at your request shortly. Until then you can see the schedule and discussions, but some actions wait for approval.",
+      strong("Waiting for access. "),
+      "Your request is with the organizers. Until they let you in you can see the schedule and discussions, but proposing, voting and signing up wait.",
     )

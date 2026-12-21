@@ -3,17 +3,16 @@ package co.wtf.openspaces.auth
 import co.wtf.openspaces.*
 import co.wtf.openspaces.discussions.DiscussionActionConfirmed
 import co.wtf.openspaces.db.UserRepository
-import co.wtf.openspaces.slack.SlackNotifier
 import zio.*
 import zio.http.*
 import zio.json.EncoderOps
 
+/** Who the person is here and what central sign-in lets them do (`/api/auth/status`), and the
+  * admin's topic tools. Approving people is central sign-in's job (auth.<domain>/admin).
+  */
 case class AuthRoutes(
-  adminConfig: AdminConfig,
   userRepository: UserRepository,
   sessionService: SessionService,
-  slackNotifier: SlackNotifier,
-  centralGrants: CentralGrants,
 ):
   import neotype.unwrap
   import RandomActionApi._
@@ -23,80 +22,18 @@ case class AuthRoutes(
       authStatusGet.implement { case (username, _) =>
         for
           userOpt <- userRepository.findByUsername(username).orDie
-          // Only the verified caller (AdminGuard) counts: a username in the query proves nothing.
+          // Only the verified caller counts: a username in the query proves nothing.
           verified <- AdminGuard.caller.get
-          isAdmin = verified.contains(username) && adminConfig.isAdmin(username)
-          approved = userOpt.exists(_.approved) || adminConfig.isAdmin(username) // Admins are always approved
-          slackLinked = userOpt.exists(u => u.slackUserId.isDefined && u.slackAccessToken.isDefined)
-          pendingUsers <- if isAdmin then
-            userRepository.findPendingUsers.map(users =>
-              Some(users.map(u => PendingUserInfo(
-                u.githubUsername,
-                u.displayName,
-                u.createdAt.toString
-              )).toList)
-            ).orDie
-          else ZIO.succeed(None)
-          approvedUsers <- if isAdmin then
-            userRepository.findApprovedUsers.orDie.flatMap(users =>
-              ZIO.foreachPar(users.toList)(u =>
-                centralGrants.hasGrant(u.githubUsername).map(granted =>
-                  ApprovedUserInfo(u.githubUsername, u.displayName, centrallyGranted = granted)
-                )
-              ).withParallelism(8).map(Some(_))
-            )
-          else ZIO.succeed(None)
+          access   <- RequestIdentity.access.get
+          itsMe     = verified.contains(username)
+          people   <- userRepository.findAll.orDie
         yield AuthStatusResponse(
           username = username,
-          approved = approved,
-          isAdmin = isAdmin,
-          slackLinked = slackLinked,
-          pendingUsers = pendingUsers,
-          approvedUsers = approvedUsers,
+          approved = itsMe && access.granted,
+          isAdmin = itsMe && access.admin,
+          slackLinked = userOpt.exists(u => u.slackUserId.isDefined && u.slackAccessToken.isDefined),
+          people = people.toList.map(u => KnownPerson(u.githubUsername, u.displayName)),
         )
-      },
-
-      approveUserPost.implement { case (_, _, request) =>
-        AdminGuard.caller.get.flatMap { verified =>
-        if !verified.exists(adminConfig.isAdmin) then
-          ZIO.succeed(UserActionResult(false, "Unauthorized: Only admins can approve users"))
-        else
-          (for
-            success <- userRepository.approveUser(request.username)
-            _ <- ZIO.when(success)(
-              // Broadcast to all connected clients
-              sessionService.broadcastAuthorizationGranted(request.username)
-            )
-          yield 
-            if success then UserActionResult(true, s"User ${request.username} approved")
-            else UserActionResult(false, s"User ${request.username} not found or already approved")
-          ).orDie
-        }
-      },
-
-      revokeUserPost.implement { case (_, _, request) =>
-        AdminGuard.caller.get.flatMap { verified =>
-        if !verified.exists(adminConfig.isAdmin) then
-          ZIO.succeed(UserActionResult(false, "Unauthorized: Only admins can revoke users"))
-        else if adminConfig.isAdmin(request.username) then
-          ZIO.succeed(UserActionResult(false, "Cannot revoke admin users"))
-        else centralGrants.hasGrant(request.username).flatMap {
-          case true =>
-            ZIO.succeed(UserActionResult(false,
-              s"${request.username} holds a central grant for OpenSpaces: remove it on the central admin page (/auth/admin)"))
-          case false =>
-            (for
-              success <- userRepository.revokeUser(request.username)
-              _ <- centralGrants.forget(request.username)
-              _ <- ZIO.when(success)(
-                sessionService.broadcastAuthorizationRevoked(request.username)
-              )
-            yield 
-              if success then UserActionResult(true, s"User ${request.username} revoked")
-              else UserActionResult(false, s"User ${request.username} not found or already revoked")
-            ).orDie
-        }
-        }
       },
 
       Method.GET / "api" / "admin" / "topics" ->
@@ -107,12 +44,6 @@ case class AuthRoutes(
                 Response
                   .json(UserActionResult(false, "Missing required query param: adminUsername").toJson)
                   .status(Status.BadRequest),
-              )
-            case Some(adminUsername) if !adminConfig.isAdmin(adminUsername) =>
-              ZIO.succeed(
-                Response
-                  .json(UserActionResult(false, "Unauthorized: Only admins can list topics").toJson)
-                  .status(Status.Forbidden),
               )
             case Some(_) =>
               sessionService
@@ -149,12 +80,6 @@ case class AuthRoutes(
                   .json(UserActionResult(false, "Missing or invalid required query param: topicId").toJson)
                   .status(Status.BadRequest),
               )
-            case (Some(adminUsername), Some(_)) if !adminConfig.isAdmin(adminUsername) =>
-              ZIO.succeed(
-                Response
-                  .json(UserActionResult(false, "Unauthorized: Only admins can delete topics").toJson)
-                  .status(Status.Forbidden),
-              )
             case (Some(_), Some(topicId)) =>
               sessionService
                 .deleteTopicAsAdmin(TopicId(topicId))
@@ -179,12 +104,5 @@ case class AuthRoutes(
     )
 
 object AuthRoutes:
-  val layer: ZLayer[AdminConfig & UserRepository & SessionService & SlackNotifier & CentralGrants, Nothing, AuthRoutes] =
-    ZLayer.fromZIO:
-      for
-        adminConfig <- ZIO.service[AdminConfig]
-        userRepository <- ZIO.service[UserRepository]
-        sessionService <- ZIO.service[SessionService]
-        slackNotifier <- ZIO.service[SlackNotifier]
-        centralGrants <- ZIO.service[CentralGrants]
-      yield AuthRoutes(adminConfig, userRepository, sessionService, slackNotifier, centralGrants)
+  val layer: ZLayer[UserRepository & SessionService, Nothing, AuthRoutes] =
+    ZLayer.fromFunction(AuthRoutes.apply _)

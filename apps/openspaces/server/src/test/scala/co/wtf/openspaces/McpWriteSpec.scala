@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
+import co.wtf.openspaces.auth.AuthenticatedTicketService
 import co.wtf.openspaces.discussions.{Discussion, DiscussionActionConfirmed, DiscussionState, DiscussionStore}
 import co.wtf.openspaces.mcp.OpenSpacesMcp
 import co.wtf.openspaces.weather.WeatherService
@@ -199,7 +199,6 @@ object McpWriteSpec extends ZIOSpecDefault:
     SessionService.layer,
     AuthenticatedTicketService.layer,
     TestChaosControl.layer,
-    ZLayer.succeed(AdminConfig(Set("boss"), "access-requests")),
     ZLayer.succeed[WeatherService]((_, _) => ZIO.succeed(Nil)),
     Scope.default,
   ) @@ TestAspect.withLiveClock

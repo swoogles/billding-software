@@ -1,6 +1,6 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
+import co.wtf.openspaces.auth.AuthenticatedTicketService
 import co.wtf.openspaces.discussions.{Discussion, DiscussionAction, DiscussionActionConfirmed, DiscussionState, DiscussionStore, SchedulingService}
 import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.hackathon.*
@@ -418,10 +418,10 @@ object WebSocketIntegrationSpec extends ZIOSpecDefault:
       // WebSocket app and routes
       BackendSocketApp.layer,
       TicketRoutesApp.layer,
+      TestLayers.profilesLayer,
       // Session management
       SessionService.layer,
       AuthenticatedTicketService.layer,
-      ZLayer.succeed(AdminConfig(Set.empty, "test-channel")),
       // Data stores (in-memory for tests)
       InMemoryDiscussionDb.storeLayer(DiscussionState.example),
       // Supporting services (no-op/minimal for tests)

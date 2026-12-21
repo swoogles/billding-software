@@ -163,7 +163,7 @@ object WriteTools:
   private def failed(e: Throwable): ToolError = ToolError(s"Couldn't save that: ${e.getMessage}")
 
   private val NotAllowed =
-    "Not allowed: you need to be approved for OpenSpaces, and this may be for admins only."
+    "Not allowed: you need access to OpenSpaces (ask on its page; an admin grants it), and this may be for admins only."
   private val Refused =
     "The app turned this down: it may not be yours to change, or something changed meanwhile. Check the current state and try again."
 

@@ -1,6 +1,5 @@
 package co.wtf.openspaces
 
-import co.wtf.openspaces.auth.AdminConfig
 import co.wtf.openspaces.discussions.{Discussion, DiscussionState, Feedback, VotePosition}
 import co.wtf.openspaces.mcp.OpenSpacesMcp
 import co.wtf.openspaces.weather.{DailyForecast, WeatherService}
@@ -178,7 +177,7 @@ object McpSpec extends ZIOSpecDefault:
         owner   <- ZIO.serviceWithZIO[co.wtf.openspaces.auth.AuthenticatedTicketService](_.use(Ticket(java.util.UUID.fromString(ticket)))).either
       yield assertTrue(
         content.flatMap(c => field(c, "url")).contains(Json.Str("wss://openspaces.test/discussions")),
-        owner == Right((Person("alice"), true)), // bound to the caller, like the web app's tickets
+        owner.map(g => (g.owner, g.scheduleOnly)) == Right((Person("alice"), true)), // bound to the caller, watching only
       )
     },
     test("schedule_state sends the shared snapshot, for the caller") {
@@ -212,7 +211,6 @@ object McpSpec extends ZIOSpecDefault:
     TestLayers.discussionRepositoryLayer,
     SessionService.layer,
     co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
-    ZLayer.succeed(AdminConfig(Set("boss"), "access-requests")),
     // A stand-in forecast: one snowy day per requested day, starting at `start`.
     ZLayer.succeed[WeatherService]((start, days) =>
       ZIO.succeed(List.tabulate(days)(i => DailyForecast(start.plusDays(i.toLong).toString, "snow", Some(30), Some(10), Some(0.2), Some(3), Some(12)))),

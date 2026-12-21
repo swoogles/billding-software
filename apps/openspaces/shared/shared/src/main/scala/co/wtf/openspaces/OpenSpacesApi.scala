@@ -36,25 +36,10 @@ case class AuthStatusResponse(
   approved: Boolean,
   isAdmin: Boolean,
   slackLinked: Boolean = false,
-  pendingUsers: Option[List[PendingUserInfo]] = None,
-  approvedUsers: Option[List[ApprovedUserInfo]] = None,
+  /** Everyone OpenSpaces knows, with the names to show for them (voter lists). */
+  people: List[KnownPerson] = Nil,
 ) derives Schema, JsonCodec
 
-case class PendingUserInfo(
-  username: String,
-  displayName: Option[String],
-  requestedAt: String,
-) derives Schema, JsonCodec
-
-case class ApprovedUserInfo(
-  username: String,
-  displayName: Option[String],
-  /** Holds a central grant (auth.<domain>/admin): only removing it there takes them out. */
-  centrallyGranted: Boolean = false,
-) derives Schema, JsonCodec
-
-case class ApproveUserRequest(username: String) derives Schema, JsonCodec
-case class RevokeUserRequest(username: String) derives Schema, JsonCodec
 case class UserActionResult(success: Boolean, message: String) derives Schema, JsonCodec
 
 case class AdminTopicInfo(
@@ -152,20 +137,6 @@ object RandomActionApi {
       .header[String]("Authorization")
       .out[AuthStatusResponse]
 
-  val approveUserPost =
-    Endpoint(RoutePattern.POST / "api" / "admin" / "users" / "approve")
-      .query[String](HttpCodec.query[String]("adminUsername"))
-      .header[String]("Authorization")
-      .in[ApproveUserRequest]
-      .out[UserActionResult]
-
-  val revokeUserPost =
-    Endpoint(RoutePattern.POST / "api" / "admin" / "users" / "revoke")
-      .query[String](HttpCodec.query[String]("adminUsername"))
-      .header[String]("Authorization")
-      .in[RevokeUserRequest]
-      .out[UserActionResult]
-
   val adminTopicsGet =
     Endpoint(RoutePattern.GET / "api" / "admin" / "topics")
       .query[String](HttpCodec.query[String]("adminUsername"))
@@ -200,8 +171,6 @@ object RandomActionApi {
       reloadState,
       confirmedActionsGet,
       authStatusGet,
-      approveUserPost,
-      revokeUserPost,
       adminTopicsGet,
       adminDeleteTopicPost,
       discussionsWebSocket,
@@ -282,12 +251,6 @@ accessToken: () => String = () => "",
 
   def authStatus(username: String): Future[AuthStatusResponse] =
     futureDumb(RandomActionApi.authStatusGet.apply((username, bearer)))
-
-  def approveUser(adminUsername: String, username: String): Future[UserActionResult] =
-    futureDumb(RandomActionApi.approveUserPost.apply((adminUsername, bearer, ApproveUserRequest(username))))
-
-  def revokeUser(adminUsername: String, username: String): Future[UserActionResult] =
-    futureDumb(RandomActionApi.revokeUserPost.apply((adminUsername, bearer, RevokeUserRequest(username))))
 
   def adminTopics(adminUsername: String): Future[AdminTopicsResponse] =
     futureDumb(RandomActionApi.adminTopicsGet.apply(adminUsername))

@@ -5,7 +5,7 @@ import com.raquo.laminar.api.L.*
 import neotype.unwrap
 import org.scalajs.dom
 
-import co.wtf.openspaces.{AppState, ApprovedUser, Person}
+import co.wtf.openspaces.{AppState, KnownPerson, Person}
 
 /** Expandable voter list that shows GitHub avatars + names in a vertical list.
   *
@@ -17,7 +17,7 @@ object ExpandableVoterList:
   def apply(
     people: List[Person],
     expanded: Signal[Boolean],
-    approvedUsers: Signal[List[ApprovedUser]],
+    knownPeople: Signal[List[KnownPerson]],
   ): HtmlElement =
     val containerRef = Var[Option[dom.Element]](None)
     
@@ -51,7 +51,7 @@ object ExpandableVoterList:
       },
       div(
         cls := "ExpandableVoterList-content",
-        children <-- approvedUsers.map { users =>
+        children <-- knownPeople.map { users =>
           val userMap = users.map(u => u.username.toLowerCase -> u.displayName).toMap
           people.map { person =>
             val username = person.unwrap

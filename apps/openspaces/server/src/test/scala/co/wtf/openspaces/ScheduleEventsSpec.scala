@@ -1,7 +1,6 @@
 package co.wtf.openspaces
 
 import co.wtf.openspaces.activities.ActivityState
-import co.wtf.openspaces.auth.AdminConfig
 import co.wtf.openspaces.discussions.{Discussion, DiscussionState}
 import co.wtf.openspaces.mcp.{InMemoryWebhookStore, OpenSpacesMcp, ScheduleEvents}
 import co.wtf.openspaces.mcp.ScheduleEvents.*
@@ -139,7 +138,6 @@ object ScheduleEventsSpec extends ZIOSpecDefault:
       TestLayers.discussionRepositoryLayer,
       SessionService.layer,
       co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
-      ZLayer.succeed(AdminConfig(Set.empty, "access-requests")),
       ZLayer.succeed[WeatherService]((_, _) => ZIO.succeed(Nil)),
     ) @@ TestAspect.withLiveClock,
     test("subscribers get events over HTTP, filtered by topic id, with GitHub-token auth") {
@@ -183,7 +181,6 @@ object ScheduleEventsSpec extends ZIOSpecDefault:
       TestLayers.discussionRepositoryLayer,
       SessionService.layer,
       co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
-      ZLayer.succeed(AdminConfig(Set.empty, "access-requests")),
       ZLayer.succeed[WeatherService]((_, _) => ZIO.succeed(Nil)),
     ) @@ TestAspect.withLiveClock,
   )

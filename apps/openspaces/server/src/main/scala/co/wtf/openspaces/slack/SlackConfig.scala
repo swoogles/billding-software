@@ -9,7 +9,6 @@ case class SlackConfigEnv(
   lightningChannelName: String,
   activityChannelName: String,
   hackathonChannelName: String,
-  accessRequestChannelName: String,
   appBaseUrl: String
 )
 
@@ -24,8 +23,6 @@ case class SlackConfig(
   activityChannelName: String,
   hackathonChannelId: String,
   hackathonChannelName: String,
-  accessRequestChannelId: String,
-  accessRequestChannelName: String,
   appBaseUrl: String
 )
 
@@ -34,7 +31,6 @@ object SlackConfigEnv:
   private val DefaultLightningChannelName = "lightning-talks"
   private val DefaultActivityChannelName = "activities"
   private val DefaultHackathonChannelName = "hackday-projects"
-  private val DefaultAccessRequestChannelName = "access-requests"
 
   /** `baseUrl`: the app's public URL, from the host (`AppContext.publicUrl`). */
   def fromEnv(env: Map[String, String], baseUrl: String): UIO[Option[SlackConfigEnv]] =
@@ -45,17 +41,12 @@ object SlackConfigEnv:
         lightningChannelName = env.getOrElse("SLACK_LIGHTNING_CHANNEL_NAME", DefaultLightningChannelName)
         activityChannelName = env.getOrElse("SLACK_ACTIVITY_CHANNEL_NAME", DefaultActivityChannelName)
         hackathonChannelName = env.getOrElse("SLACK_HACKATHON_CHANNEL_NAME", DefaultHackathonChannelName)
-        accessRequestChannelName = env
-          .get("SLACK_ACCESS_REQUEST_CHANNEL_NAME")
-          .orElse(env.get("SLACK_ACCESS_REQUEST_CHANNEL"))
-          .getOrElse(DefaultAccessRequestChannelName)
       yield SlackConfigEnv(
         token,
         channelName,
         lightningChannelName,
         activityChannelName,
         hackathonChannelName,
-        accessRequestChannelName,
         baseUrl,
       )
 

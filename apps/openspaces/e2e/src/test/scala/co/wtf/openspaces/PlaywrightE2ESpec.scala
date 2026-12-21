@@ -9,7 +9,7 @@ import zio.test.Assertion.*
 import zio.http.*
 import com.microsoft.playwright.{Browser, Page, BrowserContext}
 import com.billding.platform.testkit.{Chromium, LocalServer}
-import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
+import co.wtf.openspaces.auth.AuthenticatedTicketService
 import co.wtf.openspaces.discussions.{DiscussionState, DiscussionStore}
 
 /** E2E tests using Playwright Java SDK with embedded server.
@@ -516,9 +516,9 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
     Chromium.layer,
     BackendSocketApp.layer,
     TicketRoutesApp.layer,
+    TestLayers.profilesLayer,
     SessionService.layer,
     AuthenticatedTicketService.layer,
-    ZLayer.succeed(AdminConfig(Set.empty, "test-channel")),
     // Discussion store (in-memory with sample data for E2E verification)
     InMemoryDiscussionDb.storeLayer(DiscussionState.exampleWithDiscussions),
     // Test layers (in-memory/no-op implementations)

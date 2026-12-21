@@ -152,12 +152,10 @@ object AppState:
   // Name from auth cookie (immutable from GitHub)
   val name: Var[Person] = AuthService.getGitHubUsername()
 
-  // Admin check - only admins can see admin controls
-  val isAdmin: Signal[Boolean] = name.signal.map { person =>
-    List("swoogles", "emma").exists(admin =>
-      person.unwrap.toLowerCase().contains(admin)
-    )
-  }
+  // Admin check - only admins can see admin controls. Central sign-in says who's an admin
+  // (/api/auth/status); the server checks again on everything an admin does.
+  val isServerAdmin: Var[Boolean] = Var(false)
+  val isAdmin: Signal[Boolean] = isServerAdmin.signal
 
   // Admin mode toggle - when false, admins see the normal user view
   val adminModeEnabled: Var[Boolean] = Var(
@@ -179,20 +177,12 @@ object AppState:
   // Whether the current user is approved to use the app
   val isAuthorized: Var[Boolean] = Var(false)
 
-  // Whether the current user is a server-side admin (for user management)
-  val isServerAdmin: Var[Boolean] = Var(false)
-
-  // List of pending users (only populated for admins)
-  val pendingUsers: Var[List[PendingUser]] = Var(List.empty)
-
-  // List of approved users (only populated for admins)
-  val approvedUsers: Var[List[ApprovedUser]] = Var(List.empty)
+  // Everyone OpenSpaces knows, with the names to show for them (voter lists)
+  val knownPeople: Var[List[KnownPerson]] = Var(List.empty)
 
   // Whether we've loaded authorization status
   val authStatusLoaded: Var[Boolean] = Var(false)
 
-  // Admin user management view state
-  val showUserManagement: Var[Boolean] = Var(false)
 
   // Whether the current user has linked their Slack account
   val slackLinked: Var[Boolean] = Var(false)

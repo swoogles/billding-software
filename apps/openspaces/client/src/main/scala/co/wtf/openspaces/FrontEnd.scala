@@ -14,7 +14,7 @@ import co.wtf.openspaces.hackathon.*
 
 // Import extracted utilities
 import co.wtf.openspaces.util.{SlotPositionTracker, SwapAnimationState, MenuPositioning, ScrollPreserver}
-import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, ReplayView, AppView, PendingApprovalBanner, UserManagementView}
+import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, ReplayView, AppView, PendingApprovalBanner}
 import co.wtf.openspaces.components.schedule.CalendarDayView
 import co.wtf.openspaces.components.discussions.DiscussionSubview
 import co.wtf.openspaces.components.discussions.TopicSubmission
@@ -546,42 +546,6 @@ object FrontEnd extends ZIOAppDefault{
                     case _ => ()
                   activityState.update(existing => existing(activityEvent))
 
-                case AuthorizationActionConfirmedMessage(authEvent) =>
-                  def isCurrentUser(targetUsername: String): Boolean =
-                    val target = targetUsername.trim.toLowerCase
-                    val currentFromName = name.now().unwrap.trim.toLowerCase
-                    val currentFromCookie = AuthService.getCookie("github_username").getOrElse("").trim.toLowerCase
-                    target.nonEmpty && (target == currentFromName || target == currentFromCookie)
-                  authEvent match
-                    case AuthorizationActionConfirmed.UserApproved(username) =>
-                      // If this user was just approved, update their authorization status
-                      if isCurrentUser(username) then
-                        AppState.isAuthorized.set(true)
-                      // Remove from pending list, add to approved list
-                      AppState.pendingUsers.update(_.filterNot(_.username.toLowerCase == username.toLowerCase))
-                      AppState.approvedUsers.update(existing =>
-                        if existing.exists(_.username.toLowerCase == username.toLowerCase) then existing
-                        else existing :+ ApprovedUser(username, None)
-                      )
-                      // Pull canonical auth state so banners/lists stay accurate.
-                      AuthService.fetchAuthStatus(randomActionClient)
-                    case AuthorizationActionConfirmed.UserRevoked(username) =>
-                      // If this user was just revoked, update their authorization status
-                      if isCurrentUser(username) then
-                        AppState.isAuthorized.set(false)
-                      // Remove from approved list, add to pending list
-                      AppState.approvedUsers.update(_.filterNot(_.username.toLowerCase == username.toLowerCase))
-                      AppState.pendingUsers.update(existing =>
-                        if existing.exists(_.username.toLowerCase == username.toLowerCase) then existing
-                        else existing :+ PendingUser(username, None, "")
-                      )
-                      // Pull canonical auth state so banners/lists stay accurate.
-                      AuthService.fetchAuthStatus(randomActionClient)
-                    case AuthorizationActionConfirmed.UserListRefreshed(pending, approved) =>
-                      AppState.pendingUsers.set(pending)
-                      AppState.approvedUsers.set(approved)
-                    case _ => ()
-
                 case SlackReplyCountsMessage(counts) =>
                   val totalReplies =
                     counts.discussions.values.sum +
@@ -638,16 +602,6 @@ object FrontEnd extends ZIOAppDefault{
                   org.scalajs.dom.console.log(s"Received unhandled WebSocket message: ${other.getClass.getName}")
           },
           errorBanner.component,
-          // User management modal (admin only)
-          child <-- AppState.showUserManagement.signal.map { show =>
-            if show then
-              UserManagementView(
-                randomActionClient,
-                Observer(_ => AppState.showUserManagement.set(false)),
-              )
-            else
-              emptyNode
-          },
           // The app bar, with Settings (sound, admin switches)
           NameBadge(name, connectionStatus.state, soundMuted, sendLocationAction),
           // Under the bar, for people not approved yet.

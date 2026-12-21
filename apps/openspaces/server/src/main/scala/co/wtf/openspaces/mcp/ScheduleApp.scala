@@ -117,7 +117,7 @@ final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
         .handle[AuthenticatedTicketService, ToolError, CallToolResult]:
           for
             you    <- OpenSpacesMcp.caller.get.someOrFail(ToolError("No signed-in user for this request."))
-            ticket <- ZIO.serviceWithZIO[AuthenticatedTicketService](_.create(you, scheduleOnly = true))
+            ticket <- ZIO.serviceWithZIO[AuthenticatedTicketService](_.create(you, co.wtf.openspaces.auth.Access.none, scheduleOnly = true))
           yield CallToolResult(
             content = Chunk(ToolContent.text("A live-updates ticket for the schedule view.")),
             structuredContent = Some(LiveTicket(ticket.uuid.toString, s"$socketOrigin/discussions").toJsonAST.toOption.get),

@@ -2,7 +2,6 @@ package co.wtf.openspaces.mcp
 
 import co.wtf.openspaces.Person
 import co.wtf.openspaces.activities.{Activity, ActivityService}
-import co.wtf.openspaces.auth.AdminConfig
 import co.wtf.openspaces.db.UserRepository
 import co.wtf.openspaces.discussions.{Discussion, DiscussionState, DiscussionStore, VotePosition}
 import co.wtf.openspaces.hackathon.{HackathonProject, HackathonProjectService}
@@ -24,13 +23,13 @@ import zio.schema.annotation.description
   *
   * Callers authenticate through central sign-in: the gate in front of `/mcp` only lets through
   * bearer tokens auth.<domain> issued for OpenSpaces' MCP, and says who the caller is. Here the
-  * caller must also be an approved user or an admin, like the WebSocket. Tools that answer "my
+  * caller must also hold a central grant for OpenSpaces or be an admin, like the WebSocket. Tools that answer "my
   * ..." questions, and every write, use the caller from [[caller]].
   */
 object OpenSpacesMcp:
 
   /** Everything the MCP routes need. */
-  type Env = UserRepository & AdminConfig & DiscussionStore & ActivityService &
+  type Env = UserRepository & DiscussionStore & ActivityService &
     LightningTalkService & HackathonProjectService & WeatherService & co.wtf.openspaces.auth.AuthenticatedTicketService &
     co.wtf.openspaces.ChaosControl & co.wtf.openspaces.SessionService
 
@@ -272,11 +271,11 @@ object OpenSpacesMcp:
     McpTool("set_chaos")
       .description("Admins only: turn the app's chaos modes on or off, to watch the schedule change live (demos, testing).")
       .annotations(readOnly = OptBool.False, destructive = OptBool.False, idempotent = OptBool.True, openWorld = OptBool.False)
-      .handle[co.wtf.openspaces.ChaosControl & AdminConfig, ToolError, ChaosRequest, ChaosStatus]: request =>
+      .handle[co.wtf.openspaces.ChaosControl, ToolError, ChaosRequest, ChaosStatus]: request =>
         import co.wtf.openspaces.ChaosControl
         for
           who   <- caller.get
-          admin <- ZIO.serviceWith[AdminConfig](config => who.exists(p => config.isAdmin(p.unwrap)))
+          admin <- co.wtf.openspaces.auth.RequestIdentity.access.get.map(_.admin && who.isDefined)
           _     <- ZIO.fail(ToolError("Only OpenSpaces admins can change chaos modes.")).unless(admin)
           mode  <- ZIO.fromOption(ChaosControl.Mode.values.find(_.toString.equalsIgnoreCase(request.mode.trim)))
                      .orElseFail(ToolError(s"Unknown mode '${request.mode}': use schedule, full or hackathon."))
@@ -398,16 +397,12 @@ object OpenSpacesMcp:
       ),
     ).withResourceUri(ResourceUri.unsafe(resource))
 
-  /** Approved users and admins only, as for the WebSocket. */
-  def isAllowed(person: Person): URIO[UserRepository & AdminConfig, Boolean] =
-    ZIO.serviceWith[AdminConfig](_.isAdmin(person.unwrap)).flatMap: admin =>
-      if admin then ZIO.succeed(true) else ZIO.serviceWithZIO[UserRepository](_.isApproved(person.unwrap)).orElseSucceed(false)
 
   private def refuse(message: String): Response =
     Response.json(s"""{"error":"forbidden","error_description":${zio.json.ast.Json.Str(message).toString}}""").status(Status.Forbidden)
 
-  /** `/mcp`. The gate has checked the token; this checks OpenSpaces' own approval list and sets
-    * [[caller]] for the tools.
+  /** `/mcp`. The gate has checked the token; this keeps it to people central sign-in granted
+    * OpenSpaces (as for the WebSocket) and sets [[caller]] and their access for the tools.
     */
   def routes(baseUrl: String, events: Option[McpExtensions[Any]] = None) =
     server(baseUrl, events).statelessRoutes
@@ -416,11 +411,10 @@ object OpenSpacesMcp:
           RequestIdentity.personOf(request) match
             case None => ZIO.succeed(refuse("No signed-in person for this request."))
             case Some(person) =>
-              isAllowed(person).flatMap(allowed =>
-                if !allowed then ZIO.succeed(refuse(s"${person.unwrap} isn't approved for OpenSpaces yet. Sign in to the app to request access."))
-                else
-                  val marked = request.removeHeader(Header.Authorization).addHeader(Header.Authorization.Bearer(GateMarker + person.unwrap))
-                  ZIO.scoped(caller.locally(Some(person))(handler(marked)))
-              )
+              val may = co.wtf.openspaces.auth.Access.of(request)
+              if !may.granted then ZIO.succeed(refuse(s"${person.unwrap} isn't approved for OpenSpaces yet. Sign in to the app to request access."))
+              else
+                val marked = request.removeHeader(Header.Authorization).addHeader(Header.Authorization.Bearer(GateMarker + person.unwrap))
+                ZIO.scoped(caller.locally(Some(person))(co.wtf.openspaces.auth.RequestIdentity.access.locally(may)(handler(marked))))
         )
       )

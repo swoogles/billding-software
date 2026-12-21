@@ -10,13 +10,19 @@ import zio.http.*
   *   - `Authorization: Bearer test_token_<login>` (API and WebSocket tests), or
   *   - a `test_user=<login>` cookie (browser tests)
   *
-  * signs the request in as GitHub user `<login>`, with email `<login>@test.example`. Anything else
-  * is a request from nobody. Identity headers a test sends itself are dropped, as the host drops
+  * signs the request in as GitHub user `<login>`, with email `<login>@test.example`, granted
+  * OpenSpaces unless the login starts with "pending", and a site admin if it's one of [[Admins]].
+  * Anything else is a request from nobody. Identity headers a test sends itself are dropped, as the host drops
   * them.
   */
 object TestGate:
   val TokenPrefix = "test_token_"
   val UserCookie  = "test_user"
+  val Admins      = Set("boss", "preview", "admin")
+
+  def accessOf(login: String): co.wtf.openspaces.auth.Access =
+    val admin = Admins.contains(login)
+    co.wtf.openspaces.auth.Access(granted = admin || !login.toLowerCase.startsWith("pending"), admin = admin)
 
   def loginOf(request: Request): Option[String] =
     request.headers.get("Authorization").map(_.trim)
@@ -27,7 +33,9 @@ object TestGate:
 
   def claim(request: Request): Request =
     loginOf(request) match
-      case Some(login) => SignedInUser.claim(request, s"$login@test.example", Some(login))
+      case Some(login) =>
+        val access = accessOf(login)
+        SignedInUser.claim(request, s"$login@test.example", Some(login), granted = access.granted, admin = access.admin)
       case None        => SignedInUser.stripClaims(request)
 
   def apply(routes: Routes[Any, Response]): Routes[Any, Response] =
