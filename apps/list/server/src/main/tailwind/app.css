@@ -9,6 +9,19 @@
   :root:where(:not([data-theme='light'])) { --accent: #9bdeb9; }
 }
 
-.row { display: flex; gap: 0.5rem; }
-.row input { flex: 1; }
-.list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+/* Room under the list for the add bar, which stays at the bottom in thumb reach. */
+.list-main { padding-bottom: calc(6.5rem + var(--safe-bottom)); }
+.add-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 0.5rem;
+  max-width: 36rem; margin: 0 auto; padding: 0.6rem 1rem calc(0.6rem + var(--safe-bottom));
+  background: var(--bg); border-top: 1px solid var(--line); }
+.add-bar input { border-radius: 999px; padding-left: 1rem; }
+/* Undo sits just above the add bar. */
+.undo-host { bottom: calc(4.6rem + var(--safe-bottom)); }
+
+/* The list's name is the way to the other lists. */
+.list-switch { display: inline-flex; align-items: center; gap: 0.35rem; min-height: var(--tap); padding: 0; border: 0;
+  background: none; color: var(--fg); font: inherit; font-size: 1.5rem; font-weight: 700; cursor: pointer; }
+.list-switch-caret { font-size: 0.9rem; color: var(--muted); }
+.list-pick { display: flex; justify-content: space-between; align-items: center; min-height: var(--tap); padding: 0 0.25rem;
+  border: 0; border-top: 1px solid var(--line); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; width: 100%; }
+.list-pick[aria-current='page'] { font-weight: 700; color: var(--accent); }

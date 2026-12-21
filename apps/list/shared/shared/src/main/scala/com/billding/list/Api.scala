@@ -1,0 +1,66 @@
+package com.billding.list
+
+import zio.json.*
+
+/** What List's server and page say to each other. The server does the thinking (parsing, adding
+  * up, sections, order, display text); the page draws a [[ListView]] as it comes.
+  *
+  * Ids for new things (pieces, lists, trips) are made on the phone, so sending one twice does
+  * nothing extra: a write can be replayed safely (the Outbox will rely on it).
+  */
+object Api:
+  /** The fixed sections, in the order a store walk usually goes. */
+  val Sections: List[String] = List(
+    "Produce", "Bakery", "Meat & Seafood", "Dairy & Eggs", "Frozen", "Pantry", "Snacks", "Beverages",
+    "Household", "Personal care", "Other",
+  )
+
+  /** The Groceries list's id: always there, never renamed, archived or deleted. */
+  val GroceriesId = "groceries"
+
+  val MaxText   = 200
+  val MaxPieces = 100
+
+  /** A list as the picker shows it. `open` counts what's still to get. */
+  final case class ListSummary(id: String, name: String, groceries: Boolean, archived: Boolean, open: Int) derives JsonCodec
+
+  /** One row, ready to draw: `detail` is "3 cups · Lasagna · Ana", already joined. */
+  final case class Row(
+    id: String,
+    name: String,
+    amountText: String,
+    detail: String,
+    sources: List[String],
+    addedBy: String,
+    note: String,
+    section: String,
+    checked: Boolean,
+  ) derives JsonCodec
+
+  final case class SectionView(name: String, rows: List[Row]) derives JsonCodec
+
+  final case class Trip(id: String, store: Option[String], startedBy: String, startedAt: String) derives JsonCodec
+
+  /** A whole list, sections in order, rows in order. `checked` counts the ticked rows. */
+  final case class ListView(list: ListSummary, sections: List[SectionView], trip: Option[Trip], checked: Int) derives JsonCodec
+
+  /** One piece of what was typed ("2 cups flour"), with an id made on the phone. */
+  final case class Piece(id: String, text: String) derives JsonCodec
+  final case class AddItems(pieces: List[Piece]) derives JsonCodec
+
+  /** Only the fields given change. A new section is remembered for the item's name. */
+  final case class ItemEdit(name: Option[String] = None, note: Option[String] = None, section: Option[String] = None) derives JsonCodec
+
+  final case class NewList(id: String, name: String) derives JsonCodec
+  final case class Rename(name: String) derives JsonCodec
+
+  final case class StartTrip(id: String, store: String) derives JsonCodec
+  final case class StoreName(name: String) derives JsonCodec
+
+  /** What Done shopping did, so the page can offer Undo. */
+  final case class Done(tripId: String, count: Int, view: ListView) derives JsonCodec
+
+  /** Pushed to open pages: which list changed, and what about it ("items", "trip", "lists",
+    * "everything"). The page fetches the list again.
+    */
+  final case class Changed(list: String, what: String) derives JsonCodec
