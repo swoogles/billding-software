@@ -267,6 +267,10 @@ Experiments beyond this list (other redesigns, new integrations) go on their own
 
 (Things only Bill can do. Add them here as you find them.)
 
+- **Siri Shortcut:** on your iPhone, follow list.family.billdingsoftware.com/siri to build "Add to groceries" (Settings → Siri & Shortcuts → make your key), check "Hey Siri, add to groceries" and the share sheet, then share the Shortcut as an iCloud link (it holds no key; each person pastes their own) so it can go on the /siri page. The iOS menu names on that page were written without an iPhone to check them.
+- **Claude writes:** re-authorize the root MCP connection and tick "Add to family lists", then try "add what we need for tacos".
+- **Real-phone checks:** the heads-up push (turn it on in List Settings on two phones, Start shopping on one), the Home Screen badge (iOS needs the app installed and notifications allowed), swipes, and the share target on Android.
+
 ## Status
 
 - 2026-12-21 01:05 — Plan written. Nothing built yet.
@@ -285,3 +289,4 @@ Experiments beyond this list (other redesigns, new integrations) go on their own
 - 2026-12-21 — Phase 2 #5 shipped 0127a7b: `Pwa.badge` (unchecked Groceries count), `WebApp.shortcuts` (Add to Groceries, Start shopping), Router view transitions for every Router app, `Pwa.Keyboard` keeps bottom bars above the keyboard for every app, optimistic recipe-removal Undo. Real iPhone badge/keyboard and Android shortcuts not verified.
 - 2026-12-21 — Phase 2 #6 shipped 90ead4b: grocery mode default (no picker, swipe right to check / left to remove with Undo — generic `Checklist` swipe option); per-person "Show all my lists" (UserDoc) → overview of list cards; list kinds drawn by the server: shopping (grocery behavior; old custom lists migrated to it), packing (Uncheck all), gifts ("Ana: scarf" groups by person), to-do (typed order, done fold). Fly deploy ✓. Real-finger swipes on iPhone not verified.
 - 2026-12-21 — Usage limit hit mid Phase 2 #1 (Siri); resumed after the 09:00 reset.
+- 2026-12-21 — Phase 2 #1 shipped 3dc691f: Siri/Shortcuts add via a per-person add-only key (SHA-256 stored, shown once, revocable) at `POST /shortcut/add` (List's only `publicPaths` route; unauthenticated → 401, checked in production), grant re-checked per use, 30/min; dictated "milk and eggs" splits; /siri setup page. Fly deploy ✓.
