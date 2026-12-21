@@ -17,7 +17,10 @@ object Content:
     case Saying(text: String, by: String, date: String)
     case Recipe(title: String, ingredients: List[String])
     case Nothing
-  final case class Glance(date: String, lunch: Option[Lunch], bus: Option[Bus], dance: Dance, groceries: Option[Groceries])
+  /** The coming days that have something on them: each day's label, then (time, title) per event. */
+  final case class Calendar(days: List[(String, List[(String, String)])])
+  /** `calendar` is None when no calendar is connected (the glance keeps its four squares). */
+  final case class Glance(date: String, lunch: Option[Lunch], bus: Option[Bus], dance: Dance, groceries: Option[Groceries], calendar: Option[Calendar] = None)
 
 /** Draws screens for the TRMNL OG: 800x480, black and white (1-bit PNG works on every firmware and
   * stays far under the device's 90 KB limit). Text is Liberation Sans, which ships inside PDFBox,
@@ -138,47 +141,96 @@ object Draw:
   def glance(c: Content.Glance): BufferedImage =
     val (img, g) = canvas()
     bar(g, c.date, "Family glance")
-    val colW = (Width - Margin * 3) / 2
     val top = BarHeight + 18
+    val bottom = Height - 18
     val mid = top + (Height - top) / 2
-    val (l, r) = (Margin, Margin * 2 + colW)
-    g.fillRect(Width / 2 - 1, top, 2, Height - top - 18)
-    g.fillRect(Margin, mid - 10, colW, 2); g.fillRect(r, mid - 10, colW, 2)
-
-    // Lunch, top left.
-    val ly = label(g, c.lunch.fold("Lunch")(x => s"Lunch · ${x.day}"), l, top)
-    c.lunch match
-      case None                    => text(g, "No menu yet.", l, ly, colW, 22, bottom = mid - 16)
-      case Some(x) if x.noSchool   => text(g, x.note.fold("No school")(n => s"No school: $n"), l, ly, colW, 26, bold = true, bottom = mid - 16)
-      case Some(x)                 => text(g, x.items.mkString(", "), l, ly, colW, 24, bottom = mid - 16)
-
-    // Bus, top right.
-    val by = label(g, c.bus.fold("Next bus")(b => s"Bus to ${b.to}"), r, top)
-    c.bus.flatMap(_.trips.headOption) match
-      case None => text(g, "No buses found.", r, by, colW, 22, bottom = mid - 16)
-      case Some((time, in)) =>
-        g.setFont(font(44, bold = true)); str(g, time, r, by + 42)
-        val rest = c.bus.toList.flatMap(_.trips.drop(1).take(2).map(_._1))
-        text(g, (s"in ${minutes(in)}" :: Option.when(rest.nonEmpty)("then " + rest.mkString(", ")).toList).mkString(" · "), r, by + 52, colW, 20, bottom = mid - 16)
-
-    // Dance, bottom left.
-    val dy = label(g, "Move the Butte", l, mid)
-    val dy2 = c.dance.show.fold(dy) { (title, days) =>
-      g.setFont(font(44, bold = true)); str(g, days.toString, l, dy + 42)
-      val w = g.getFontMetrics.stringWidth(days.toString)
-      text(g, s"${if days == 1 then "day" else "days"} to $title", l + w + 10, dy + 14, colW - w - 10, 20, maxLines = 2)
-      dy + 54
-    }
-    c.dance.next.foreach((title, when, place) => text(g, s"Next: $title, $when · $place", l, dy2, colW, 19, bottom = Height - 18))
-    if c.dance.next.isEmpty && c.dance.show.isEmpty then text(g, "The season's done.", l, dy, colW, 22)
-
-    // Groceries, bottom right.
-    val gy = label(g, c.groceries.fold("Groceries")(x => s"Groceries · ${x.count}"), r, mid)
-    c.groceries match
-      case None                          => text(g, "List isn't reachable.", r, gy, colW, 22)
-      case Some(x) if x.count == 0       => text(g, "Nothing to buy.", r, gy, colW, 22)
-      case Some(x)                       => text(g, x.sections.flatMap(_._2).mkString(", "), r, gy, colW, 21, bottom = Height - 18)
+    c.calendar match
+      case None =>
+        // Four squares: lunch and bus on top, dance and groceries below.
+        val colW = (Width - Margin * 3) / 2
+        val (l, r) = (Margin, Margin * 2 + colW)
+        g.fillRect(Width / 2 - 1, top, 2, Height - top - 18)
+        g.fillRect(l, mid - 10, colW, 2); g.fillRect(r, mid - 10, colW, 2)
+        lunchCell(g, c.lunch, l, top, colW, mid - 16)
+        busCell(g, c.bus, r, top, colW, mid - 16)
+        danceCell(g, c.dance, l, mid, colW, bottom)
+        groceriesCell(g, c.groceries, r, mid, colW, bottom)
+      case Some(cal) =>
+        // The calendar down the left, the other four in two columns beside it.
+        val colW = (Width - Margin * 4) / 3
+        val (x1, x2, x3) = (Margin, Margin * 2 + colW, Margin * 3 + colW * 2)
+        g.fillRect(x2 - Margin / 2 - 1, top, 2, Height - top - 18)
+        g.fillRect(x3 - Margin / 2 - 1, top, 2, Height - top - 18)
+        g.fillRect(x2, mid - 10, colW, 2); g.fillRect(x3, mid - 10, colW, 2)
+        calendarCell(g, cal, x1, top, colW, bottom)
+        lunchCell(g, c.lunch, x2, top, colW, mid - 16)
+        danceCell(g, c.dance, x2, mid, colW, bottom)
+        busCell(g, c.bus, x3, top, colW, mid - 16)
+        groceriesCell(g, c.groceries, x3, mid, colW, bottom)
     done(img, g)
+
+  private def calendarCell(g: Graphics2D, cal: Content.Calendar, x: Int, top: Int, w: Int, bottom: Int): Unit =
+    val y0 = label(g, "Calendar", x, top)
+    if cal.days.isEmpty then text(g, "Nothing on the calendar this week.", x, y0, w, 20, bottom = bottom)
+    else
+      val timeW = 62
+      val f = font(18)
+      val lineH = g.getFontMetrics(f).getHeight
+      var y = y0
+      val rows = cal.days.iterator
+      var full = false
+      var hidden = 0
+      while rows.hasNext && !full do
+        val (day, events) = rows.next()
+        // A day's heading needs room for itself and at least one event under it.
+        if y + 24 + lineH > bottom then { full = true; hidden += events.size }
+        else
+          g.setFont(font(18, bold = true)); str(g, day, x, y + 17)
+          y += 24
+          events.foreach { (time, title) =>
+            if full || y + lineH > bottom then { full = true; hidden += 1 }
+            else
+              g.setFont(font(16)); str(g, time, x, y + g.getFontMetrics.getAscent + 1)
+              y = text(g, title, x + timeW, y, w - timeW, 18, maxLines = 2, bottom = bottom)
+          }
+          y += 6
+      hidden += rows.map(_._2.size).sum
+      if hidden > 0 then
+        g.setFont(font(15, bold = true)); right(g, s"+$hidden more", x + w, bottom + 12)
+
+  private def lunchCell(g: Graphics2D, lunch: Option[Content.Lunch], x: Int, top: Int, w: Int, bottom: Int): Unit =
+    val y = label(g, lunch.fold("Lunch")(l => s"Lunch · ${l.day}"), x, top)
+    lunch match
+      case None                  => text(g, "No menu yet.", x, y, w, 22, bottom = bottom)
+      case Some(l) if l.noSchool => text(g, l.note.fold("No school")(n => s"No school: $n"), x, y, w, 26, bold = true, bottom = bottom)
+      case Some(l)               => text(g, l.items.mkString(", "), x, y, w, if w < 300 then 20 else 24, bottom = bottom)
+
+  private def busCell(g: Graphics2D, bus: Option[Content.Bus], x: Int, top: Int, w: Int, bottom: Int): Unit =
+    val y = label(g, bus.fold("Next bus")(b => if w < 300 then "Next bus" else s"Bus to ${b.to}"), x, top)
+    bus.flatMap(_.trips.headOption) match
+      case None => text(g, "No buses found.", x, y, w, 22, bottom = bottom)
+      case Some((time, in)) =>
+        g.setFont(font(if w < 300 then 40 else 44, bold = true)); str(g, time, x, y + 42)
+        val rest = bus.toList.flatMap(_.trips.drop(1).take(2).map(_._1))
+        text(g, (s"in ${minutes(in)}" :: Option.when(rest.nonEmpty)("then " + rest.mkString(", ")).toList).mkString(" · "), x, y + 52, w, 20, bottom = bottom)
+
+  private def danceCell(g: Graphics2D, dance: Content.Dance, x: Int, top: Int, w: Int, bottom: Int): Unit =
+    val y = label(g, "Move the Butte", x, top)
+    val y2 = dance.show.fold(y) { (title, days) =>
+      g.setFont(font(44, bold = true)); str(g, days.toString, x, y + 42)
+      val dw = g.getFontMetrics.stringWidth(days.toString)
+      val below = text(g, s"${if days == 1 then "day" else "days"} to $title", x + dw + 10, y + 14, w - dw - 10, 20, maxLines = 2)
+      math.max(y + 54, below + 6)
+    }
+    dance.next.foreach((title, when, place) => text(g, s"Next: $title, $when · $place", x, y2, w, if w < 300 then 18 else 19, bottom = bottom))
+    if dance.next.isEmpty && dance.show.isEmpty then text(g, "The season's done.", x, y, w, 22)
+
+  private def groceriesCell(g: Graphics2D, groceries: Option[Content.Groceries], x: Int, top: Int, w: Int, bottom: Int): Unit =
+    val y = label(g, groceries.fold("Groceries")(gr => s"Groceries · ${gr.count}"), x, top)
+    groceries match
+      case None                     => text(g, "List isn't reachable.", x, y, w, 22)
+      case Some(gr) if gr.count == 0 => text(g, "Nothing to buy.", x, y, w, 22)
+      case Some(gr)                 => text(g, gr.sections.flatMap(_._2).mkString(", "), x, y, w, if w < 300 then 19 else 21, bottom = bottom)
 
   def groceries(c: Option[Content.Groceries], date: String): BufferedImage =
     val (img, g) = canvas()

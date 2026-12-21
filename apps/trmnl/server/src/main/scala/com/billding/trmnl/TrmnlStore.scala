@@ -130,6 +130,26 @@ final class TrmnlStore(ds: DataSource):
       u.executeUpdate(): Unit
     }
 
+  /** The family calendar's iCal address, if one was added. */
+  def calendarUrl: Task[Option[String]] =
+    db("calendar-url") { c =>
+      val rs = c.createStatement().executeQuery("SELECT calendar_url FROM settings WHERE id = 1")
+      if rs.next() then Option(rs.getString(1)) else None
+    }
+
+  def saveCalendarUrl(url: Option[String], by: String): Task[Unit] =
+    config.flatMap { current =>
+      db("save-calendar-url") { c =>
+        val u = c.prepareStatement(
+          """INSERT INTO settings (id, config, calendar_url, updated_by) VALUES (1, ?::jsonb, ?, ?)
+            |ON CONFLICT (id) DO UPDATE SET calendar_url = EXCLUDED.calendar_url,
+            |  updated_by = EXCLUDED.updated_by, updated_at = now()""".stripMargin
+        )
+        u.setString(1, current.toJson); u.setString(2, url.orNull); u.setString(3, by)
+        u.executeUpdate(): Unit
+      }
+    }
+
   def messagePhoto: Task[Option[Array[Byte]]] =
     db("message-photo") { c =>
       val rs = c.createStatement().executeQuery("SELECT message_photo FROM settings WHERE id = 1")

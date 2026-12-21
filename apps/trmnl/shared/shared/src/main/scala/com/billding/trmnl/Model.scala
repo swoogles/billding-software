@@ -71,8 +71,19 @@ final case class DeviceView(
   showing: Option[String],
 ) derives JsonCodec
 
-/** What the page loads: the settings, the displays, and the choices it offers. */
-final case class State(config: Lineup, devices: List[DeviceView], busStops: List[String], publicUrl: String) derives JsonCodec
+/** What the page loads: the settings, the displays, and the choices it offers. `calendar` says
+  * whether a calendar is connected (a short hint, never the private address itself).
+  */
+final case class State(
+  config: Lineup,
+  devices: List[DeviceView],
+  busStops: List[String],
+  publicUrl: String,
+  calendar: Option[String] = None,
+) derives JsonCodec
+
+/** A calendar's private iCal address, pasted on the page. */
+final case class CalendarLink(url: String) derives JsonCodec
 
 /** "Show this now" from the page: `mode` is "once", "hour" or "pin". */
 final case class ShowNow(screen: String, mode: String) derives JsonCodec

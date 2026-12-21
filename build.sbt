@@ -133,7 +133,7 @@ lazy val list = Apps.fullStack("list",
 // apps in-process (read only), with Java2D and the Liberation Sans font that ships inside PDFBox.
 lazy val trmnl = Apps.fullStack("trmnl",
   serverDependsOnApps = Seq("list", "feasts", "cbbus", "school", "dance", "sayings"),
-  serverSettings = Seq(libraryDependencies += Deps.pdfbox),
+  serverSettings = Seq(libraryDependencies ++= Seq(Deps.pdfbox, Deps.ical4j)),
 )
 
 // ---------------------------------------------------------------------------------------------

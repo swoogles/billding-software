@@ -139,7 +139,33 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
     for
       config  <- store.config
       devices <- store.devices
-    yield ok(State(config, devices.map(_.view), CbBusTools.stopNames, publicUrl))
+      cal     <- store.calendarUrl
+    yield ok(State(config, devices.map(_.view), CbBusTools.stopNames, publicUrl, cal.map(Api.calendarHint)))
+
+  /** Connects a calendar, after checking that its feed can be read. */
+  private def saveCalendar(r: Request): Task[Response] =
+    for
+      by     <- me(r)
+      in     <- body[CalendarLink](r)
+      url    <- ZIO.fromEither(Agenda.normalize(in.url)).catchAll(refuse(Status.BadRequest, _))
+      text   <- Agenda.fetch(url).catchAll(e =>
+                  ZIO.logWarning(s"TRMNL calendar check failed: ${e.getMessage}") @@ ZIOAspect.annotated("stage", "trmnl-calendar-check") *>
+                    refuse(Status.BadRequest, "That calendar address didn't answer. Copy the secret iCal address again."))
+      now    <- Clock.instant.map(_.atZone(Zone))
+      _      <- ZIO.fromEither(Agenda.events(text, now, now.plusDays(1))).catchAll(refuse(Status.BadRequest, _))
+      _      <- store.saveCalendarUrl(Some(url), by)
+      _      <- screens.calendarChanged
+      _      <- ZIO.logInfo(s"TRMNL calendar connected by $by") @@ ZIOAspect.annotated("stage", "trmnl-calendar")
+      s      <- state
+    yield s
+
+  private def clearCalendar(r: Request): Task[Response] =
+    for
+      by <- me(r)
+      _  <- store.saveCalendarUrl(None, by)
+      _  <- screens.calendarChanged
+      s  <- state
+    yield s
 
   private def saveConfig(r: Request): Task[Response] =
     for
@@ -239,10 +265,17 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
       Method.DELETE / "api" / "show"   -> handler((r: Request) => handle("trmnl-show")(clearPin(r))),
       Method.POST / "api" / "message"  -> handler((r: Request) => handle("trmnl-message")(sendMessage(r))),
       Method.DELETE / "api" / "message" -> handler((r: Request) => handle("trmnl-message")(clearMessage(r))),
+      Method.PUT / "api" / "calendar"  -> handler((r: Request) => handle("trmnl-calendar")(saveCalendar(r))),
+      Method.DELETE / "api" / "calendar" -> handler((r: Request) => handle("trmnl-calendar")(clearCalendar(r))),
       Method.POST / "api" / "devices" / string("code") / "claim" -> handler((code: String, r: Request) => handle("trmnl-claim")(claim(code, r))),
       Method.DELETE / "api" / "devices" / string("code") -> handler((code: String, r: Request) => handle("trmnl-forget")(forget(code, r))),
       Method.GET / "api" / "preview" / string("screen") -> handler((id: String, _: Request) => handle("trmnl-preview")(preview(id))),
     ) ++ web.routes
+
+object Api:
+  /** Which calendar is connected, without the private part of its address. */
+  def calendarHint(url: String): String =
+    scala.util.Try(java.net.URI(url).getHost).toOption.filter(_ != null).getOrElse("a calendar")
 
 /** What /api/setup answers (the firmware reads these names). */
 final case class SetupReply(status: Int, api_key: String, friendly_id: String, image_url: String, message: String) derives JsonEncoder

@@ -37,6 +37,7 @@ object Deps {
     val llm4s        = "1.1.0"
     val jsoup        = "1.24.1"
     val pdfbox       = "3.0.8"
+    val ical4j       = "4.5.1"
     val squants      = "1.8.3"
     val scalatest    = "3.2.20"
   }
@@ -91,6 +92,8 @@ object Deps {
   /** HTML parsing, for recipe pages. */
   val jsoup = "org.jsoup" % "jsoup" % V.jsoup
   val pdfbox = "org.apache.pdfbox" % "pdfbox" % V.pdfbox
+  /** Reads iCal feeds, repeating events included (TRMNL's calendar). */
+  val ical4j = "org.mnode.ical4j" % "ical4j" % V.ical4j
 
   /** Jakarta Mail (SMTP), for the auth server's sign-in emails. */
   val angusMail = "org.eclipse.angus" % "angus-mail" % V.angusMail

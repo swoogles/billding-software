@@ -19,6 +19,8 @@ object Main:
   private val message = Var("")
   private val photo   = Var(Option.empty[String]) // a data URL, already made small on the phone
   private val sending = Var(false)
+  private val calUrl  = Var("")
+  private val linking = Var(false)
 
   private val Days = List(1 -> "M", 2 -> "T", 3 -> "W", 4 -> "T", 5 -> "F", 6 -> "S", 7 -> "S")
 
@@ -52,6 +54,7 @@ object Main:
         div(cls := "screens", Screen.values.toList.map(screenCard)),
       ),
       messageSection(s.config),
+      calendarSection(s),
       rotation(s),
     )
 
@@ -135,6 +138,46 @@ object Main:
           Http.post[Lineup]("/api/show", ShowNow(screen.id, mode.now()).toJson).foreach(changed))),
       ),
     )
+
+  // ---- Calendar ---------------------------------------------------------------------------
+
+  private def setState(r: Either[String, State]): Unit =
+    notice.report(r)
+    r.foreach(st => state.set(Some(Right(st))))
+    bust.update(_ + 1)
+
+  private def calendarSection(s: State): HtmlElement =
+    Section("Calendar")(
+      s.calendar match
+        case Some(where) =>
+          Card(
+            p(strong("Connected"), span(s" · $where")),
+            Text.muted("The family glance shows the week ahead down its left side."),
+            Actions(Button.quiet("Disconnect", onClick --> (_ =>
+              Dialog.confirm("Disconnect the calendar?", yes = "Disconnect", danger = true,
+                message = "The glance goes back to its four squares.")(
+                Http.delete[State]("/api/calendar").foreach(setState))))),
+          )
+        case None =>
+          div(
+            form(cls := "row",
+              onSubmit.preventDefault --> (_ => connectCalendar()),
+              input(typ := "url", placeholder := "Secret address in iCal format", autoComplete := "off",
+                controlled(value <-- calUrl, onInput.mapToValue --> calUrl)),
+              button(typ := "submit", cls := "button primary", disabled <-- linking.signal, "Connect"),
+            ),
+            Text.hint("In Google Calendar on a computer: Settings → your calendar → Integrate calendar → copy “Secret address in iCal format”. It's private, so it stays on the server and is never shown again."),
+          )
+    )
+
+  private def connectCalendar(): Unit =
+    if calUrl.now().trim.nonEmpty then
+      linking.set(true)
+      Http.put[State]("/api/calendar", CalendarLink(calUrl.now()).toJson).foreach { r =>
+        linking.set(false)
+        setState(r)
+        r.foreach { _ => calUrl.set(""); notice.ok("Connected. The glance shows it from the display's next wake.") }
+      }
 
   // ---- Quick message ----------------------------------------------------------------------
 

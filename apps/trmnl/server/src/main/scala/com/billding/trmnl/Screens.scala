@@ -40,6 +40,9 @@ final class Screens(store: TrmnlStore, publicUrl: String):
   private val Zone = ZoneId.of("America/Denver")
   private val Patience = 3.seconds
   private val funTurn = java.util.concurrent.atomic.AtomicInteger(0)
+  private val feed = AgendaCache()
+  /** The last feed read into events, so a wake doesn't expand every repeating event again. */
+  private val read = Unsafe.unsafe(implicit u => Ref.unsafe.make(Option.empty[(String, LocalDate, List[Agenda.Event])]))
 
   private def now: UIO[ZonedDateTime] = Clock.instant.map(_.atZone(Zone))
 
@@ -94,6 +97,29 @@ final class Screens(store: TrmnlStore, publicUrl: String):
       )))
     }
 
+  /** Forgets the cached feed (a new calendar was connected, or it was removed). */
+  def calendarChanged: UIO[Unit] = feed.clear *> read.set(None)
+
+  /** The week ahead from the family calendar, or None when none is connected (or it can't be read). */
+  def calendar(t: ZonedDateTime): UIO[Option[Content.Calendar]] =
+    store.calendarUrl.orElseSucceed(None).flatMap {
+      case None => ZIO.none
+      case Some(url) =>
+        quietly("calendar") {
+          for
+            text   <- feed.text(url)
+            day     = t.toLocalDate
+            have   <- read.get
+            events <- have match
+              case Some((body, d, evs)) if (body eq text) && d == day => ZIO.succeed(evs)
+              case _ =>
+                ZIO.attemptBlocking(Agenda.events(text, day.atStartOfDay(Zone), day.plusDays(8).atStartOfDay(Zone)))
+                  .flatMap(ZIO.fromEither(_).mapError(RuntimeException(_)))
+                  .tap(evs => read.set(Some((text, day, evs))))
+          yield Some(Agenda.days(events, t))
+        }
+    }
+
   /** A saying and a recipe take turns; if one has nothing, the other shows. */
   def fun: UIO[Content.Fun] =
     val saying = quietly("saying")(SayingsApp.founding.get(Patience).flatMap(_.fold(ZIO.none)(identity)).map(_.map { e =>
@@ -113,7 +139,7 @@ final class Screens(store: TrmnlStore, publicUrl: String):
       val date = dateLine(t)
       val drawn: UIO[java.awt.image.BufferedImage] = screen match
         case Screen.Glance =>
-          lunch(t).zipPar(groceries).map((l, g) => Draw.glance(Content.Glance(date, l, bus(config, t), dance(t), g)))
+          (lunch(t) <&> groceries <&> calendar(t)).map((l, g, cal) => Draw.glance(Content.Glance(date, l, bus(config, t), dance(t), g, cal)))
         case Screen.Groceries => groceries.map(Draw.groceries(_, date))
         case Screen.Bus       => ZIO.succeed(Draw.bus(bus(config, t), date))
         case Screen.Fun       => fun.map(Draw.fun(_, date))

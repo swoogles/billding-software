@@ -43,6 +43,70 @@ object TrmnlSpec extends ZIOSpecDefault:
     val bytes = Draw.png(img)
     snapshot(name, bytes).as(assertTrue(img.getWidth == 800, img.getHeight == 480, bytes.length < 90_000))
 
+  // A small Google-style feed: a weekly class with one week skipped and one moved, a cancelled
+  // meeting, a two-day all-day trip, a UTC event, and an event from last month.
+  private val Ics =
+    """BEGIN:VCALENDAR
+      |VERSION:2.0
+      |PRODID:-//Google Inc//Google Calendar 70.9054//EN
+      |BEGIN:VTIMEZONE
+      |TZID:America/Denver
+      |BEGIN:STANDARD
+      |DTSTART:19701101T020000
+      |TZOFFSETFROM:-0600
+      |TZOFFSETTO:-0700
+      |RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
+      |END:STANDARD
+      |BEGIN:DAYLIGHT
+      |DTSTART:19700308T020000
+      |TZOFFSETFROM:-0700
+      |TZOFFSETTO:-0600
+      |RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
+      |END:DAYLIGHT
+      |END:VTIMEZONE
+      |BEGIN:VEVENT
+      |UID:class@example
+      |SUMMARY:Piano lesson
+      |DTSTART;TZID=America/Denver:20261103T160000
+      |DTEND;TZID=America/Denver:20261103T170000
+      |RRULE:FREQ=WEEKLY;BYDAY=TU,TH
+      |EXDATE;TZID=America/Denver:20261224T160000
+      |END:VEVENT
+      |BEGIN:VEVENT
+      |UID:class@example
+      |RECURRENCE-ID;TZID=America/Denver:20261222T160000
+      |SUMMARY:Piano lesson (moved)
+      |DTSTART;TZID=America/Denver:20261222T180000
+      |DTEND;TZID=America/Denver:20261222T190000
+      |END:VEVENT
+      |BEGIN:VEVENT
+      |UID:meeting@example
+      |SUMMARY:Cancelled meeting
+      |STATUS:CANCELLED
+      |DTSTART:20261221T200000Z
+      |DTEND:20261221T210000Z
+      |END:VEVENT
+      |BEGIN:VEVENT
+      |UID:trip@example
+      |SUMMARY:Ski trip
+      |DTSTART;VALUE=DATE:20261226
+      |DTEND;VALUE=DATE:20261228
+      |END:VEVENT
+      |BEGIN:VEVENT
+      |UID:call@example
+      |SUMMARY:Call Grandma
+      |DTSTART:20261221T190000Z
+      |DTEND:20261221T193000Z
+      |END:VEVENT
+      |BEGIN:VEVENT
+      |UID:old@example
+      |SUMMARY:Last month
+      |DTSTART:20261115T190000Z
+      |DTEND:20261115T193000Z
+      |END:VEVENT
+      |END:VCALENDAR
+      |""".stripMargin.replace("\n", "\r\n")
+
   def spec = suite("TRMNL")(
     suite("rotation")(
       test("goes round the screens allowed now, skipping ones out of their hours") {
@@ -94,6 +158,21 @@ object TrmnlSpec extends ZIOSpecDefault:
           Some(Content.Groceries(List("Produce" -> List("Bananas", "Yellow onion (2)", "Spinach"), "Dairy" -> List("Milk (1 gal)", "Butter")))),
         )))
       },
+      test("the family glance with the calendar") {
+        val cal = Agenda.days(Agenda.events(Ics, at(21, 0), at(29, 0)).toOption.get, at(21, 9))
+        checkPicture("glance-calendar", Draw.glance(Content.Glance(
+          "Monday, December 21",
+          Some(Content.Lunch("Today", List("Chicken tenders", "Mashed potatoes", "Green beans", "Apple slices"), false, None)),
+          Some(Content.Bus("Four Way", "Mountaineer Square", List("7:15 AM" -> 12, "7:45 AM" -> 42, "8:15 AM" -> 72))),
+          Content.Dance(Some(("Uprising rehearsal", "Sun Dec 28, 5:30 PM", "Gunnison Arts Center")), Some("Move the Butte", 54L)),
+          Some(Content.Groceries(List("Produce" -> List("Bananas", "Yellow onion (2)", "Spinach"), "Dairy" -> List("Milk (1 gal)", "Butter")))),
+          Some(cal),
+        )))
+      },
+      test("a busy calendar runs out of room gracefully") {
+        val busy = Content.Calendar((0 until 5).toList.map(d => s"Day $d" -> (0 until 4).toList.map(i => s"${i + 8}a" -> s"Something with a fairly long name number $i")))
+        checkPicture("glance-calendar-busy", Draw.glance(Content.Glance("Monday, December 21", None, None, Content.Dance(None, None), None, Some(busy))))
+      },
       test("the glance with nothing to show") {
         checkPicture("glance-empty", Draw.glance(Content.Glance("Saturday, July 4", None, None, Content.Dance(None, None), None)))
       },
@@ -122,6 +201,39 @@ object TrmnlSpec extends ZIOSpecDefault:
           b <- checkPicture("message-photo", Draw.message("Snow day!", Some(dithered), "x"))
           c <- checkPicture("claim", Draw.claim("K7PX2Q", "trmnl.billdingsoftware.com"))
         yield a && b && c
+      },
+    ),
+    suite("calendar")(
+      test("reads a feed: repeats, a skipped week, a moved occurrence, cancellations, all-day spans") {
+        val from = at(21, 0)
+        val events = Agenda.events(Ics, from, from.plusDays(10)).toOption.get
+        def on(title: String) = events.filter(_.title == title).map(e => e.start.toLocalDate.getDayOfMonth -> e.start.getHour)
+        assertTrue(
+          on("Piano lesson") == List(29 -> 16), // Tue 22 moved, Thu 24 skipped, then Tue 29 (window ends as the 31st starts)
+          on("Piano lesson (moved)") == List(22 -> 18),
+          on("Cancelled meeting").isEmpty,
+          on("Last month").isEmpty,
+          on("Call Grandma") == List(21 -> 12), // 19:00 UTC is noon in Denver
+          events.exists(e => e.title == "Ski trip" && e.allDay),
+        )
+      },
+      test("groups the week for the screen, dropping what's over") {
+        val now = at(21, 13) // after the noon call
+        val cal = Agenda.days(Agenda.events(Ics, at(21, 0), at(29, 0)).toOption.get, now)
+        assertTrue(
+          cal.days.map(_._1) == List("Tomorrow", "Saturday, Dec 26", "Sunday, Dec 27"),
+          cal.days.head._2 == List("6p" -> "Piano lesson (moved)"),
+          cal.days(1)._2 == List("All day" -> "Ski trip"), cal.days(2)._2 == List("All day" -> "Ski trip"),
+        )
+      },
+      test("a feed that isn't iCal is refused, and only https (or webcal) addresses are taken") {
+        assertTrue(
+          Agenda.events("<html>nope</html>", at(21, 0), at(22, 0)).isLeft,
+          Agenda.normalize("webcal://calendar.google.com/x/basic.ics") == Right("https://calendar.google.com/x/basic.ics"),
+          Agenda.normalize("http://calendar.google.com/x/basic.ics").isLeft,
+          Agenda.normalize("not a url").isLeft,
+          Api.calendarHint("https://calendar.google.com/calendar/ical/someone%40gmail.com/private-abc/basic.ics") == "calendar.google.com",
+        )
       },
     ),
     test("the bus screen reads cb-bus's timetable") {
@@ -180,6 +292,8 @@ object TrmnlSpec extends ZIOSpecDefault:
           preview <- call(r, Method.GET, "/api/preview/message.png", as)
           gone    <- call(r, Method.DELETE, "/api/message", as)
           glance  <- call(r, Method.GET, "/api/preview/glance.png", as)
+          badCal  <- call(r, Method.PUT, "/api/calendar", as, CalendarLink("http://example.com/cal.ics").toJson)
+          noCal   <- call(r, Method.DELETE, "/api/calendar", as)
           nobody  <- call(r, Method.PUT, "/api/config", None, Lineup().toJson)
         yield
           def settings(c: Chunk[Byte]) = text(c).fromJson[Lineup].toOption.get
@@ -193,6 +307,8 @@ object TrmnlSpec extends ZIOSpecDefault:
             preview._1 == Status.Ok, image(preview._2.toArray).getHeight == 480,
             settings(gone._2).message.isEmpty, settings(gone._2).pin.isEmpty,
             glance._1 == Status.Ok,
+            badCal._1 == Status.BadRequest,
+            noCal._1 == Status.Ok, field(noCal._2, "calendar").isEmpty,
             nobody._1 == Status.Unauthorized,
           )
       })
