@@ -4,7 +4,7 @@ import org.scalajs.linker.interface.ModuleKind
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport.*
 import sbtcrossproject.{CrossProject, CrossType}
-import sbtcrossproject.CrossPlugin.autoImport.{JVMCrossProjectOps, JVMPlatform}
+import sbtcrossproject.CrossPlugin.autoImport.{JVMCrossProjectOps, JVMPlatform, toCrossClasspathDependency}
 import scalajscrossproject.ScalaJSCrossPlugin.autoImport.*
 import scalajscrossproject.ScalaJSCrossPlugin.autoImport.JSCrossProjectOps
 import com.jamesward.tailwind4s.sbt.Tailwind4sPlugin
@@ -45,21 +45,25 @@ object Apps {
     * that theme when the client compiles.
     *
     * `serverDependsOn` names the platform pieces beyond the standard ones (platformLlm,
-    * platformMail), so which apps use them stays visible in build.sbt. `serverDependsOnApps` names
-    * other apps whose servers this one calls in-process (Feasts calls List's Groceries), by app
-    * name, so build.sbt needn't refer to an app defined further down.
+    * platformMail), so which apps use them stays visible in build.sbt; `sharedDependsOn` does the
+    * same for `shared/` (platformCookbook). `serverDependsOnApps` names other apps whose servers
+    * this one calls in-process (Feasts calls List's Groceries). They're lazy vals, so their order in
+    * build.sbt doesn't matter, but two apps can't name each other: that's a cycle sbt can't load.
     */
   def fullStack(
       app: String,
       serverDependsOn: Seq[Project] = Nil,
-      serverDependsOnApps: Seq[String] = Nil,
+      sharedDependsOn: Seq[CrossProject] = Nil,
+      serverDependsOnApps: Seq[FullStack] = Nil,
       serverSettings: Seq[Setting[?]] = Nil,
       clientSettings: Seq[Setting[?]] = Nil,
       sharedSettings: Seq[Setting[?]] = Nil,
       sharedJsSettings: Seq[Setting[?]] = Nil,
   ): FullStack = {
     def has(dir: String) = file(s"apps/$app/$dir").isDirectory
-    val sharedProject = Option.when(has("shared"))(shared(app).settings(sharedSettings*).jsSettings(sharedJsSettings*))
+    val sharedProject = Option.when(has("shared"))(
+      sharedDependsOn.foldLeft(shared(app))((p, lib) => p.dependsOn(lib)).settings(sharedSettings*).jsSettings(sharedJsSettings*)
+    )
     val clientProject = client(app, sharedProject.toSeq*).settings(clientSettings*)
     val view = Option.when(has("agentview"))(
       browser(s"${app}Agentview", s"apps/$app/agentview")
@@ -67,7 +71,7 @@ object Apps {
         // A classic script, not an ES module, so a sandboxed view can load it without CORS.
         .settings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)))
     )
-    val serverProject = (serverDependsOn.map(_.id) ++ serverDependsOnApps.map(a => s"${a}Server"))
+    val serverProject = (serverDependsOn ++ serverDependsOnApps.map(_.server)).map(_.id)
       .foldLeft(server(app, clientProject, sharedProject.toSeq*))((p, dep) => p.dependsOn(ClasspathDependency(LocalProject(dep), None)))
       .settings(view.toSeq.map(v => serve(v, s"$app/agentview.js"))*)
       .settings(serverSettings*)
@@ -154,6 +158,16 @@ object Apps {
           Deps.neotype, Deps.neotypeZioJson, Deps.neotypeZioSchema,
         ),
       )
+      .jsSettings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)))
+
+  /** Plain code the server and the browser share, outside any app (platform/cookbook): `shared/`,
+    * `jvm/` and `js/` under `dir`, with nothing beyond the build's defaults.
+    */
+  def sharedLibrary(lib: String, dir: File): CrossProject =
+    CrossProject(s"platform${lib.capitalize}", dir)(JSPlatform, JVMPlatform)
+      .crossType(CrossType.Full)
+      .build()
+      .settings(name := s"platform-$lib")
       .jsSettings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)))
 
   /** A server's resource generators for the bundles it serves, each at a path on its classpath:

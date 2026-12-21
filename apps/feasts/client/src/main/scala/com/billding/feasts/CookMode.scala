@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredients
 import com.billding.platform.client.Storage
 
 import com.raquo.laminar.api.L.{*, given}

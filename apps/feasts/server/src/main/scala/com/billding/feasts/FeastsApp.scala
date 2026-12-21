@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredients
 import com.billding.platform.llm.{LlmError, Need, Tier, llm}
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Running, SignedInUser}

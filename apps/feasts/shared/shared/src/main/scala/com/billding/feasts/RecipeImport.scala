@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.{Ingredient, Units, Amounts}
 import zio.json.*
 import zio.json.ast.Json
 

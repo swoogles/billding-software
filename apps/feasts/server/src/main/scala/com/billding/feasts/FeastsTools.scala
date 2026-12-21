@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredients
 import com.billding.platform.hosting.AppTool
 import com.billding.platform.hosting.AppTool.Field
 import java.net.{URI, URLEncoder}

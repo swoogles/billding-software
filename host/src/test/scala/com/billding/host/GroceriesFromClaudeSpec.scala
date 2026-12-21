@@ -1,6 +1,7 @@
 package com.billding.host
 
-import com.billding.feasts.{Api as FeastsApi, FeastsApp, Ingredient, RecipeDraft, RecipeStore}
+import com.billding.cookbook.Ingredient
+import com.billding.feasts.{Api as FeastsApi, FeastsApp, RecipeDraft, RecipeStore}
 import com.billding.list.{Groceries, ListApi, ListApp, ListStore}
 import com.billding.list.Api.Changed
 import com.billding.platform.auth.*

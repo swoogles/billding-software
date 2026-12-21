@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.{Ingredient, Ingredients, Units, Amounts}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 

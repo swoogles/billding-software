@@ -47,6 +47,10 @@ lazy val platformPush = (project in file("platform/push"))
 lazy val platformMail = (project in file("platform/mail"))
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.angusMail))
 
+// Units, amounts and ingredient lines the way a cookbook writes them, in the browser and on the
+// server: Feasts' recipes and List's shopping lists read them alike.
+lazy val platformCookbook = Apps.sharedLibrary("cookbook", file("platform/cookbook"))
+
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))
   .dependsOn(platformHosting, platformDb % "compile->compile;test->test", platformPwa, platformMail)
@@ -79,11 +83,11 @@ lazy val distributeddiscussion = Apps.fullStack("distributeddiscussion",
 lazy val sayings = Apps.fullStack("sayings")
 
 // Family Feasts: the family's recipes; Claude reads recipes from links and photos. Its server puts a
-// recipe's groceries on List's Groceries in-process (listServer, by name: `list` is defined below
-// and depends on feasts.shared, so naming the lazy val here would be a cycle).
+// recipe's groceries on List's Groceries in-process.
 lazy val feasts = Apps.fullStack("feasts",
+  sharedDependsOn = Seq(platformCookbook),
   serverDependsOn = Seq(platformLlm),
-  serverDependsOnApps = Seq("list"),
+  serverDependsOnApps = Seq(list),
   serverSettings = Seq(libraryDependencies += Deps.jsoup),
 )
 
@@ -120,19 +124,16 @@ lazy val dance = Apps.fullStack("dance")
 lazy val help = Apps.fullStack("help", serverDependsOn = Seq(platformPush), serverSettings = Seq(libraryDependencies += Deps.pdfbox))
 
 // List: the family's shopping lists, Groceries from Feasts and everything else by hand. Its server
-// reads ingredient lines with Feasts' parser (feastsShared) and adds up quantities with squants;
-// Feasts' server depends on listServer for Groceries, so the direction is
-// feastsShared <- listServer <- feastsServer. No .get: the Dockerfile loads the build once
-// with no apps/ folder (its dependency step), where feasts.shared is None.
+// reads ingredient lines the way Feasts does (platformCookbook) and adds up quantities with squants.
 lazy val list = Apps.fullStack("list",
-  serverDependsOn = feasts.shared.map(_.jvm).toSeq :+ platformPush,
+  serverDependsOn = Seq(platformCookbook.jvm, platformPush),
   serverSettings = Seq(libraryDependencies += Deps.squants),
 )
 
 // TRMNL: our own server for the TRMNL e-ink display. It draws its screens from the other family
 // apps in-process (read only), with Java2D and the Liberation Sans font that ships inside PDFBox.
 lazy val trmnl = Apps.fullStack("trmnl",
-  serverDependsOnApps = Seq("list", "feasts", "cbbus", "school", "dance", "sayings"),
+  serverDependsOnApps = Seq(list, feasts, cbbus, school, dance, sayings),
   serverSettings = Seq(libraryDependencies ++= Seq(Deps.pdfbox, Deps.ical4j)),
 )
 

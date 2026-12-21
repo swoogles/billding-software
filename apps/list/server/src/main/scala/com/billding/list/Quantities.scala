@@ -1,6 +1,6 @@
 package com.billding.list
 
-import com.billding.feasts.{Amounts, Units}
+import com.billding.cookbook.{Amounts, Units}
 import squants.mass.{Grams, Kilograms, MassUnit, Ounces, Pounds}
 import squants.space.{FluidOunces, Litres, Millilitres, Tablespoons, Teaspoons, UsCups, UsGallons, UsPints, UsQuarts, VolumeUnit}
 
@@ -44,7 +44,7 @@ object Quantities:
   final case class Part(amount: Option[Double], unit: Option[String])
 
   object Part:
-    /** A part read from text like "1 1/2 cups" or "2" (Feasts' amount and unit parsing). */
+    /** A part read from text like "1 1/2 cups" or "2" (platform/cookbook's amount and unit parsing). */
     def parse(text: String): Part =
       val words  = text.trim.split("\\s+").toList.filter(_.nonEmpty)
       val (a, u) = words.span(w => Amounts.parse(w).isDefined)

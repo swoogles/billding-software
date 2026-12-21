@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredient
 import com.billding.platform.db.Sql
 import zio.*
 import zio.json.*

@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredient
 import com.billding.list.{Groceries, ListApi, ListApp, ListStore}
 import com.billding.list.Api.{Changed, GroceriesId}
 import com.billding.platform.db.TestDatabase

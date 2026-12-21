@@ -1,4 +1,4 @@
-package com.billding.feasts
+package com.billding.cookbook
 
 import scala.scalajs.js
 

@@ -1,4 +1,4 @@
-package com.billding.feasts
+package com.billding.cookbook
 
 object Platform:
   /** Canonical decomposition, so accents can be stripped. */

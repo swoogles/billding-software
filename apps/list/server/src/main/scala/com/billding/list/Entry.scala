@@ -1,14 +1,14 @@
 package com.billding.list
 
-import com.billding.feasts.{Ingredients, Search}
+import com.billding.cookbook.{Ingredients, Text}
 
-/** One typed piece read the way Feasts reads an ingredient line: "2 cups flour" is 2, cup, flour.
+/** One typed piece read the way a recipe's ingredient line is read (platform/cookbook): "2 cups flour" is 2, cup, flour.
   * `key` is the name normalized (lowercase, no accents, singular), so "Eggs" and "egg" are one item.
   */
 final case class Entry(name: String, key: String, amount: Option[Double], unit: Option[String])
 
 object Entry:
-  /** Units Feasts' parser doesn't know but a shopping list often has ("2 gallons milk"). */
+  /** Units the cookbook parser doesn't know but a shopping list often has ("2 gallons milk"). */
   private val ShoppingUnits = Set(
     "gallon", "gallons", "gal", "quart", "quarts", "qt", "pint", "pints", "pt", "jar", "jars", "bag", "bags",
     "box", "boxes", "bottle", "bottles", "carton", "cartons", "pack", "packs", "loaf", "loaves", "dozen", "bar", "bars",
@@ -29,7 +29,7 @@ object Entry:
 
   /** "Ripe Tomatoes " is "ripe tomato": lowercase, accents dropped, spaces tidied, last word singular. */
   def key(name: String): String =
-    val words = Search.fold(name).replaceAll("[^\\p{L}\\p{N}&' ]", " ").trim.split("\\s+").toList.filter(_.nonEmpty)
+    val words = Text.fold(name).replaceAll("[^\\p{L}\\p{N}&' ]", " ").trim.split("\\s+").toList.filter(_.nonEmpty)
     words match
       case Nil => ""
       case ws  => (ws.init :+ singular(ws.last)).mkString(" ")

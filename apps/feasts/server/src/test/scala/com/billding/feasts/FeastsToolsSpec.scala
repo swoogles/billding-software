@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredient
 import com.billding.platform.hosting.AppTool
 import zio.*
 import zio.http.Method

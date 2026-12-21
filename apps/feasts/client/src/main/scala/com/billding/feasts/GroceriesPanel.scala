@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredients
 import com.billding.platform.client.{Button, Http, Toggle, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom

@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.cookbook.Ingredients
 import com.billding.platform.client.{AppBar, Cached, Http, Page, Pwa, Router}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
