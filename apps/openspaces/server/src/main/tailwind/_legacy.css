@@ -2163,6 +2163,5 @@ button {
     background: var(--color-white);
     gap: 0.5rem;
 }
-.Banner .bar-links { gap: 0.5rem; }
 .Banner .connection-indicator-dot { margin-left: 2px; }
 .Banner .SlackLinkButton--unlinked .SlackIcon { width: 20px; height: 20px; }
