@@ -2,7 +2,7 @@ package com.billding.sayings
 
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{AppBar, Dialog, Http, Page, Pwa}
+import com.billding.platform.client.{AppBar, Dialog, Http, Page, Pwa, Router}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -40,21 +40,26 @@ object Main:
     case Invited(token: String)
 
   private def viewOf(): View =
-    dom.window.location.pathname.split("/").toList.filter(_.nonEmpty) match
+    // An old link (#all, #settings, #family/<id>) still lands; main() rewrites it to the path.
+    val hash = dom.window.location.hash.stripPrefix("#").split("/").toList.filter(_.nonEmpty)
+    (if hash.nonEmpty then hash else Router.segments()) match
       case List("invite", token) => View.Invited(token)
-      case _ =>
-        dom.window.location.hash match
-          case "#all"                          => View.All
-          case "#settings"                     => View.Settings
-          case h if h.startsWith("#family/")   => View.Theirs(h.stripPrefix("#family/"))
-          case _                               => View.Home
+      case List("all")           => View.All
+      case List("settings")      => View.Settings
+      case List("family", id)    => View.Theirs(id)
+      case _                     => View.Home
 
-  private val view = Var(viewOf())
+  private val router = Router[View](viewOf, {
+    case View.Home          => "/"
+    case View.All           => "/all"
+    case View.Settings      => "/settings"
+    case View.Theirs(id)    => s"/family/${Router.encode(id)}"
+    case View.Invited(t)    => s"/invite/${Router.encode(t)}"
+  }, onChange = (_, to) => if to == View.All then loadAll())
 
-  private def goHome(): Unit =
-    if dom.window.location.pathname != "/" then dom.window.history.pushState(null, "", "/")
-    else dom.window.location.hash = ""
-    view.set(View.Home)
+  private def view = router
+
+  private def goHome(): Unit = router.go(View.Home)
 
   // ---- State ----
 
@@ -85,15 +90,11 @@ object Main:
   private val fileInputKey = Var(0)
 
   def main(args: Array[String]): Unit =
-    dom.window.addEventListener("hashchange", (_: dom.Event) => onView(viewOf()))
-    dom.window.addEventListener("popstate", (_: dom.Event) => onView(viewOf()))
+    if dom.window.location.hash.length > 1 then router.go(viewOf(), replace = true)
+    if router.now() == View.All then loadAll()
     loadMe()
     Pwa.Offline.register()
     Page.render(app)
-
-  private def onView(v: View): Unit =
-    view.set(v)
-    if v == View.All then loadAll()
 
   // ---- Talking to the server ----
 
@@ -306,7 +307,7 @@ object Main:
   private def header: HtmlElement =
     div(
       cls := "top",
-      h1(a(href := "#", child.text <-- family.map(_.fold("Sayings")(titleOf)))),
+      h1(router.link(View.Home, child.text <-- family.map(_.fold("Sayings")(titleOf)))),
       div(
         cls := "top-tools",
         child.maybe <-- me.signal.combineWith(family).map { (m, f) =>
@@ -318,7 +319,7 @@ object Main:
             )
           )
         },
-        a(href := "#settings", cls := "gear", aria.label := "Family settings", title := "Family settings", "⚙︎"),
+        router.link(View.Settings, cls := "gear", aria.label := "Family settings", title := "Family settings", "⚙︎"),
       ),
     )
 
@@ -332,15 +333,15 @@ object Main:
         button(cls := "button small", "Another", onClick --> (_ => loadRandom())),
       ),
       child <-- random.signal.map(_.fold[HtmlElement](p(cls := "muted", "Nothing written down yet."))(card)),
-      a(
-        cls := "button see-all", href := "#all",
+      router.link(View.All,
+        cls := "button see-all",
         child.text <-- family.map(_.fold("See all the sayings")(f => if f.count == 0 then "See all the sayings" else s"See all ${f.count} sayings")),
       ),
     )
 
   private def allView: HtmlElement =
     div(
-      a(href := "#", cls := "back", "← Write one down"),
+      router.link(View.Home, cls := "back", "← Write one down"),
       div(
         cls := "toolbar",
         input(
@@ -369,7 +370,7 @@ object Main:
       get[List[Saying]](s"/api/families/${f.id}/seeing/$otherId/entries").onComplete(r => list.set(Some(r.toEither.left.map(_.getMessage))))
     )
     div(
-      a(href := "#settings", cls := "back", "← Family settings"),
+      router.link(View.Settings, cls := "back", "← Family settings"),
       // The search box sits outside what re-renders, so typing in it never replaces it.
       child.maybe <-- list.signal.map(_.flatMap(_.toOption).map(all =>
         h2(cls := "their-name", all.headOption.flatMap(_.fromFamily).fold("Their sayings")(n => s"From $n"))
@@ -529,7 +530,7 @@ object Main:
     val familyName = Var(f.name)
     div(
       cls := "settings",
-      a(href := "#", cls := "back", "← Back to the sayings"),
+      router.link(View.Home, cls := "back", "← Back to the sayings"),
       child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", e))),
 
       sectionTag(
@@ -580,7 +581,7 @@ object Main:
               div(
                 p(cls := "muted", "Their sayings come up in your random ones, and you can read their list."),
                 ul(cls := "plain", s.seeing.map(o =>
-                  li(cls := "person", a(href := s"#family/${o.id}", s"${o.name} (${o.count})"),
+                  li(cls := "person", router.link(View.Theirs(o.id), s"${o.name} (${o.count})"),
                     button(cls := "text-button", "Stop including", onClick --> (_ =>
                       Dialog.confirm(s"Stop seeing ${o.name}'s sayings? They'd need to send a new link to undo this.", yes = "Stop including", danger = true):
                         act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/seeing/${o.id}"), () => loadRandom())

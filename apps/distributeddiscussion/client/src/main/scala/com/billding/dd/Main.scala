@@ -3,7 +3,7 @@ package com.billding.dd
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, LiveUpdates, Page, Pill, Pwa, Section, Text}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Text}
 import zio.json.*
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
@@ -86,6 +86,29 @@ object Main:
     case Recorded
     case Uploading
 
+  /** Where the address bar says we are (platform/client's Router), so Back, reloads and shared
+    * links land on the same discussion. Invite links (/join/<token>) are the server's: it adds the
+    * person and redirects here.
+    */
+  enum Route:
+    case Home
+    case Discussion(id: String)
+
+  val router: Router[Route] = Router[Route](
+    () => Router.segments() match
+      case List("discussion", id) => Route.Discussion(id)
+      case _                      => Route.Home,
+    {
+      case Route.Home           => "/"
+      case Route.Discussion(id) => s"/discussion/${Router.encode(id)}"
+    },
+    onChange = (_, to) => show(to),
+  )
+
+  def show(route: Route): Unit = route match
+    case Route.Home           => appState.set(AppState.Home)
+    case Route.Discussion(id) => loadDiscussion(id)
+
   // State vars
   val appState       = Var[AppState](AppState.Home)
   val recordingState = Var(RecordingState.Idle)
@@ -110,17 +133,8 @@ object Main:
     // Saved for opening with no signal; a new release waits behind "Update app".
     Pwa.Offline.register()
     loadMe()
-    checkUrlForDiscussion()
+    show(router.now())
     Page.render(app)
-
-  def checkUrlForDiscussion(): Unit =
-    // Invite links (/join/<token>) are handled by the server, which adds the person and
-    // redirects here. Check for /discussion/:id in path
-    val path = dom.window.location.pathname
-    if path.startsWith("/discussion/") then
-      val discussionId = path.stripPrefix("/discussion/")
-      if discussionId.nonEmpty then
-        loadDiscussion(discussionId)
 
   def app: HtmlElement =
     div(
@@ -206,7 +220,7 @@ object Main:
         )),
         Actions(Button("Join", onClick --> { _ =>
           val id = discussionIdInput.now()
-          if id.nonEmpty then loadDiscussion(id)
+          if id.nonEmpty then router.go(Route.Discussion(id))
         })),
       ),
 
@@ -228,7 +242,7 @@ object Main:
       cls := "discussion-card",
       role := "button",
       tabIndex := 0,
-      onClick --> { _ => loadDiscussion(d.id) },
+      onClick --> { _ => router.go(Route.Discussion(d.id)) },
       div(
         cls := "discussion-card-header",
         span(cls := "discussion-topic", d.topic),
@@ -250,9 +264,9 @@ object Main:
         button(
           cls := "text-button btn-back",
           "← Back",
-          onClick --> { _ => 
+          onClick --> { _ =>
             stopWatching()
-            appState.set(AppState.Home)
+            router.go(Route.Home)
           },
         ),
         h2(topic),
@@ -507,8 +521,7 @@ object Main:
       case Some(_) =>
         Http.post[Created]("/api/discussions", js.JSON.stringify(js.Dynamic.literal(topic = topic))).foreach {
           case Right(c) =>
-            dom.window.history.pushState(null, "", s"/discussion/${c.id}")
-            appState.set(AppState.InDiscussion(c.id, topic))
+            router.go(Route.Discussion(c.id))
           case Left(problem) => errorMessage.set(Some(s"Couldn't start the discussion. $problem"))
         }
       case None =>
@@ -517,8 +530,6 @@ object Main:
   def loadDiscussion(id: String): Unit =
     Http.get[DiscussionReply](s"/api/discussions/$id").foreach {
       case Right(d) =>
-        // Update URL with discussion ID for easy refresh/sharing
-        dom.window.history.pushState(null, "", s"/discussion/$id")
         appState.set(AppState.InDiscussion(id, d.topic))
       case Left(problem) => errorMessage.set(Some(s"Couldn't open that discussion. $problem"))
     }
