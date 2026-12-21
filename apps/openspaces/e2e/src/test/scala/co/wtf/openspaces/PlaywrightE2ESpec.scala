@@ -15,10 +15,10 @@ import co.wtf.openspaces.discussions.{DiscussionState, DiscussionStore}
   *
   * Runs a full embedded server with WebSocket support, static files, and test auth.
   * Uses in-memory/no-op service implementations (no database required).
-  * All within a single `sbt test` run.
+  * Alone: `sbt openspacesE2e/test`.
   *
   * First time setup - install Playwright browsers:
-  *   sbt "server/Test/runMain com.microsoft.playwright.CLI install chromium"
+  *   sbt "openspacesE2e/Test/runMain com.microsoft.playwright.CLI install chromium"
   *
   * Set HEADLESS=false for visible browser debugging
   * Set SKIP_E2E=true to skip these tests
@@ -26,12 +26,14 @@ import co.wtf.openspaces.discussions.{DiscussionState, DiscussionStore}
 object PlaywrightE2ESpec extends ZIOSpecDefault:
 
   // Set SKIP_E2E=true to skip E2E tests (e.g., in CI without browsers)
-  // First run: sbt "server/Test/runMain com.microsoft.playwright.CLI install chromium"
+  // First run: sbt "openspacesE2e/Test/runMain com.microsoft.playwright.CLI install chromium"
   val skipE2E: Boolean = sys.env.getOrElse("SKIP_E2E", "false").toBoolean
 
   val headless: Boolean = sys.env.getOrElse("HEADLESS", "true").toBoolean
-  // Use a different port than 8080 (which may be in use by dev server)
-  val testPort: Int = 18080
+  // A free port, picked before the routes are built: the MCP routes need the base URL.
+  val testPort: Int =
+    val socket = java.net.ServerSocket(0)
+    try socket.getLocalPort finally socket.close()
 
   // ============================================
   // Playwright Browser Layers
@@ -100,32 +102,13 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
         mcpRoutes = co.wtf.openspaces.mcp.OpenSpacesMcp.routes(baseUrl, Some(scheduleEvents.pollAndPush)).provideEnvironment(mcpEnv)
         allRoutes = TestGate(StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ mcpRoutes)
 
-        // Start server
-        serverFiber <- Server
-          .serve(allRoutes @@ Middleware.serveResources(Path.empty))
-          .provide(Server.defaultWith(_.port(testPort)))
-          .fork
-
-        // Wait for server to be ready
-        _ <- ZIO.attemptBlocking {
-          var ready = false
-          var attempts = 0
-          while (!ready && attempts < 50) {
-            try {
-              val conn = new java.net.URL(s"http://localhost:$testPort/").openConnection()
-              conn.setConnectTimeout(100)
-              conn.connect()
-              ready = true
-            } catch {
-              case _: Exception =>
-                Thread.sleep(100)
-                attempts += 1
-            }
-          }
-          if (!ready) throw new Exception(s"Server failed to start on port $testPort")
-        }
-
-        _ <- ZIO.addFinalizer(serverFiber.interrupt)
+        // Start the server, and go on once it's listening.
+        bound <- Promise.make[Throwable, Int]
+        _ <- (Server.install(allRoutes).flatMap(bound.succeed) *> ZIO.never)
+          .provide(Server.defaultWith(_.binding("127.0.0.1", testPort)))
+          .tapError(bound.fail(_))
+          .forkScoped
+        _ <- bound.await
       yield ()
     }
 
@@ -359,7 +342,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
         for
           // Check the response itself: reading a multi-megabyte bundle back through page.content() can stall Playwright.
           response <- ZIO.attemptBlocking {
-            val r = page.navigate(s"$baseUrl/client-fastopt.js")
+            val r = page.navigate(s"$baseUrl/client.js")
             (r.status(), Option(r.headers().get("content-type")).getOrElse(""))
           }
         yield assertTrue(response._1 == 200, response._2.contains("javascript"))

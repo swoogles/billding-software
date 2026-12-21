@@ -258,7 +258,7 @@ object ActivityCard:
             target := "_blank",
             cls := "SlackThreadLink",
             title := "Discuss in Slack",
-            img(src := "/icons/slack.svg", cls := "SlackIcon"),
+            img(src := "/images/slack.svg", cls := "SlackIcon"),
             child <-- AppState.slackReplyCounts.signal.map { counts =>
               counts.activities.get(activity.id.unwrap.toString) match {
                 case Some(count) if count > 0 =>

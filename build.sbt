@@ -55,7 +55,7 @@ lazy val platformTestkit = (project in file("platform/testkit"))
 // OpenSpaces (apps/openspaces): unconference topics, votes and the schedule
 // ---------------------------------------------------------------------------------------------
 
-lazy val openspacesShared = Apps.shared("openspaces", "shared_code")
+lazy val openspacesShared = Apps.shared("openspaces")
   .settings(libraryDependencies ++= Seq(
     Deps.zioHttp, Deps.zioSchema, Deps.zioSchemaJson, Deps.zioSchemaDerivation,
     Deps.neotype, Deps.neotypeZioJson, Deps.neotypeZioSchema,
@@ -78,23 +78,20 @@ lazy val openspacesAgentview = Apps.browser("openspacesAgentview", "apps/openspa
   .settings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)))
 
 
-lazy val openspacesServer = Apps.server("openspaces")
+lazy val openspacesServer = Apps.server("openspaces", openspacesClient, openspacesShared)
   .enablePlugins(Tailwind4sPlugin)
-  .dependsOn(openspacesShared.jvm)
   .settings(
-    // public/styles.css is compiled from src/main/tailwind, with the client's classes too.
+    // openspaces/app.css is compiled from src/main/tailwind, with the client's classes too.
+    tailwind4sTarget := (Compile / resourceManaged).value / "openspaces",
     tailwind4sScan += (openspacesClient / Compile / classDirectory).value,
     tailwind4sScan := tailwind4sScan.dependsOn(openspacesClient / Compile / compile).value,
-    Apps.serves(
-      openspacesClient        -> "public/client-fastopt.js",
-      openspacesAgentview     -> "public/agentview.js",
-    ),
-    libraryDependencies ++= Seq(
-      Deps.zioDirect, Deps.zioHttpTestkit, Deps.zioHttpMcp,
-      Deps.magnum, Deps.postgres, Deps.hikari, Deps.flyway, Deps.flywayPostgres,
-      Deps.playwright % Test, // E2E tests
-    ),
+    Apps.serves(openspacesAgentview -> "openspaces/agentview.js"),
+    libraryDependencies ++= Seq(Deps.zioDirect, Deps.zioHttpMcp, Deps.magnum),
   )
+
+// End-to-end tests: Playwright drives the app through its real routes. Alone:
+// `sbt openspacesE2e/test`.
+lazy val openspacesE2e = Apps.e2e("openspaces", openspacesServer)
 
 
 // ---------------------------------------------------------------------------------------------

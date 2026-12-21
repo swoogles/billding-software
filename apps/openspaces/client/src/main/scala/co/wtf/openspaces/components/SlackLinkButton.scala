@@ -22,7 +22,7 @@ object SlackLinkButton:
           href <-- username.map(authHref),
           title := "Connect Slack to get @mentions",
           aria.label := "Connect Slack",
-          img(src := "/icons/slack.svg", cls := "SlackIcon", alt := "", widthAttr := 20, heightAttr := 20),
+          img(src := "/images/slack.svg", cls := "SlackIcon", alt := "", widthAttr := 20, heightAttr := 20),
         )
     }
 

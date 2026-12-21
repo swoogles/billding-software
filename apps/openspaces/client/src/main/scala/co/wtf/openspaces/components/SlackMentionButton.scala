@@ -21,7 +21,7 @@ object SlackMentionButton:
       button(
         cls := "SlackMentionButton",
         title := "Copy @mentions and open Slack thread",
-        img(src := "/icons/slack.svg", cls := "SlackIcon"),
+        img(src := "/images/slack.svg", cls := "SlackIcon"),
         span("Tag & Open"),
         onClick --> { _ =>
           // If we have mention text, copy it to clipboard first

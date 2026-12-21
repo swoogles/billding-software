@@ -62,7 +62,7 @@
 
 ## Proposed Architecture
 
-### Shared model (shared_code)
+### Shared model (shared)
 - Add package `co.wtf.openspaces.activities` with:
   - `ActivityId` newtype
   - `ActivityDescription` newtype (length bounds, trimmed)

@@ -1,4 +1,4 @@
-/* OpenSpaces' stylesheet, compiled by tailwind4s into public/styles.css.
+/* OpenSpaces' stylesheet, compiled by tailwind4s into openspaces/app.css.
  *
  * New UI uses Tailwind classes, written tw"…" in the Scala code so each is checked when it
  * compiles. The older hand-written CSS is in _legacy.css, under the utilities layer, so a

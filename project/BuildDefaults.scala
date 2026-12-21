@@ -44,17 +44,14 @@ object BuildDefaults extends AutoPlugin {
 
   /** A project's name from where it lives, so it's never written by hand:
     * `apps/feasts/server` is `feasts-server`, `platform/auth` is `platform-auth`, and a cross
-    * project's `apps/openspaces/shared_code/jvm` is `openspaces-shared`. The jars are named after
+    * project's `apps/openspaces/shared/jvm` is `openspaces-shared`. The jars are named after
     * it (`com.billding.feasts-server-…jar`), which HostImage's per-app layers rely on.
     */
   def moduleName(base: File, root: File): String =
     IO.relativize(root, base) match {
       case None | Some("") => root.getName
       case Some(path) =>
-        val parts = path.split('/').toList.filterNot(Set("js", "jvm")).map {
-          case "shared_code" => "shared"
-          case other         => other
-        }
+        val parts = path.split('/').toList.filterNot(Set("js", "jvm"))
         parts match {
           case "apps" :: rest => rest.mkString("-")
           case all            => all.mkString("-")

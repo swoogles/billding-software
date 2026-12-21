@@ -6,15 +6,16 @@
     <!-- The shared /platform.css in its own layer, after Tailwind's reset and before OpenSpaces'
          own styles and Tailwind's utilities, so those win where both style the same thing. -->
     <style>@layer theme, base, platform, components, utilities; @import url("/platform.css") layer(platform);</style>
-    <link rel="stylesheet" href="__STYLES_URL__">
+    <link rel="stylesheet" href="/app.css">
     <!-- Leaflet CSS for location map -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
           crossorigin=""/>
     <link rel="icon" type="image/png" sizes="32x32" href="/images/wtf-web-nodate-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/images/wtf-web-nodate-16.png">
-    <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="apple-touch-icon" sizes="180x180" href="/images/wtf-web-nodate-180.png">
+    <!-- With credentials: the app sits behind sign-in, and a manifest is fetched without them otherwise. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
     <meta name="theme-color" content="#f3f5fb" />
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -37,7 +38,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin=""></script>
-<script src="__CLIENT_JS_URL__"></script>
+<script type="module" src="/client.js"></script>
 
 </body>
 </html>

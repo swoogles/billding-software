@@ -42,7 +42,7 @@ object OpenSpacesApp extends HostedApp {
   override val servesMcp      = true
   // The schedule view (mcp/ScheduleApp) runs inside the AI assistant, with no cookie of ours:
   // its script and styles are public, and its live socket only answers a ticket from live_ticket.
-  override val publicPaths    = Set("/agentview.js", "/styles.css", "/discussions")
+  override val publicPaths    = Set("/agentview.js", "/app.css", "/discussions")
   // OpenSpaces still keeps its own approval list; a central grant approves on it, so the admin
   // page at auth.<domain>/admin can let people in. For them the grant is the one switch: OpenSpaces'
   // Revoke leaves them alone (see CentralGrants). Turning the grant off doesn't revoke by itself.
@@ -61,7 +61,7 @@ object OpenSpacesApp extends HostedApp {
       _      <- (startBackgroundJobs *> ZIO.never).provideEnvironment(env).forkScoped
       routes <- allRoutes(publicUrl).provideEnvironment(env)
     } yield RequestIdentity.middleware(
-      routes.provideEnvironment(env) @@ Middleware.serveResources(Path.empty),
+      routes.provideEnvironment(env),
       onGranted = approveGranted(env.get[UserRepository], env.get[CentralGrants].approved),
       isPending = pending(env.get[UserRepository], env.get[AdminConfig], env.get[CentralGrants].approved),
       onAdmin   = person => env.get[AdminConfig].noteCentralAdmin(Person.unwrap(person)),

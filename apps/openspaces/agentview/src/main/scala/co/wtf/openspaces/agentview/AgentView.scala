@@ -17,7 +17,7 @@ import scala.util.{Failure, Success}
 
 /** The OpenSpaces schedule as an MCP Apps view.
   *
-  * It renders the web app's own `LinearScheduleView` (same components, same `styles.css`) from a
+  * It renders the web app's own `LinearScheduleView` (same components, same `app.css`) from a
   * [[ScheduleSnapshot]] that it asks the host for through the app-only `schedule_state` tool.
   * Nothing here votes or edits: the view is read-only, and points to the web app for that.
   */

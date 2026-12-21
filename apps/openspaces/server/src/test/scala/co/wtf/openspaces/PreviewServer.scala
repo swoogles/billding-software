@@ -35,7 +35,7 @@ object PreviewServer extends ZIOAppDefault:
       guarded   = AdminGuard(auth.routes).provideEnvironment(ZEnvironment(admin))
       routes    = TestGate(StaticFileRoutes.routes ++ signIn ++ socket.socketRoutes ++ tickets.routes ++ guarded)
       _        <- ZIO.logInfo(s"OpenSpaces preview: http://127.0.0.1:$Port/api/test/auth?username=$Admin")
-      _        <- Server.serve(routes @@ Middleware.serveResources(Path.empty)).provide(Server.defaultWith(_.port(Port)))
+      _        <- Server.serve(routes).provide(Server.defaultWith(_.port(Port)))
     yield ()
 
   def run =
