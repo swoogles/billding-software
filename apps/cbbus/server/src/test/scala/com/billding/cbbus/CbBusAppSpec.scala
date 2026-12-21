@@ -41,7 +41,7 @@ object CbBusAppSpec extends ZIOSpecDefault:
         root   <- get("/").body.asString
         shared <- get("/trip/somewhere").body.asString
       yield assertTrue(
-        root.contains("compiledJavascript/main.js"),
+        root.contains("client.js"),
         shared == root,
         get("/").headers.get(Header.CacheControl).isDefined,
         get("/styling/style.css").status == Status.Ok,
@@ -49,7 +49,7 @@ object CbBusAppSpec extends ZIOSpecDefault:
       )
     },
     test("the bundle the build adds is served") {
-      assertTrue(get("/compiledJavascript/main.js").status == Status.Ok)
+      assertTrue(get("/client.js").status == Status.Ok)
     },
     test("platform/pwa serves the worker and manifest ahead of the files, keeping every release whole") {
       for
@@ -63,7 +63,7 @@ object CbBusAppSpec extends ZIOSpecDefault:
       yield assertTrue(
         sw.headers.get(Header.CacheControl).isDefined,
         swBody.contains("const CACHE_FIRST = true"),
-        swBody.contains("\"/compiledJavascript/main.js\""),
+        swBody.contains("\"/client.js\""),
         swBody.contains("\"/styling/style.css\""),
         manifest.contains("\"orientation\" : \"portrait\""),
         icon.status == Status.Ok,

@@ -36,7 +36,7 @@ object TrafficApp extends HostedApp:
   val Folder = "traffic"
 
   /** Where the build puts the client's bundle (see build.sbt). */
-  val BundlePath = "main.js"
+  val BundlePath = "client.js"
 
   /** Installable and usable offline: each release is saved whole and offered as "Update app". */
   val web = WebApp(

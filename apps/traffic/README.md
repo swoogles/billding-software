@@ -8,7 +8,8 @@ swoogles/TrafficSimulation, where its history stays.
 
 | Folder | What |
 |---|---|
-| `client/` | The simulation and the page: Scala.js, Laminar, squants for units. Served at `/main.js` |
+| `shared/` | The simulation, in squants units: the page's, and the server's for MCP's ring-road comparisons |
+| `client/` | The page: Scala.js, Laminar, the canvas and controls. Served at `/client.js` |
 | `server/` | `TrafficApp`, and the static files in `src/main/resources/traffic/` |
 | `e2e/` | Playwright through the real server: `sbt trafficE2e/test` |
 

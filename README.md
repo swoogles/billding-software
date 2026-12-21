@@ -110,7 +110,7 @@ tools/new-app garden "Garden Log" --subdomain garden
 
 It writes `apps/garden` (a page behind sign-in where each person keeps a list, saved with
 `UserDoc`; installable and usable offline; a test; starter icons drawn by `tools/AppIcons.java`),
-adds its three lines to `build.sbt` and a row here. Then `sbt gardenServer/test`, try it at
+adds its line to `build.sbt` and a row here. Then `sbt gardenServer/test`, try it at
 `http://garden.localhost:8080` with `sbt ~host/runReload`, make it do what it's for, and push.
 
 What it sets up, by hand:
@@ -118,7 +118,7 @@ What it sets up, by hand:
 1. Create `apps/<app>/server` with an object extending `HostedApp`: a name, a subdomain, and its routes.
    Its API uses `Requests` from platform/hosting (`as(stage, request) { email => ... }`, `body[A]`, `refuse(status, why)`, `ok(a)`, `pathId`): replies are `{"error": ...}` for platform/client's `Http`, and failures are logged with their stage.
    Its `routes(context)` reads settings with `context.setting(either)` (a bad one stops startup with a clear log line), gets its tables with `context.database("<schema>")` and Claude with `context.claude("<feature>")`, and can ask `context.isLocal`.
-2. In `build.sbt`: `lazy val <app>Client = Apps.client("<app>")` and `lazy val <app>Server = Apps.server("<app>", <app>Client)`; with code both share, add `lazy val <app>Shared = Apps.shared("<app>")` and pass it to both (see Move the Butte). A server gets ZIO, zio-http, platform/hosting, platform/pwa and platform/db; a client gets Laminar and platform/client; the server serves the client's bundle as `/client.js`. The host finds every `apps/<app>/server` and its `HostedApp` objects by itself (project/AllApps.scala), and each app gets its own layer in the image.
+2. In `build.sbt`: `lazy val <app> = Apps.fullStack("<app>")`. It makes the app's projects from its folder: `shared/` (code both sides share, with zio-http endpoints, ZIO Schema and neotype) if there is one, `client/`, `agentview/` (an MCP Apps view, served as `/agentview.js`) if there is one, `server/`, and `e2e/` if there is one. A server gets ZIO, zio-http, zio-http-mcp, platform/hosting, platform/pwa and platform/db; a client gets Laminar, Animus, Waypoint and platform/client; the server serves the client's bundle as `/client.js`. Anything else goes in its arguments: `serverDependsOn = Seq(platformClaude)` (or `platformMail`), and `serverSettings`, `clientSettings`, `sharedSettings`, `sharedJsSettings` (see Help, Feasts and cb-bus). The host finds every `apps/<app>/server` and its `HostedApp` objects by itself (project/AllApps.scala), and each app gets its own layer in the image.
 3. Give it a `title` and `description`: the launcher at the base domain lists it (alphabetically) for everyone allowed in.
 4. To make it installable (a Home Screen icon, opening with no signal):
    - Give it a `WebApp` (see `FeastsApp.web`), serve `web.page` for its pages and add `++ web.routes`; its server depends on `platformPwa`.

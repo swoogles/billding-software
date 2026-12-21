@@ -365,7 +365,8 @@ object WebApp:
       |  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/') || url.pathname === '/sw.js') return
       |  // A page the server answers itself: a file (a PDF), or one the app names (an OAuth callback).
       |  const lastPart = url.pathname.split('/').pop()
-      |  const serverPage = request.mode === 'navigate' && url.pathname !== '/' &&
+      |  // /index.html is the page itself (WebApp.file), as / is.
+      |  const serverPage = request.mode === 'navigate' && url.pathname !== '/' && url.pathname !== '/index.html' &&
       |    (lastPart.includes('.') || SERVER_PAGES.some((start) => url.pathname.startsWith(start)))
       |  if (serverPage) return
       |  const isShell = request.mode === 'navigate' || SHELL.includes(url.pathname) || url.pathname.startsWith('/icons/')

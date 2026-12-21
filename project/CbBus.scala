@@ -9,7 +9,7 @@ import sbt.Keys.*
   */
 object CbBus {
   /** Where the bundle is served; also its path under `resources/cbbus/`. */
-  val BundlePath = "compiledJavascript/main.js"
+  val BundlePath = "client.js"
 
   def offlineFiles: Def.Initialize[Task[Seq[File]]] = Def.task {
     val resources = (ThisBuild / baseDirectory).value / "apps" / "cbbus" / "server" / "src" / "main" / "resources" / "cbbus"

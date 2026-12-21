@@ -16,14 +16,14 @@ object TrafficAppSpec extends ZIOSpecDefault:
         root  <- get("/").body.asString
         other <- get("/anything").body.asString
       yield assertTrue(
-        root.contains("""src="/main.js""""),
+        root.contains("""src="/client.js""""),
         root.contains("""id="offline-status""""),
         other == root,
         get("/").headers.get(Header.CacheControl).isDefined,
       )
     },
     test("the bundle the build adds is served as JavaScript") {
-      val bundle = get("/main.js")
+      val bundle = get("/client.js")
       assertTrue(
         bundle.status == Status.Ok,
         bundle.headers.get(Header.ContentType).exists(_.mediaType == MediaType.application.javascript),
@@ -41,7 +41,7 @@ object TrafficAppSpec extends ZIOSpecDefault:
         icon     <- fetch("/icons/icon-192.png")
       yield assertTrue(
         sw.contains("const CACHE_FIRST = true"),
-        sw.contains("\"/main.js\""),
+        sw.contains("\"/client.js\""),
         manifest.contains("Embouteillage"),
         icon.status == Status.Ok,
       )

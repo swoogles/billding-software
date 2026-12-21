@@ -52,206 +52,62 @@ lazy val platformTestkit = (project in file("platform/testkit"))
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioTest, Deps.playwright % Provided))
 
 // ---------------------------------------------------------------------------------------------
-// OpenSpaces (apps/openspaces): unconference topics, votes and the schedule
+// The apps (apps/<app>/). Apps.fullStack makes each one's projects from its folder: shared/,
+// client/, agentview/, server/ and e2e/ (see project/Apps.scala). Below is only what's particular
+// to each app.
 // ---------------------------------------------------------------------------------------------
 
-lazy val openspacesShared = Apps.shared("openspaces")
-  .settings(libraryDependencies ++= Seq(
-    Deps.zioHttp, Deps.zioSchema, Deps.zioSchemaJson, Deps.zioSchemaDerivation,
-    Deps.neotype, Deps.neotypeZioJson, Deps.neotypeZioSchema,
-  ))
+// OpenSpaces: unconference topics, votes and the schedule, with its schedule as an MCP Apps view.
+lazy val openspaces = Apps.fullStack("openspaces",
+  clientSettings = Seq(libraryDependencies += Deps.laminextWs),
+  serverSettings = Seq(libraryDependencies ++= Seq(Deps.zioDirect, Deps.magnum)),
+)
 
-lazy val openspacesClient = Apps.client("openspaces", openspacesShared)
-  .enablePlugins(Tailwind4sPlugin)
-  .settings(
-    // tw"…" here is checked against the server's theme; the CSS is in the server's stylesheet.
-    tailwind4sSource := (LocalRootProject / baseDirectory).value / "apps" / "openspaces" / "server" / "src" / "main" / "tailwind",
-    tailwind4sCompile / skip := true,
-    libraryDependencies ++= Seq(Deps.animus, Deps.laminextWs),
-  )
+// DistributedDiscussion: asynchronous podcasting.
+lazy val distributeddiscussion = Apps.fullStack("distributeddiscussion",
+  serverSettings = Seq(libraryDependencies += Deps.magnum),
+)
 
-// The schedule as an MCP Apps view: a small entry point that renders the web app's own
-// components (it depends on the client for them) from state fetched through the MCP host.
-// A classic script, not an ES module, so a sandboxed view can load it without CORS.
-lazy val openspacesAgentview = Apps.browser("openspacesAgentview", "apps/openspaces/agentview")
-  .dependsOn(openspacesClient)
-  .settings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)))
+// Sayings: the family's notebook of things our daughter says.
+lazy val sayings = Apps.fullStack("sayings")
 
+// Family Feasts: the family's recipes and grocery list; Claude reads recipes from links and photos.
+lazy val feasts = Apps.fullStack("feasts",
+  serverDependsOn = Seq(platformClaude),
+  serverSettings = Seq(libraryDependencies += Deps.jsoup),
+)
 
-lazy val openspacesServer = Apps.server("openspaces", openspacesClient, openspacesShared)
-  .enablePlugins(Tailwind4sPlugin)
-  .settings(
-    // openspaces/app.css is compiled from src/main/tailwind, with the client's classes too.
-    tailwind4sTarget := (Compile / resourceManaged).value / "openspaces",
-    tailwind4sScan += (openspacesClient / Compile / classDirectory).value,
-    tailwind4sScan := tailwind4sScan.dependsOn(openspacesClient / Compile / compile).value,
-    Apps.serves(openspacesAgentview -> "openspaces/agentview.js"),
-    libraryDependencies ++= Seq(Deps.zioDirect, Deps.zioHttpMcp, Deps.magnum),
-  )
+// School: what's for lunch, which Claude reads from the district's monthly menu PDF.
+lazy val school = Apps.fullStack("school", serverDependsOn = Seq(platformClaude))
 
-// End-to-end tests: Playwright drives the app through its real routes. Alone:
-// `sbt openspacesE2e/test`.
-lazy val openspacesE2e = Apps.e2e("openspaces", openspacesServer)
+// cb-bus: the unofficial Crested Butte RTA bus schedule and trip planner, all in the browser from
+// a bundled timetable and usable offline; MCP reads the same timetable on the server.
+lazy val cbbus = Apps.fullStack("cbbus",
+  // java.time in the browser, with the time zone database (it runs on Mountain Time).
+  sharedJsSettings = Seq(libraryDependencies ++= Seq(Deps.javaTimeJs, Deps.javaTimeJsTzdb)),
+  // Everything the page loads, kept for opening with no signal (project/CbBus.scala).
+  serverSettings = Seq(Compile / sourceGenerators += CbBus.offlineFiles.taskValue),
+)
 
+// Embouteillage: a traffic simulator, all in the browser; the server compares ring-road
+// simulations for MCP with the same simulator (shared/).
+lazy val traffic = Apps.fullStack("traffic",
+  sharedSettings = Seq(libraryDependencies += Deps.squants),
+  clientSettings = Seq(libraryDependencies += Deps.scalatest % Test),
+)
 
-// ---------------------------------------------------------------------------------------------
-// DistributedDiscussion (apps/distributeddiscussion): asynchronous podcasting
-// ---------------------------------------------------------------------------------------------
+// Secret Santa: gift exchanges that draw names, email each giver their person, and keep the
+// year's draw for wish lists and gift tracking.
+lazy val santa = Apps.fullStack("santa", serverDependsOn = Seq(platformMail))
 
-lazy val distributeddiscussionClient = Apps.client("distributeddiscussion")
+// Learn your lines: memorizing a part, the revival of memorizemylines.com.
+lazy val lines = Apps.fullStack("lines")
 
-lazy val distributeddiscussionServer = Apps.server("distributeddiscussion", distributeddiscussionClient)
-  .settings(libraryDependencies += Deps.magnum)
+// Move the Butte: the show's countdown, schedule, videos and to-dos.
+lazy val dance = Apps.fullStack("dance")
 
-// ---------------------------------------------------------------------------------------------
-// Sayings (apps/sayings): the family's notebook of things our daughter says
-// ---------------------------------------------------------------------------------------------
-
-lazy val sayingsClient = Apps.client("sayings")
-
-lazy val sayingsServer = Apps.server("sayings", sayingsClient)
-
-// ---------------------------------------------------------------------------------------------
-// Family Feasts (apps/feasts): the family's recipes and grocery list
-// ---------------------------------------------------------------------------------------------
-
-// The recipe model and cookbook logic (amounts, units, ingredient lines, search).
-lazy val feastsShared = Apps.shared("feasts")
-
-lazy val feastsClient = Apps.client("feasts", feastsShared)
-
-lazy val feastsServer = Apps.server("feasts", feastsClient, feastsShared)
-  .dependsOn(platformClaude)
-  .settings(libraryDependencies += Deps.jsoup)
-
-// ---------------------------------------------------------------------------------------------
-// School (apps/school): what's for lunch, read from the district's monthly menu PDF
-// ---------------------------------------------------------------------------------------------
-
-lazy val schoolShared = Apps.shared("school")
-
-lazy val schoolClient = Apps.client("school", schoolShared)
-
-lazy val schoolServer = Apps.server("school", schoolClient, schoolShared).dependsOn(platformClaude)
-
-// ---------------------------------------------------------------------------------------------
-// cb-bus (apps/cbbus): the unofficial Crested Butte RTA bus schedule and trip planner. All in the
-// browser, from a bundled timetable, and usable offline. MCP reads the same timetable on the server.
-// ---------------------------------------------------------------------------------------------
-
-// The timetable, stops and plans, shared by the page and its service worker.
-lazy val cbbusCommon = (project in file("apps/cbbus/common"))
-  .enablePlugins(ScalaJSPlugin)
-  .settings(libraryDependencies ++= Seq(Deps.javaTimeJs, Deps.javaTimeJsTzdb))
-
-lazy val cbbusClient = Apps.client("cbbus")
-  .dependsOn(cbbusCommon)
-  .settings(
-    scalacOptions ++= Seq("-Xmax-inlines", "150"),
-    libraryDependencies ++= Seq(Deps.waypoint, Deps.animus),
-  )
-
-// next_bus as an MCP Apps view: the PWA's own plan row and time wheel, from the client's
-// components. A classic script, not an ES module, so a sandboxed view can load it without CORS.
-lazy val cbbusAgentview = Apps.browser("cbbusAgentview", "apps/cbbus/agentview")
-  .dependsOn(cbbusClient)
-  .settings(
-    scalacOptions ++= Seq("-Xmax-inlines", "150"),
-    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)),
-  )
-
-// platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
-lazy val cbbusServer = Apps.server("cbbus")
-  .settings(
-    // Run the same timetable on the JVM for MCP, with the browser UUID source swapped out.
-    Compile / unmanagedSources ++= ((baseDirectory.value.getParentFile / "common/src/main/scala") ** "*.scala").get().filterNot(_.getName == "PlanId.scala"),
-    Apps.serves(cbbusClient -> s"cbbus/${CbBus.BundlePath}", cbbusAgentview -> "cbbus/agentview.js"),
-    Compile / sourceGenerators += CbBus.offlineFiles.taskValue,
-  )
-
-// End-to-end tests: Playwright drives the app through its real server. Alone:
-// `sbt cbbusE2e/test`.
-lazy val cbbusE2e = Apps.e2e("cbbus", cbbusServer)
-
-// ---------------------------------------------------------------------------------------------
-// Embouteillage (apps/traffic): a traffic simulator, all in the browser; the server only serves
-// its files and compares ring-road simulations for MCP. Moved in from swoogles/TrafficSimulation.
-// ---------------------------------------------------------------------------------------------
-
-lazy val trafficClient = Apps.client("traffic")
-  .settings(libraryDependencies ++= Seq(Deps.squants, Deps.scalatest % Test))
-
-// platform/pwa's worker, with each release kept whole and offered as "Update app" (WhenAsked).
-lazy val trafficServer = Apps.server("traffic")
-  .settings(
-    Apps.serves(trafficClient -> "traffic/main.js"),
-    libraryDependencies += Deps.squants,
-    // The simulator is pure Scala. Leave the browser UI and canvas bindings in the client.
-    Compile / unmanagedSources ++= {
-      val src = baseDirectory.value.getParentFile / "client/src/main/scala/com/billding"
-      Seq("SampleSceneCreation.scala", "NamedScene.scala", "Orientation.scala").map(src / _) ++
-        Seq("physics", "network", "traffic", "svgRendering").flatMap(dir => ((src / dir) ** "*.scala").get())
-          .filterNot(f => Set("Renderable.scala", "Renderator.scala").contains(f.getName))
-    },
-  )
-
-// End-to-end tests: Playwright drives the app through its real server. Alone:
-// `sbt trafficE2e/test`.
-lazy val trafficE2e = Apps.e2e("traffic", trafficServer)
-
-// ---------------------------------------------------------------------------------------------
-// Secret Santa (apps/santa): gift exchanges that draw names, email each giver their person, and
-// keep the year's draw for wish lists and gift tracking. Moved in from swoogles/SecretSanta.
-// ---------------------------------------------------------------------------------------------
-
-lazy val santaShared = Apps.shared("santa")
-
-lazy val santaClient = Apps.client("santa", santaShared)
-
-lazy val santaServer = Apps.server("santa", santaClient, santaShared).dependsOn(platformMail)
-
-// End-to-end tests: Playwright through the real routes and a throwaway database in the local
-// Postgres. Alone: `sbt santaE2e/test`.
-lazy val santaE2e = Apps.e2e("santa", santaServer)
-
-// ---------------------------------------------------------------------------------------------
-// Learn your lines (apps/lines): memorizing a part, the revival of memorizemylines.com. Public
-// plays for anyone; your own scripts behind sign-in. From swoogles/PublicDomainScripts.
-// ---------------------------------------------------------------------------------------------
-
-// The script format, its parser and the practice views, shared by the page and the server.
-lazy val linesShared = Apps.shared("lines")
-
-lazy val linesClient = Apps.client("lines", linesShared)
-
-lazy val linesServer = Apps.server("lines", linesClient, linesShared)
-
-// End-to-end tests: Playwright through the real routes. Alone: `sbt linesE2e/test`.
-lazy val linesE2e = Apps.e2e("lines", linesServer)
-
-// ---------------------------------------------------------------------------------------------
-// Move the Butte (apps/dance): the show's countdown, schedule, videos and to-dos
-// ---------------------------------------------------------------------------------------------
-
-// The schedule, pieces and each person's picks.
-lazy val danceShared = Apps.shared("dance")
-
-lazy val danceClient = Apps.client("dance", danceShared)
-
-lazy val danceServer = Apps.server("dance", danceClient, danceShared)
-
-// ---------------------------------------------------------------------------------------------
-// Help (apps/help): private check-ins
-// ---------------------------------------------------------------------------------------------
-
-lazy val helpShared = Apps.shared("help")
-
-lazy val helpClient = Apps.client("help", helpShared)
-
-lazy val helpServer = Apps.server("help", helpClient, helpShared)
-  .settings(libraryDependencies += Deps.pdfbox)
-
-lazy val helpE2e = Apps.e2e("help", helpServer)
+// Help: private check-ins, with PDF highlights.
+lazy val help = Apps.fullStack("help", serverSettings = Seq(libraryDependencies += Deps.pdfbox))
 
 // ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain

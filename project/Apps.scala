@@ -7,6 +7,23 @@ import sbtcrossproject.{CrossProject, CrossType}
 import sbtcrossproject.CrossPlugin.autoImport.{JVMCrossProjectOps, JVMPlatform}
 import scalajscrossproject.ScalaJSCrossPlugin.autoImport.*
 import scalajscrossproject.ScalaJSCrossPlugin.autoImport.JSCrossProjectOps
+import com.jamesward.tailwind4s.sbt.Tailwind4sPlugin
+import com.jamesward.tailwind4s.sbt.Tailwind4sPlugin.autoImport.*
+
+/** An app: its projects, from one line of build.sbt (`Apps.fullStack("feasts")`). sbt finds every
+  * project in it, as it does a cross project's; their ids are the usual `feastsServer`,
+  * `feastsClient`, `feastsSharedJVM`, … so `sbt feastsServer/test` works as before.
+  */
+final class FullStack(
+    val shared: Option[CrossProject],
+    val client: Project,
+    val agentview: Option[Project],
+    val server: Project,
+    val e2e: Option[Project],
+) extends CompositeProject {
+  def componentProjects: Seq[Project] =
+    shared.toSeq.flatMap(_.componentProjects) ++ Seq(client) ++ agentview ++ Seq(server) ++ e2e
+}
 
 /** The kinds of project an app is made of, each with what that kind always needs, so an app's
   * entry in build.sbt only adds what's particular to it. An app lives in `apps/<app>/`; its
@@ -15,14 +32,76 @@ import scalajscrossproject.ScalaJSCrossPlugin.autoImport.JSCrossProjectOps
   */
 object Apps {
 
+  /** Every project of `apps/<app>/`, from what's in its folder:
+    *
+    *   - `shared/` (if there is one): code the server and the browser share, a cross project;
+    *   - `client/`: the page, served as `/client.js`;
+    *   - `agentview/` (if there is one): an MCP Apps view, served as `/agentview.js`;
+    *   - `server/`: the HostedApp;
+    *   - `e2e/` (if there is one): Playwright through the real server.
+    *
+    * With `server/src/main/tailwind/`, its stylesheets are compiled by tailwind4s into
+    * `resources/<app>/` (`app.css`), with the classes the client's `tw"…"` uses, checked against
+    * that theme when the client compiles.
+    *
+    * `serverDependsOn` names the platform pieces beyond the standard ones (platformClaude,
+    * platformMail), so which apps use them stays visible in build.sbt.
+    */
+  def fullStack(
+      app: String,
+      serverDependsOn: Seq[Project] = Nil,
+      serverSettings: Seq[Setting[?]] = Nil,
+      clientSettings: Seq[Setting[?]] = Nil,
+      sharedSettings: Seq[Setting[?]] = Nil,
+      sharedJsSettings: Seq[Setting[?]] = Nil,
+  ): FullStack = {
+    def has(dir: String) = file(s"apps/$app/$dir").isDirectory
+    val sharedProject = Option.when(has("shared"))(shared(app).settings(sharedSettings*).jsSettings(sharedJsSettings*))
+    val clientProject = client(app, sharedProject.toSeq*).settings(clientSettings*)
+    val view = Option.when(has("agentview"))(
+      browser(s"${app}Agentview", s"apps/$app/agentview")
+        .dependsOn(ClasspathDependency(LocalProject(clientProject.id), None))
+        // A classic script, not an ES module, so a sandboxed view can load it without CORS.
+        .settings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)))
+    )
+    val serverProject = serverDependsOn.foldLeft(server(app, clientProject, sharedProject.toSeq*))((p, dep) => p.dependsOn(ClasspathDependency(LocalProject(dep.id), None)))
+      .settings(view.toSeq.map(v => serve(v, s"$app/agentview.js"))*)
+      .settings(serverSettings*)
+    val e2eProject = Option.when(has("e2e"))(e2e(app, serverProject))
+    if (has("server/src/main/tailwind")) {
+      val (c, s) = tailwind(app, clientProject, serverProject)
+      new FullStack(sharedProject, c, view, s, e2eProject)
+    } else new FullStack(sharedProject, clientProject, view, serverProject, e2eProject)
+  }
+
+  /** tailwind4s across an app's client and server: the stylesheets are the server's
+    * (`src/main/tailwind/`), compiled into its `resources/<app>/` with the classes the client's
+    * compiled code mentions; the client only checks its `tw"…"` against the same theme.
+    */
+  private def tailwind(app: String, client: Project, server: Project): (Project, Project) = {
+    val sheets = file(s"apps/$app/server/src/main/tailwind").getAbsoluteFile
+    val clientRef = LocalProject(client.id)
+    (
+      client.enablePlugins(Tailwind4sPlugin).settings(
+        tailwind4sSource := sheets,
+        tailwind4sCompile / skip := true,
+      ),
+      server.enablePlugins(Tailwind4sPlugin).settings(
+        tailwind4sTarget := (Compile / resourceManaged).value / app,
+        tailwind4sScan += (clientRef / Compile / classDirectory).value,
+        tailwind4sScan := tailwind4sScan.dependsOn(clientRef / Compile / compile).value,
+      ),
+    )
+  }
+
   /** `apps/<app>/server`: a HostedApp the host serves, with what every app's server uses:
-    * platform/hosting, platform/pwa (`WebApp`) and platform/db (`context.database`, and its
-    * tests' `TestDatabase`).
+    * platform/hosting, platform/pwa (`WebApp`), platform/db (`context.database`, and its tests'
+    * `TestDatabase`) and an MCP server (zio-http-mcp).
     */
   def server(app: String): Project =
     Project(s"${app}Server", file(s"apps/$app/server"))
       .dependsOn(LocalProject("platformHosting"), LocalProject("platformPwa"), LocalProject("platformDb") % "compile->compile;test->test", LocalProject("platformTestkit") % Test)
-      .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpTestkit % Test))
+      .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpMcp, Deps.zioHttpTestkit % Test))
 
   /** The usual app server: [[server]], with `client`'s bundle served as `/client.js` (from
     * `resources/<app>/client.js`, the `WebApp` folder named for the app) and the JVM side of
@@ -32,13 +111,13 @@ object Apps {
     shared.foldLeft(server(app))((p, s) => p.dependsOn(ClasspathDependency(LocalProject(s.jvm.id), None))).settings(serves(client -> s"$app/client.js"))
 
   /** `apps/<app>/client`: the app's page in the browser, an ES module served by its server, on
-    * Laminar and platform/client, with the browser side of `shared`.
+    * Laminar (with Animus and Waypoint) and platform/client, with the browser side of `shared`.
     */
   def client(app: String, shared: CrossProject*): Project =
     shared.foldLeft(browser(s"${app}Client", s"apps/$app/client").dependsOn(LocalProject("platformClient")))((p, s) => p.dependsOn(ClasspathDependency(LocalProject(s.js.id), None)))
       .settings(
         scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
-        libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
+        libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar, Deps.animus, Deps.waypoint),
       )
 
   /** `apps/<app>/e2e`: Playwright driving the app's real server (and its tests' helpers, such
@@ -56,13 +135,21 @@ object Apps {
       .enablePlugins(ScalaJSPlugin)
       .settings(scalaJSUseMainModuleInitializer := true)
 
-  /** `apps/<app>/<dir>`: code the server and the browser share. */
-  def shared(app: String, dir: String = "shared"): CrossProject =
-    CrossProject(s"${app}Shared", file(s"apps/$app/$dir"))(JSPlatform, JVMPlatform)
+  /** `apps/<app>/shared`: code the server and the browser share, with ZIO HTTP's endpoints,
+    * ZIO Schema and neotype on both sides.
+    */
+  def shared(app: String): CrossProject =
+    CrossProject(s"${app}Shared", file(s"apps/$app/shared"))(JSPlatform, JVMPlatform)
       .crossType(CrossType.Full)
       .build()
       // The cross-project plugin names it after its id; keep the folder-based name (and jar name).
-      .settings(name := s"$app-shared")
+      .settings(
+        name := s"$app-shared",
+        libraryDependencies ++= Seq(
+          Deps.zioHttp, Deps.zioSchema, Deps.zioSchemaJson, Deps.zioSchemaDerivation,
+          Deps.neotype, Deps.neotypeZioJson, Deps.neotypeZioSchema,
+        ),
+      )
       .jsSettings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)))
 
   /** A server's resource generators for the bundles it serves, each at a path on its classpath:

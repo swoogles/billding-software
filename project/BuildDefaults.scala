@@ -65,6 +65,8 @@ object BrowserDefaults extends AutoPlugin {
   override def requires = ScalaJSPlugin && BuildDefaults
 
   override def projectSettings = Seq(
+    // Laminar and Animus inline deeply; Scala 3's default limit (32) stops some views compiling.
+    scalacOptions ++= Seq("-Xmax-inlines", "150"),
     // Keep ZIO at Deps.V.zioJs (2.1.23). From 2.1.24 through 2.1.27, zio-http's browser client
     // (OpenSpaces' /ticket and admin API) gets its fiber interrupted before the request is sent
     // ("Interrupted by fibers"), so the first state sync fails and the UI stays in

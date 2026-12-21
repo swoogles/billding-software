@@ -1,15 +1,14 @@
 # CB Buses
 
 The unofficial Crested Butte RTA bus schedule and trip planner, at `bus.<domain>`. Not affiliated
-with the RTA. Everything runs in the browser from the timetable in `common/`; the server
+with the RTA. Everything runs in the browser from the timetable in `shared/`; the server
 (`CbBusApp`) only serves the files, and every page path gets the app, since plans and times travel
 in the query string. Moved in from WinterTechForum/cb-bus, where its history stays.
 
 | Folder | What |
 |---|---|
-| `common/` | Stops, routes, timetables and plans, shared by the page and its worker (Scala.js only) |
-| `client/` | The page: Laminar, routed by Waypoint. Served at `/compiledJavascript/main.js` |
-| `serviceworker/` | Its own worker (not platform/pwa's): versioned offline caches, "Update app", departure reminders |
+| `shared/` | Stops, routes, timetables and plans: the page's, and the server's for MCP (`PlanId` differs per side) |
+| `client/` | The page: Laminar, routed by Waypoint. Served at `/client.js` |
 | `server/` | `CbBusApp`, and the static files in `src/main/resources/cbbus/` |
 | `e2e/` | Playwright through the real server: `sbt cbbusE2e/test` |
 

@@ -254,17 +254,9 @@ def add_to_build(app, title):
     text = open(path).read()
     marker = "// ---------------------------------------------------------------------------------------------\n// The host (host/)"
     if marker not in text:
-        sys.exit("Couldn't find the host section in build.sbt; add the app's three lines by hand.")
-    rule = "// " + "-" * 93
-    block = f"""{rule}
-// {title} (apps/{app}): made by tools/new-app
-{rule}
-
-lazy val {app}Shared = Apps.shared("{app}")
-
-lazy val {app}Client = Apps.client("{app}", {app}Shared)
-
-lazy val {app}Server = Apps.server("{app}", {app}Client, {app}Shared)
+        sys.exit(f"Couldn't find the host section in build.sbt; add `lazy val {app} = Apps.fullStack(\"{app}\")` by hand.")
+    block = f"""// {title}: made by tools/new-app.
+lazy val {app} = Apps.fullStack("{app}")
 
 """
     open(path, "w").write(text.replace(marker, block + marker, 1))
