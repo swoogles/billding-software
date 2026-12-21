@@ -487,4 +487,113 @@ object ListSpec extends ZIOSpecDefault:
         })
       } @@ withDb,
     ),
+    suite("each list's own look")(
+      test("\"Name: gift\" is read on gift lists only, and a person carries on to the next pieces") {
+        assertTrue(
+          forWhom("ana: scarf") == Some(("Ana", "scarf")),
+          forWhom("scarf") == None, forWhom(": scarf") == None, forWhom("Ana:") == None,
+          forWhom("https://example.com") == None,
+          ListStore.read(Kind.Gifts, "Ana: scarf") == ("Ana", Entry("scarf", "scarf", None, None)),
+          ListStore.read(Kind.Gifts, "lego", lastFor = "Ana")._1 == "Ana",
+          ListStore.read(Kind.Todo, "Call the vet at 3")._2.name == "Call the vet at 3",
+          ListStore.read(Kind.Packing, "3 shirts")._2 == Entry("3 shirts", "3 shirt", None, None),
+          ListStore.read(Kind.Shopping, "2 cups flour")._2.amount.contains(2.0),
+        )
+      },
+      test("a gift list groups by person, people by name and Anyone last; the same gift for two people stays two rows") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            made  <- call(r, Method.POST, "/api/lists", ana, NewList("xmas", "Christmas", Kind.Gifts).toJson)
+            _     <- call(r, Method.POST, "/api/lists/xmas/items", ana,
+                       AddItems(List(Piece("g1", "Ben: lego"), Piece("g2", "ana: scarf"), Piece("g3", "socks"), Piece("g4", "Ben: socks"), Piece("g5", "books"))).toJson)
+            _     <- call(r, Method.POST, "/api/lists/xmas/items", bill, AddItems(List(Piece("g6", "candles"))).toJson)
+            got   <- call(r, Method.GET, "/api/lists/xmas", ana)
+            lists <- call(r, Method.GET, "/api/lists", ana)
+            v      = view(got._2)
+            all    = lists._2.fromJson[List[ListSummary]].toOption.get
+          yield assertTrue(
+            made._1 == Status.Ok, view(made._2).list.kind == Kind.Gifts,
+            v.sections.map(s => s.name -> s.rows.map(_.name)) == List(
+              "Ana" -> List("scarf", "socks"), "Ben" -> List("lego", "socks", "books"), "Anyone" -> List("candles"),
+            ),
+            v.trip.isEmpty, v.store.isEmpty, v.list.open == 6,
+            all.map(_.id) == List(G, "xmas"),
+            all.find(_.id == "xmas").map(_.preview).contains("lego, scarf, socks, socks"),
+          )
+        })
+      } @@ withDb,
+      test("a to-do list keeps the order things were added, done ones after in the order they were done") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            _ <- call(r, Method.POST, "/api/lists", ana, NewList("todo", "Weekend", Kind.Todo).toJson)
+            // In one add, with ids out of order: the order typed is kept.
+            _ <- call(r, Method.POST, "/api/lists/todo/items", ana,
+                   AddItems(List(Piece("t9", "Rake leaves"), Piece("t2", "2 loads laundry"), Piece("t3", "Call the vet"), Piece("t1", "Bake cookies"))).toJson)
+            _ <- call(r, Method.POST, "/api/items/t3/check", ana)
+            _ <- call(r, Method.POST, "/api/items/t9/check", ana)
+            v <- call(r, Method.GET, "/api/lists/todo", ana).map(b => view(b._2))
+          yield assertTrue(
+            v.sections.map(_.name) == List(""),
+            rows(v).map(r => r.name -> r.checked) == List(
+              "2 loads laundry" -> false, "Bake cookies" -> false, "Call the vet" -> true, "Rake leaves" -> true,
+            ),
+            rows(v).forall(_.amountText.isEmpty), v.checked == 2,
+          )
+        })
+      } @@ withDb @@ TestAspect.withLiveClock,
+      test("a packing list is one group by name; Uncheck all unticks everything and Undo ticks the same rows again") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            _      <- call(r, Method.POST, "/api/lists", ana, NewList("camp", "Camping", Kind.Packing).toJson)
+            _      <- call(r, Method.POST, "/api/lists/camp/items", ana,
+                        AddItems(List(Piece("p1", "tent"), Piece("p2", "Sleeping bags"), Piece("p3", "headlamp"), Piece("p4", "stove"))).toJson)
+            _      <- ZIO.foreachDiscard(List("p1", "p3", "p4"))(id => call(r, Method.POST, s"/api/items/$id/check", ana))
+            un     <- call(r, Method.POST, "/api/lists/camp/uncheck-all", ana)
+            result  = un._2.fromJson[Unchecked].toOption.get
+            _      <- call(r, Method.POST, "/api/items/p2/check", bill) // ticked after: Undo leaves it be
+            back   <- call(r, Method.POST, "/api/lists/camp/check-all", ana, ItemIds(result.ids).toJson).map(b => view(b._2))
+            again  <- call(r, Method.POST, "/api/lists/camp/check-all", ana, ItemIds(result.ids).toJson).map(b => view(b._2))
+            groc   <- call(r, Method.POST, s"/api/lists/$G/uncheck-all", ana)
+          yield assertTrue(
+            rows(result.view).map(_.name) == List("headlamp", "Sleeping bags", "stove", "tent"),
+            result.ids == List("p1", "p3", "p4"), result.view.checked == 0,
+            back.checked == 4, again == back,
+            back.sections.map(_.name) == List(""), back.trip.isEmpty,
+            groc._1 == Status.Ok,
+          )
+        })
+      } @@ withDb,
+      test("lists made before kinds are shopping lists; a list's kind can change, but not to or from Groceries") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            made     <- call(r, Method.POST, "/api/lists", ana, """{"id":"costco","name":"Costco"}""")
+            _        <- call(r, Method.POST, "/api/lists/costco/items", ana, AddItems(List(Piece("c1", "2 lb butter"))).toJson)
+            toTodo   <- call(r, Method.PUT, "/api/lists/costco/kind", ana, SetKind(Kind.Todo).toJson)
+            toGroc   <- call(r, Method.PUT, "/api/lists/costco/kind", ana, SetKind(Kind.Groceries).toJson)
+            grocKind <- call(r, Method.PUT, s"/api/lists/$G/kind", ana, SetKind(Kind.Todo).toJson)
+            badMake  <- call(r, Method.POST, "/api/lists", ana, NewList("x", "X", "groceries").toJson)
+            back     <- call(r, Method.PUT, "/api/lists/costco/kind", ana, SetKind(Kind.Shopping).toJson)
+          yield assertTrue(
+            view(made._2).list.kind == Kind.Shopping,
+            view(toTodo._2).sections.map(_.name) == List(""),
+            toGroc._1 == Status.BadRequest, grocKind._1 == Status.BadRequest, badMake._1 == Status.BadRequest,
+            view(back._2).sections.map(_.name) == List("Dairy & Eggs"),
+          )
+        })
+      } @@ withDb,
+      test("each person's mode is remembered on the server: grocery mode until they switch") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            first <- call(r, Method.GET, "/api/me", ana)
+            _     <- call(r, Method.PUT, "/api/me", ana, Prefs(allLists = true).toJson)
+            mine  <- call(r, Method.GET, "/api/me", ana)
+            his   <- call(r, Method.GET, "/api/me", bill)
+          yield assertTrue(
+            first._2.fromJson[Prefs] == Right(Prefs()),
+            mine._2.fromJson[Prefs] == Right(Prefs(allLists = true)),
+            his._2.fromJson[Prefs] == Right(Prefs(allLists = false)),
+          )
+        })
+      } @@ withDb,
+    ),
   )

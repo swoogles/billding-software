@@ -1,7 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo}
+import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo, UserDoc}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -10,19 +10,48 @@ import zio.json.*
 import scala.collection.mutable
 import scala.concurrent.ExecutionContext.Implicits.global
 
-/** List's page. It opens on Groceries and draws whatever the server sends (sections, rows, amounts
-  * and detail lines are all the server's); the page only sends what was typed or tapped.
+/** List's page. In grocery mode (the default) it opens straight on Groceries; with "Show all my
+  * lists" on (each person's setting) it opens on an overview of every list. It draws whatever the
+  * server sends (groups, rows, amounts and detail lines are all the server's, in each list's own
+  * look); the page only sends what was typed or tapped.
   */
 object Main:
   // ---- where we are ------------------------------------------------------------------------
 
-  private val router = Router[String](
+  /** `/` is Groceries in grocery mode and the overview otherwise; `/lists/<id>` is one list. */
+  private enum Page:
+    case Home
+    case Open(id: String)
+
+  private val router = Router[Page](
     () => Router.segments() match
-      case List("lists", id) => id
-      case _                 => GroceriesId,
-    id => if id == GroceriesId then "/" else s"/lists/${Router.encode(id)}",
+      case List("lists", id) => Page.Open(id)
+      case _                 => Page.Home,
+    {
+      case Page.Home     => "/"
+      case Page.Open(id) => s"/lists/${Router.encode(id)}"
+    },
     (_, to) => opened(to),
   )
+
+  /** Each person's settings, on this phone too so the right screen shows at once. */
+  private val prefs = UserDoc[Prefs]("list.prefs", Prefs())
+  private val allLists: Signal[Boolean] = prefs.signal.map(_.getOrElse(Prefs()).allLists).distinct
+
+  /** The page a list opens at: Groceries is `/` in grocery mode. */
+  private def pageOf(listId: String): Page =
+    if listId == GroceriesId && !prefs.now().allLists then Page.Home else Page.Open(listId)
+
+  /** Set when a list was opened from inside the app, so its back arrow can simply go back. */
+  private var openedHere = false
+
+  private def openList(listId: String): Unit =
+    openedHere = true
+    router.go(pageOf(listId))
+
+  private def goHome(): Unit =
+    if openedHere then { openedHere = false; dom.window.history.back() }
+    else router.go(Page.Home, replace = true)
 
   private val failed = Var(Option.empty[String])
 
@@ -51,13 +80,19 @@ object Main:
 
   private var live = Option.empty[LiveUpdates[Changed]]
 
-  private def opened(id: String): Unit =
-    current.set(id)
-    live.foreach(_.close())
-    live = Some(LiveUpdates.connect[Changed](s"/api/lists/${Router.encode(id)}/live") { c =>
-      cacheOf(id).refresh()
-      if c.what == "lists" || c.what == "everything" then lists.refresh()
-    })
+  private def opened(page: Page): Unit =
+    val id = page match
+      case Page.Home     => GroceriesId
+      case Page.Open(id) => id
+    // The overview's counts and previews: fresh whenever the page changes.
+    lists.refresh()
+    if current.now() != id || live.isEmpty then
+      current.set(id)
+      live.foreach(_.close())
+      live = Some(LiveUpdates.connect[Changed](s"/api/lists/${Router.encode(id)}/live") { c =>
+        cacheOf(id).refresh()
+        if c.what == "lists" || c.what == "everything" then lists.refresh()
+      })
 
   /** An id made here (crypto.randomUUID, in every browser that runs this page). */
   private def newId(): String = scalajs.js.Dynamic.global.crypto.randomUUID().asInstanceOf[String]
@@ -75,11 +110,15 @@ object Main:
 
   private def add(text: String): Unit = addPieces(current.now(), Api.split(text))
 
+  /** The kind of a list, as last drawn (Groceries' look until it's known). */
+  private def kindOf(listId: String): String =
+    cacheOf(listId).now().map(_.list.kind).orElse(lists.now().flatMap(_.find(_.id == listId).map(_.kind))).getOrElse(Kind.Groceries)
+
   private def addPieces(listId: String, texts: List[String]): Unit =
     val pieces = texts.map(t => Piece(newId(), t.take(MaxText)))
     if pieces.nonEmpty then
       outbox.post(s"/api/lists/$listId/items", AddItems(pieces).toJson,
-        optimistic = change(listId)(Local.added(pieces)),
+        optimistic = change(listId)(Local.added(pieces, kindOf(listId))),
         reply = text => { drawn(listId)(text); suggestions.refresh() },
       )
 
@@ -155,33 +194,59 @@ object Main:
       reply = text => { drawn(listId)(text); stores.refresh() },
     )
 
-  /** The trip's id is the open trip's, or one made here: Undo needs no answer from the server. */
+  /** Done shopping (or, on a gift or to-do list, clearing what's checked): the trip's id is the
+    * open trip's, or one made here, so Undo needs no answer from the server.
+    */
   private def doneShopping(): Unit =
     val listId = current.now()
     Ask.dismiss()
     cacheOf(listId).now().foreach { before =>
       val tripId = before.trip.fold(newId())(_.id)
       val count  = before.checked
+      val things = s"$count ${if count == 1 then "item" else "items"}"
       outbox.post(s"/api/lists/$listId/done", DoneShopping(Some(tripId)).toJson,
         optimistic = change(listId)(Local.done),
         reply = text => Http.read[Done](text).foreach { d => cacheOf(listId).set(d.view); failed.set(None); suggestions.refresh() },
       )
-      Undo.offer(s"$count ${if count == 1 then "item" else "items"} put away")(
+      Undo.offer(if Kind.storeLike(before.list.kind) then s"$things put away" else s"$things cleared")(
         outbox.post(s"/api/trips/$tripId/undo", optimistic = change(listId)(Local.undone(before)), reply = drawn(listId))
       )
     }
 
-  private def createList(name: String): Unit =
-    val id = newId()
-    outbox.post("/api/lists", NewList(id, name).toJson,
+  /** Uncheck all (a packing list, for the next trip), with Undo ticking the same rows again. */
+  private def uncheckAll(): Unit =
+    val listId = current.now()
+    cacheOf(listId).now().foreach { before =>
+      val ids   = before.sections.flatMap(_.rows).filter(_.checked).map(_.id)
+      val count = ids.size
+      outbox.post(s"/api/lists/$listId/uncheck-all",
+        optimistic = change(listId)(Local.uncheckedAll),
+        reply = text => Http.read[Unchecked](text).foreach { u => cacheOf(listId).set(u.view); failed.set(None) },
+      )
+      Undo.offer(s"$count ${if count == 1 then "item" else "items"} unchecked")(
+        outbox.post(s"/api/lists/$listId/check-all", ItemIds(ids).toJson,
+          optimistic = change(listId)(Local.checkedAgain(ids.toSet)), reply = drawn(listId))
+      )
+    }
+
+  private def createList(name: String, kind: String): Unit =
+    val id      = newId()
+    val summary = ListSummary(id, name, groceries = false, archived = false, open = 0, kind = kind)
+    outbox.post("/api/lists", NewList(id, name, kind).toJson,
       optimistic = {
-        cacheOf(id).set(ListView(ListSummary(id, name, groceries = false, archived = false, open = 0), Nil, None, 0))
-        lists.update(_ :+ ListSummary(id, name, groceries = false, archived = false, open = 0))
+        cacheOf(id).set(ListView(summary, Nil, None, 0))
+        lists.update(_ :+ summary)
       },
       reply = text => { drawn(id)(text); lists.refresh() },
     )
-    pickerOpen.set(false)
-    router.go(id)
+    newListOpen.set(false)
+    openList(id)
+
+  private def setKind(id: String, kind: String): Unit =
+    outbox.put(s"/api/lists/$id/kind", SetKind(kind).toJson,
+      optimistic = { change(id)(Local.kind(kind)); lists.update(_.map(l => if l.id == id then l.copy(kind = kind) else l)) },
+      reply = text => { drawn(id)(text); lists.refresh() },
+    )
 
   private def renameList(id: String, name: String): Unit =
     outbox.put(s"/api/lists/$id", Rename(name).toJson,
@@ -202,7 +267,9 @@ object Main:
   private val nameDraft   = Var("")
   private val noteDraft   = Var("")
   private val aisleDraft  = Var("")
-  private val pickerOpen  = Var(false)
+  private val listOpen    = Var(false)
+  private val newListOpen = Var(false)
+  private val newListKind = Var(Kind.Todo)
   private val storesOpen  = Var(false)
   private val newList     = Var("")
   private val renameDraft = Var("")
@@ -210,6 +277,7 @@ object Main:
 
   def main(args: Array[String]): Unit =
     Pwa.Offline.register()
+    prefs.load()
     lists.start()
     suggestions.start()
     stores.start()
@@ -218,10 +286,12 @@ object Main:
     loadHeadsUp()
     if Router.segments() == List("share") then startShare()
     showBadge()
-    // The Home Screen icon's shortcuts (WebApp.shortcuts): /?add=1 and /?shopping=1.
+    // The Home Screen icon's shortcuts (WebApp.shortcuts): /?add=1 and /?shopping=1, both on Groceries.
     focusAdd = Router.param("add").isDefined
     if Router.param("shopping").isDefined then { stores.refresh(); storesOpen.set(true) }
-    if focusAdd || Router.param("shopping").isDefined then dom.window.history.replaceState(null, "", "/")
+    if focusAdd || Router.param("shopping").isDefined then
+      if prefs.now().allLists then router.go(Page.Open(GroceriesId), replace = true)
+      else dom.window.history.replaceState(null, "", "/")
     val root = Option(dom.document.getElementById("root")).getOrElse(dom.document.body)
     root.innerHTML = ""
     render(root, page)
@@ -240,15 +310,32 @@ object Main:
       .distinct
       .foreach(_.foreach(Pwa.badge))(using unsafeWindowOwner)
     dom.document.addEventListener("visibilitychange", (_: dom.Event) =>
-      if dom.document.visibilityState == "visible" && current.now() != GroceriesId then groceries.refresh()
+      if dom.document.visibilityState == "visible" then
+        lists.refresh()
+        if current.now() != GroceriesId then groceries.refresh()
     )
+
+  private enum Screen:
+    case Sharing, Overview, OneList
+
+  private lazy val screen: Signal[Screen] =
+    sharing.signal.map(_.isDefined).combineWith(router.signal, allLists).map {
+      case (true, _, _)              => Screen.Sharing
+      case (false, Page.Home, true)  => Screen.Overview
+      case _                         => Screen.OneList
+    }.distinct
 
   private def page: HtmlElement =
     div(
       AppBar("List", settings),
-      child <-- sharing.signal.map(_.isDefined).distinct.map(if _ then shareScreen else listScreen),
+      child <-- screen.map {
+        case Screen.Sharing  => shareScreen
+        case Screen.Overview => overviewScreen
+        case Screen.OneList  => listScreen
+      },
       itemSheet,
-      pickerSheet,
+      listSheet,
+      newListSheet,
       storeSheet,
       shareListSheet,
       toast.view,
@@ -280,7 +367,33 @@ object Main:
         case None => loadHeadsUp(); toast.show("Notifications weren't allowed on this phone.")
       }
 
-  private val settings = Settings()(
+  private def setAllLists(on: Boolean): Unit = prefs.update(_.copy(allLists = on))
+
+  private val settings: Settings = Settings()(
+    Settings.section(
+      "Lists",
+      Settings.toggle(
+        "Show all my lists",
+        allLists,
+        setAllLists,
+        hint = "Open to all your lists (packing, gifts, to-dos) instead of straight to Groceries.",
+      ),
+      prefs.notice.view,
+      // In grocery mode the other lists are still a tap away, here.
+      child.maybe <-- allLists.combineWith(lists.signal).map { (all, ls) =>
+        val others = ls.getOrElse(Nil).filterNot(l => l.groceries || l.archived)
+        Option.when(!all && others.nonEmpty)(div(
+          cls := tw"mt-2 flex flex-col",
+          others.map(l =>
+            button(
+              typ := "button", cls := "list-pick",
+              span(l.name), span(cls := "muted", if l.open > 0 then l.open.toString else ""),
+              onClick --> (_ => { settings.close(); openList(l.id) }),
+            )
+          ),
+        ))
+      },
+    ),
     Settings.section(
       "Notifications",
       Settings.toggle(
@@ -314,42 +427,77 @@ object Main:
       addBar,
     )
 
-  /** The list's name (tap to switch lists) and the trip: Start shopping, or where and Done. */
+  /** The kind of the list on screen, once it's drawn. */
+  private lazy val kind: Signal[String] = view.map(_.fold(Kind.Groceries)(_.list.kind)).distinct
+
+  /** A way back (to Groceries in grocery mode, to the overview otherwise) unless this is home;
+    * the list's name; Start shopping (store lists) and the list's own settings (not Groceries).
+    */
   private def header: HtmlElement =
     div(
-      cls := tw"flex items-center justify-between gap-2 pt-2",
-      button(
-        typ := "button", cls := "list-switch", aria.label := "Switch list",
-        span(child.text <-- view.map(_.fold("List")(_.list.name))), span(cls := "list-switch-caret", aria.hidden := true, "▾"),
-        onClick --> (_ => { lists.refresh(); renameDraft.set(cacheOf(current.now()).now().fold("")(_.list.name)); pickerOpen.set(true) }),
+      cls := tw"pt-2",
+      child.maybe <-- router.signal.combineWith(allLists).map {
+        case (Page.Home, _) => None
+        case (_, all)       =>
+          Some(button(typ := "button", cls := "list-back", aria.label := (if all then "Back to lists" else "Back to Groceries"),
+            span(aria.hidden := true, "‹"), if all then "Lists" else "Groceries", onClick --> (_ => goHome())))
+      },
+      div(
+        cls := tw"flex items-center justify-between gap-2",
+        h1(cls := "list-title", child.text <-- view.map(_.fold("List")(_.list.name))),
+        div(
+          cls := tw"flex shrink-0 items-center gap-1",
+          child.maybe <-- view.map(_.filter(v => Kind.storeLike(v.list.kind)).map(v =>
+            v.trip match
+              case Some(t) =>
+                button(typ := "button", cls := "chip", cls := tw"shrink-0", aria.pressed := "true", aria.label := "Change store",
+                  s"At ${t.store.getOrElse("the store")}", onClick --> (_ => { stores.refresh(); storesOpen.set(true) }))
+              case None    => Button("Start shopping", cls := tw"shrink-0", onClick --> (_ => { stores.refresh(); storesOpen.set(true) }))
+          )),
+          child.maybe <-- view.map(_.filterNot(_.list.groceries).map(_.list.name)).distinct.map(_.map(name =>
+            button(typ := "button", cls := "list-more", aria.label := s"About $name", "⋯",
+              onClick --> (_ => { renameDraft.set(name); listOpen.set(true) }))
+          )),
+        ),
       ),
-      child.maybe <-- view.map(_.map(v =>
-        v.trip match
-          case Some(t) =>
-            button(typ := "button", cls := "chip", cls := tw"shrink-0", aria.pressed := "true", aria.label := "Change store",
-              s"At ${t.store.getOrElse("the store")}", onClick --> (_ => { stores.refresh(); storesOpen.set(true) }))
-          case None    => Button("Start shopping", cls := tw"shrink-0", onClick --> (_ => { stores.refresh(); storesOpen.set(true) }))
-      )),
     )
 
+  /** The rows in the list's own look: swipe right to tick (or untick), left to remove; to-dos
+    * fold their done ones away; the button under them ends a trip, readies a packing list for
+    * the next one, or clears what's checked.
+    */
   private def body: HtmlElement =
     div(
       child.maybe <-- view.map(_.filter(_.sections.isEmpty).map(v =>
-        Text.muted(cls := tw"mt-8 text-center", s"Nothing on ${v.list.name} yet. Add something below.")
-      )),
-      Checklist[String](
-        groups = view.map(_.fold(Nil)(_.sections.map(s => Checklist.Group(Some(s.name), s.rows.map(r =>
-          Checklist.Row(r.id, r.name, detail = Option.when(r.detail.nonEmpty || r.note.nonEmpty)(List(r.detail, r.note).filter(_.nonEmpty).mkString(" · ")), checked = r.checked)
-        ))))),
-        onToggle = toggle,
-        onOpen = Some(open),
-        openLabel = "Edit",
-      ),
-      child.maybe <-- view.map(_.map(_.checked).filter(_ > 0)).map(_.map(n =>
-        div(cls := tw"mt-6 flex justify-center",
-          Button.primary(s"Done shopping ($n)", onClick --> (_ => doneShopping())),
+        div(
+          cls := tw"mt-8 text-center",
+          Text.muted(s"Nothing on ${v.list.name} yet. Add something below."),
+          Option.when(v.list.kind == Kind.Gifts)(Text.hint("Type “Ana: scarf” to put a gift under Ana.")),
         )
       )),
+      child <-- kind.map(k =>
+        Checklist[String](
+          groups = view.map(_.fold(Nil)(_.sections.map(s => Checklist.Group(Some(s.name), s.rows.map(r =>
+            Checklist.Row(r.id, r.name, detail = Option.when(r.detail.nonEmpty || r.note.nonEmpty)(List(r.detail, r.note).filter(_.nonEmpty).mkString(" · ")), checked = r.checked)
+          ))))),
+          onToggle = toggle,
+          onOpen = Some(open),
+          openLabel = "Edit",
+          ticked = if k == Kind.Todo then Checklist.Ticked.Folded else Checklist.Ticked.InPlace,
+          foldedLabel = "Done",
+          swipeRight = Some(Checklist.Swipe(toggle, checked => if checked then "Uncheck" else "✓ Check off")),
+          swipeLeft = Some(Checklist.Swipe(remove, _ => "Remove", danger = true)),
+        )
+      ),
+      child.maybe <-- view.map(_.filter(_.checked > 0).map(v => (v.list.kind, v.checked))).distinct.map(_.map { (k, n) =>
+        div(cls := tw"mt-6 flex justify-center",
+          k match
+            case Kind.Packing      => Button(s"Uncheck all ($n)", onClick --> (_ => uncheckAll()))
+            case k if Kind.storeLike(k) => Button.primary(s"Done shopping ($n)", onClick --> (_ => doneShopping()))
+            case Kind.Todo         => Button.quiet(s"Clear done ($n)", onClick --> (_ => doneShopping()))
+            case _                 => Button.quiet(s"Clear checked ($n)", onClick --> (_ => doneShopping())),
+        )
+      }),
     )
 
   private def open(id: String): Unit =
@@ -366,7 +514,13 @@ object Main:
       cls := "add-bar",
       onSubmit.preventDefault --> (_ => { add(draft.now()); draft.set("") }),
       input(
-        typ := "text", cls := tw"flex-1", aria.label := "Add items", placeholder := "Add milk, 2 cups flour…",
+        typ := "text", cls := tw"flex-1", aria.label := "Add items",
+        placeholder <-- kind.map {
+          case Kind.Packing => "Add toothbrush, charger…"
+          case Kind.Gifts   => "Add Ana: scarf, Ben: lego…"
+          case Kind.Todo    => "Add a to-do…"
+          case _            => "Add milk, 2 cups flour…"
+        },
         listId := "list-suggestions", autoComplete := "off", htmlAttr("enterkeyhint", com.raquo.laminar.codecs.StringAsIsCodec) := "done",
         controlled(value <-- draft, onInput.mapToValue --> draft),
         onMountCallback { ctx =>
@@ -391,24 +545,26 @@ object Main:
           Field("Name", input(typ := "text", maxLength := MaxText, controlled(value <-- nameDraft, onInput.mapToValue --> nameDraft))),
           Field("Note", input(typ := "text", maxLength := 500, placeholder := "Brand, size, which one…", controlled(value <-- noteDraft, onInput.mapToValue --> noteDraft))),
           // The aisle locked at the list's store (the trip's, else the last one); clear it to unlock.
-          child.maybe <-- view.map(_.flatMap(_.store)).distinct.map(_.map(store =>
+          child.maybe <-- view.map(_.filter(v => Kind.storeLike(v.list.kind)).flatMap(_.store)).distinct.map(_.map(store =>
             Field(s"Aisle at $store",
               input(typ := "text", inputMode := "numeric", pattern := "[0-9]*", maxLength := 4, placeholder := "Not known yet",
                 controlled(value <-- aisleDraft, onInput.mapToValue --> aisleDraft)),
               hint = "Items with an aisle are listed by aisle while you shop here.",
             )
           )),
-          div(cls := tw"mt-4 mb-1 text-sm font-semibold", "Section"),
-          div(
-            cls := tw"flex flex-wrap gap-2",
-            Api.Sections.map(s =>
-              button(
-                typ := "button", cls := "chip", s,
-                aria.pressed <-- row.map(_.exists(_.section == s).toString),
-                onClick --> (_ => edit(id, ItemEdit(section = Some(s)))),
-              )
+          child.maybe <-- kind.map(k => Option.when(Kind.storeLike(k))(div(
+            div(cls := tw"mt-4 mb-1 text-sm font-semibold", "Section"),
+            div(
+              cls := tw"flex flex-wrap gap-2",
+              Api.Sections.map(s =>
+                button(
+                  typ := "button", cls := "chip", s,
+                  aria.pressed <-- row.map(_.exists(_.section == s).toString),
+                  onClick --> (_ => edit(id, ItemEdit(section = Some(s)))),
+                )
+              ),
             ),
-          ),
+          ))),
           child.maybe <-- row.map(_.filter(_.sources.nonEmpty).map(r => Text.hint(s"From ${r.sources.mkString(", ")}"))),
           children <-- row.map(_.toList.flatMap(_.recipes)).distinct.map(_.map(recipe =>
             div(Button.quiet(s"Remove ${recipe.title}'s items", onClick --> (_ => { editing.set(None); removeRecipe(recipe) })))
@@ -435,65 +591,126 @@ object Main:
       )),
     )
 
-  private def pickerSheet: HtmlElement =
-    Sheet(
-      "Lists",
-      pickerOpen.signal,
-      () => pickerOpen.set(false),
-      div(
-        cls := tw"flex flex-col",
-        children <-- lists.signal.combineWith(current.signal).map { (all, here) =>
-          all.getOrElse(Nil).filterNot(_.archived).map(l =>
-            button(
-              typ := "button", cls := "list-pick",
-              aria.current := (if l.id == here then "page" else "false"),
-              span(l.name), span(cls := "muted", if l.open > 0 then l.open.toString else ""),
-              onClick --> (_ => { pickerOpen.set(false); router.go(l.id) }),
+  // ---- all lists: the overview, a new list, one list's own settings -------------------------
+
+  private def kindIcon(kind: String): String = kind match
+    case Kind.Groceries | Kind.Shopping => "🛒"
+    case Kind.Packing                   => "🧳"
+    case Kind.Gifts                     => "🎁"
+    case _                              => "✓"
+
+  private def kindHint(kind: String): String = kind match
+    case Kind.Shopping => "Sections in store order, like Groceries."
+    case Kind.Packing  => "A checklist to uncheck all at once for the next trip."
+    case Kind.Gifts    => "Type “Ana: scarf” to group gifts by person."
+    case _             => "Done ones fold away under Done."
+
+  /** Every list as a card (Groceries first), and New list at the bottom in thumb reach. */
+  private def overviewScreen: HtmlElement =
+    div(
+      mainTag(
+        cls := "list-main",
+        h1(cls := "list-title", cls := tw"pt-2", "Lists"),
+        outbox.chip(cls := tw"mt-2"),
+        child.maybe <-- failed.signal.map(_.map(e => Text.error(e))),
+        child <-- lists.signal.map(_.isDefined).combineWith(lists.problem.signal).distinct.map {
+          case (true, _) =>
+            div(
+              cls := tw"mt-3 flex flex-col gap-2",
+              children <-- lists.signal.map(_.getOrElse(Nil).filterNot(_.archived)).split(_.id) { (id, _, l) =>
+                router.link(
+                  Page.Open(id),
+                  cls := "list-card",
+                  onClick --> (_ => openedHere = true),
+                  span(cls := "list-card-icon", aria.hidden := true, child.text <-- l.map(s => kindIcon(s.kind))),
+                  span(
+                    cls := "list-card-text",
+                    span(cls := "list-card-name", child.text <-- l.map(_.name)),
+                    span(cls := "list-card-preview", child.text <-- l.map(s => if s.preview.nonEmpty then s.preview else "Nothing on it")),
+                  ),
+                  span(cls := "list-card-count", cls("list-card-count--none") <-- l.map(_.open == 0),
+                    aria.label <-- l.map(s => s"${s.open} to go"), child.text <-- l.map(_.open.toString)),
+                )
+              },
+              child.maybe <-- lists.signal.map(_.getOrElse(Nil).filter(_.archived)).map(archived =>
+                Option.when(archived.nonEmpty)(detailsTag(
+                  cls := tw"mt-4",
+                  summaryTag(cls := "muted", s"Archived (${archived.size})"),
+                  archived.map(l => button(typ := "button", cls := "list-pick", span(l.name), onClick --> (_ => openList(l.id)))),
+                ))
+              ),
             )
-          )
+          case (false, Some(p)) =>
+            div(Text.error(p), Option.when(p.startsWith("Sign in"))(Button.primary("Sign in", onClick --> (_ => Pwa.signIn()))))
+          case (false, None) => Text.muted("Loading…")
         },
       ),
+      div(
+        cls := "add-bar",
+        Button.primary(cls := tw"flex-1", "New list", onClick --> (_ => { newList.set(""); newListOpen.set(true) })),
+      ),
+    )
+
+  /** A name and what kind of list it is; it opens straight away. */
+  private def newListSheet: HtmlElement =
+    Sheet(
+      "New list",
+      newListOpen.signal,
+      () => newListOpen.set(false),
       form(
-        cls := tw"mt-4 flex gap-2",
         onSubmit.preventDefault --> { _ =>
           val name = newList.now().trim
-          if name.nonEmpty then { createList(name); newList.set("") }
+          if name.nonEmpty then { createList(name, newListKind.now()); newList.set("") }
         },
-        input(typ := "text", cls := tw"flex-1", aria.label := "New list", placeholder := "New list: packing, gifts…", maxLength := 60,
-          controlled(value <-- newList, onInput.mapToValue --> newList)),
-        button(typ := "submit", cls := "button", "Create"),
+        Field("Name", input(typ := "text", aria.label := "List name", placeholder := "Camping, Christmas, This weekend…", maxLength := 60,
+          controlled(value <-- newList, onInput.mapToValue --> newList))),
+        div(cls := tw"mt-4 mb-1 text-sm font-semibold", "Kind"),
+        kindChips(newListKind.signal, k => newListKind.set(k)),
+        Text.hint(child.text <-- newListKind.signal.map(kindHint)),
+        div(cls := tw"mt-5 flex justify-end", button(typ := "submit", cls := "button primary", "Make list")),
       ),
-      // The list you're on, unless it's Groceries: rename or archive it.
-      child.maybe <-- view.map(_.filterNot(_.list.groceries).map(_.list).map(l =>
+    )
+
+  private def kindChips(chosen: Signal[String], choose: String => Unit): HtmlElement =
+    div(
+      cls := tw"flex flex-wrap gap-2",
+      Kind.choices.map((k, name) =>
+        button(typ := "button", cls := "chip", s"${kindIcon(k)} $name", aria.pressed <-- chosen.map(c => (c == k).toString), onClick --> (_ => choose(k)))
+      ),
+    )
+
+  /** The list on screen (not Groceries): rename it, change its look, or archive it. */
+  private def listSheet: HtmlElement =
+    Sheet(
+      "This list",
+      listOpen.signal,
+      () => listOpen.set(false),
+      child.maybe <-- view.map(_.filterNot(_.list.groceries).map(_.list)).map(_.map(l =>
         div(
-          cls := tw"mt-6",
           form(
             cls := tw"flex items-end gap-2",
             onSubmit.preventDefault --> { _ =>
               val name = renameDraft.now().trim
-              if name.nonEmpty then renameList(l.id, name)
+              if name.nonEmpty then { renameList(l.id, name); listOpen.set(false) }
             },
-            div(cls := tw"flex-1", Field(s"Rename ${l.name}", input(typ := "text", maxLength := 60, controlled(value <-- renameDraft, onInput.mapToValue --> renameDraft)))),
+            div(cls := tw"flex-1", Field("Name", input(typ := "text", maxLength := 60, controlled(value <-- renameDraft, onInput.mapToValue --> renameDraft)))),
             button(typ := "submit", cls := "button", "Save"),
           ),
+          div(cls := tw"mt-4 mb-1 text-sm font-semibold", "Kind"),
+          kindChips(Val(l.kind), k => setKind(l.id, k)),
+          Text.hint(kindHint(l.kind)),
           if l.archived then
-            Button("Bring it back", cls := tw"mt-3", onClick --> (_ => setArchived(l.id, false)))
+            Button("Bring it back", cls := tw"mt-5", onClick --> (_ => setArchived(l.id, false)))
           else
-            Button.quiet("Archive this list", cls := tw"mt-3", onClick --> { _ =>
+            Button.quiet("Archive this list", cls := tw"mt-5", onClick --> { _ =>
               setArchived(l.id, true)
-              Undo.offer(s"${l.name} archived")({ setArchived(l.id, false); router.go(l.id) })
-              pickerOpen.set(false)
-              router.go(GroceriesId)
+              Undo.offer(s"${l.name} archived")({ setArchived(l.id, false); openList(l.id) })
+              listOpen.set(false)
+              openedHere = false
+              router.go(Page.Home)
             }),
         )
       )),
-      child.maybe <-- lists.signal.map(_.getOrElse(Nil).filter(_.archived)).map(archived =>
-        Option.when(archived.nonEmpty)(detailsTag(
-          cls := tw"mt-6",
-          summaryTag(cls := "muted", s"Archived (${archived.size})"),
-          archived.map(l => button(typ := "button", cls := "list-pick", span(l.name), onClick --> (_ => { pickerOpen.set(false); router.go(l.id) }))),
-        ))
-      ),
     )
 
   /** Where you're shopping: a saved store, or a new one (saved for next time). */
@@ -552,7 +769,7 @@ object Main:
     Router.transition {
       sharing.set(None)
       shareListsOpen.set(false)
-      router.go(to, replace = true)
+      router.go(pageOf(to), replace = true)
     }
 
   private def addShared(): Unit =

@@ -32,34 +32,47 @@ final class ListStore(ds: DataSource):
   /** Groceries first, then the others by name; archived ones last. */
   def lists: Task[List[ListSummary]] =
     db("lists") { c =>
-      val rs = c.createStatement().executeQuery(
-        """SELECT l.id, l.name, l.kind, l.archived,
-          |  (SELECT count(*) FROM items i WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL AND NOT i.checked)
-          |FROM lists l ORDER BY l.archived, l.kind = 'custom', lower(l.name)""".stripMargin
-      )
+      val rs = c.createStatement().executeQuery(s"$SummaryColumns FROM lists l ORDER BY l.archived, l.kind <> 'groceries', lower(l.name)")
       rows(rs)(summary)
     }
 
+  /** The open count and a preview: the first few still to get, in the order they were added. */
+  private val SummaryColumns =
+    """SELECT l.id, l.name, l.kind, l.archived,
+      |  (SELECT count(*) FROM items i WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL AND NOT i.checked),
+      |  (SELECT string_agg(x.name, ', ' ORDER BY x.created_at, x.id) FROM (
+      |     SELECT i.name, i.created_at, i.id FROM items i
+      |     WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL AND NOT i.checked
+      |     ORDER BY i.created_at, i.id LIMIT 4) x)""".stripMargin
+
   private def summary(rs: ResultSet): ListSummary =
-    ListSummary(rs.getString(1), rs.getString(2), rs.getString(3) == "groceries", rs.getBoolean(4), rs.getInt(5))
+    val kind = rs.getString(3)
+    ListSummary(rs.getString(1), rs.getString(2), kind == Kind.Groceries, rs.getBoolean(4), rs.getInt(5), kind, Option(rs.getString(6)).getOrElse(""))
 
   private def findList(c: Connection, id: String): Option[ListSummary] =
-    val s = c.prepareStatement(
-      """SELECT l.id, l.name, l.kind, l.archived,
-        |  (SELECT count(*) FROM items i WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL AND NOT i.checked)
-        |FROM lists l WHERE l.id = ?""".stripMargin
-    )
+    val s = c.prepareStatement(s"$SummaryColumns FROM lists l WHERE l.id = ?")
     s.setString(1, id)
     val rs = s.executeQuery()
     Option.when(rs.next())(summary(rs))
 
   /** A new list with the phone's id; sending it again changes nothing. */
-  def createList(id: String, name: String): Task[Unit] =
+  def createList(id: String, name: String, kind: String = Kind.Shopping): Task[Unit] =
     db("create-list") { c =>
-      val s = c.prepareStatement("INSERT INTO lists (id, name) VALUES (?, ?) ON CONFLICT (id) DO NOTHING")
-      s.setString(1, id); s.setString(2, name)
+      val s = c.prepareStatement("INSERT INTO lists (id, name, kind) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING")
+      s.setString(1, id); s.setString(2, name); s.setString(3, kind)
       s.executeUpdate()
       ()
+    }
+
+  /** A list's look changes; its items stay as they are (a gift keeps its person, an item its section). */
+  def setKind(id: String, kind: String): Task[Either[Problem, Unit]] =
+    db("list-kind") { c =>
+      custom(c, id).map { _ =>
+        val s = c.prepareStatement("UPDATE lists SET kind = ? WHERE id = ?")
+        s.setString(1, kind); s.setString(2, id)
+        s.executeUpdate()
+        ()
+      }
     }
 
   private def custom(c: Connection, id: String): Either[Problem, ListSummary] =
@@ -91,7 +104,7 @@ final class ListStore(ds: DataSource):
 
   // ---- the list view ----------------------------------------------------------------------
 
-  private final case class ItemRow(id: String, name: String, key: String, section: String, note: String, addedBy: String, checked: Boolean, created: Timestamp)
+  private final case class ItemRow(id: String, name: String, key: String, section: String, note: String, addedBy: String, checked: Boolean, created: Timestamp, group: String, checkedAt: Option[Timestamp])
   private final case class PartRow(itemId: String, source: String, addedBy: Option[String], recipeId: Option[String], recipeTitle: Option[String], amount: Option[Double], unit: Option[String])
 
   /** The list ready to draw for `me`, in the walk order of its store ([[Walk]]), rows by name. */
@@ -100,12 +113,13 @@ final class ListStore(ds: DataSource):
 
   private def viewOf(c: Connection, list: ListSummary, me: String): ListView =
     val s = c.prepareStatement(
-      """SELECT id, name, key, section, note, added_by, checked, created_at FROM items
+      """SELECT id, name, key, section, note, added_by, checked, created_at, grp, checked_at FROM items
         |WHERE list_id = ? AND deleted_at IS NULL AND bought_trip IS NULL""".stripMargin
     )
     s.setString(1, list.id)
     val items = rows(s.executeQuery())(rs =>
-      ItemRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getBoolean(7), rs.getTimestamp(8))
+      ItemRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getBoolean(7),
+        rs.getTimestamp(8), rs.getString(9), Option(rs.getTimestamp(10)))
     )
     val p = c.prepareStatement(
       """SELECT p.item_id, p.source, p.added_by, p.recipe_id, p.recipe_title, p.amount, p.unit FROM parts p JOIN items i ON i.id = p.item_id
@@ -115,6 +129,10 @@ final class ListStore(ds: DataSource):
     val parts = rows(p.executeQuery())(rs =>
       PartRow(rs.getString(1), rs.getString(2), Option(rs.getString(3)), Option(rs.getString(4)), Option(rs.getString(5)), Option(rs.getObject(6)).map(_.asInstanceOf[Number].doubleValue), Option(rs.getString(7)))
     ).groupBy(_.itemId)
+    if Kind.storeLike(list.kind) then storeView(c, list, items, parts, me) else plainView(list, items, parts, me)
+
+  /** Groceries and shopping lists: sections in the store's walk order, aisles during a trip. */
+  private def storeView(c: Connection, list: ListSummary, items: List[ItemRow], parts: Map[String, List[PartRow]], me: String): ListView =
     val trip     = openTrip(c, list.id)
     // The open trip's store, else where this list was last shopped for: its order still helps.
     val store    = trip.flatMap(_.store).orElse(lastStore(c, list.id))
@@ -132,6 +150,37 @@ final class ListStore(ds: DataSource):
       trip = trip,
       checked = items.count(_.checked),
       store = store,
+    )
+
+  /** Packing, gifts and to-dos: no sections, aisles or trips.
+    *   - Packing: one group, by name, ticked rows staying in place (Uncheck all for the next trip).
+    *   - Gifts: a group per person ("Ana: scarf"), people by name, "Anyone" last; rows as added.
+    *   - To-do: one group, still-to-do rows as added, then the done ones in the order they were
+    *     done (the page folds those under "Done").
+    * A group with no heading has the name "".
+    */
+  private def plainView(list: ListSummary, items: List[ItemRow], parts: Map[String, List[PartRow]], me: String): ListView =
+    def draw(is: List[ItemRow]) = is.map(i => row(i, parts.getOrElse(i.id, Nil), me, None, aisleInDetail = false, ask = false))
+    val added  = Ordering.by[ItemRow, (Long, String)](i => (i.created.getTime, i.id))
+    val byName = Ordering.by[ItemRow, (String, Long)](i => (i.name.toLowerCase, i.created.getTime))
+    val groups = list.kind match
+      case Kind.Gifts =>
+        val people = items.groupBy(_.group.trim.toLowerCase).toList.map { (key, is) =>
+          val sorted = is.sorted(using added)
+          (key.isEmpty, key, SectionView(if key.isEmpty then Anyone else sorted.head.group.trim, draw(sorted)))
+        }
+        people.sortBy((none, key, _) => (none, key)).map(_._3)
+      case Kind.Todo =>
+        val (done, open) = items.partition(_.checked)
+        val doneOrder    = Ordering.by[ItemRow, (Long, Long)](i => (i.checkedAt.fold(0L)(_.getTime), i.created.getTime))
+        List(SectionView("", draw(open.sorted(using added) ++ done.sorted(using doneOrder))))
+      case _ => List(SectionView("", draw(items.sorted(using byName))))
+    ListView(
+      list = list.copy(open = items.count(!_.checked)),
+      sections = groups.filter(_.rows.nonEmpty),
+      trip = None,
+      checked = items.count(_.checked),
+      store = None,
     )
 
   private def row(i: ItemRow, parts: List[PartRow], me: String, aisle: Option[Int], aisleInDetail: Boolean, ask: Boolean): Row =
@@ -187,19 +236,23 @@ final class ListStore(ds: DataSource):
       lock(c, listId)
       findList(c, listId) match
         case None => Left(Problem.NotFound("list"))
-        case Some(_) =>
-          pieces.foreach { piece =>
-            if !exists(c, "parts", piece.id) && !exists(c, "items", piece.id) then
-              val e = Entry.parse(piece.text)
-              if e.key.nonEmpty then
-                val itemId = openItem(c, listId, e.key).getOrElse {
-                  val s = c.prepareStatement("INSERT INTO items (id, list_id, name, key, section, added_by) VALUES (?, ?, ?, ?, ?, ?)")
-                  s.setString(1, piece.id); s.setString(2, listId); s.setString(3, e.name); s.setString(4, e.key)
-                  s.setString(5, sectionFor(c, e.key)); s.setString(6, by)
-                  s.executeUpdate()
-                  piece.id
-                }
-                insertPart(c, piece.id, itemId, "manual", Some(by), None, None, e)
+        case Some(list) =>
+          // On a gift list "Ana: scarf, lego" is two gifts for Ana: a person carries on to the next pieces.
+          pieces.foldLeft("") { (lastFor, piece) =>
+            val (group, entry) = ListStore.read(list.kind, piece.text, lastFor)
+            if !exists(c, "parts", piece.id) && !exists(c, "items", piece.id) && entry.key.nonEmpty then
+              val itemId = openItem(c, listId, entry.key, group).getOrElse {
+                // clock_timestamp, not now(): pieces added together keep the order they were typed in.
+                val s = c.prepareStatement(
+                  "INSERT INTO items (id, list_id, name, key, section, added_by, grp, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, clock_timestamp())"
+                )
+                s.setString(1, piece.id); s.setString(2, listId); s.setString(3, entry.name); s.setString(4, entry.key)
+                s.setString(5, sectionFor(c, entry.key)); s.setString(6, by); s.setString(7, group)
+                s.executeUpdate()
+                piece.id
+              }
+              insertPart(c, piece.id, itemId, "manual", Some(by), None, None, entry)
+            group
           }
           Right(())
     }
@@ -216,13 +269,15 @@ final class ListStore(ds: DataSource):
     s.setString(1, id)
     s.executeQuery().next()
 
-  /** The unchecked item with this key on the list, if any (a checked one starts a new line). */
-  private def openItem(c: Connection, listId: String, key: String): Option[String] =
+  /** The unchecked item with this key (for this person, on a gift list) on the list, if any (a
+    * checked one starts a new line).
+    */
+  private def openItem(c: Connection, listId: String, key: String, group: String = ""): Option[String] =
     val s = c.prepareStatement(
-      """SELECT id FROM items WHERE list_id = ? AND key = ? AND NOT checked AND deleted_at IS NULL AND bought_trip IS NULL
+      """SELECT id FROM items WHERE list_id = ? AND key = ? AND lower(grp) = lower(?) AND NOT checked AND deleted_at IS NULL AND bought_trip IS NULL
         |ORDER BY created_at LIMIT 1""".stripMargin
     )
-    s.setString(1, listId); s.setString(2, key)
+    s.setString(1, listId); s.setString(2, key); s.setString(3, group)
     val rs = s.executeQuery()
     Option.when(rs.next())(rs.getString(1))
 
@@ -300,6 +355,34 @@ final class ListStore(ds: DataSource):
       s.setBoolean(1, checked); s.setBoolean(2, checked); s.setString(3, by); s.setBoolean(4, checked)
       s.setString(5, itemId); s.setBoolean(6, checked)
       if s.executeUpdate() == 1 || live(c, itemId) then Right(()) else Left(Problem.NotFound("item"))
+    }
+
+  /** Uncheck all (a packing list, ready for the next trip): the ids it unchecked, for Undo. */
+  def uncheckAll(listId: String): Task[Either[Problem, List[String]]] =
+    db.tx("uncheck-all") { c =>
+      findList(c, listId) match
+        case None => Left(Problem.NotFound("list"))
+        case Some(_) =>
+          val s = c.prepareStatement(
+            """UPDATE items SET checked = false, checked_by = NULL, checked_at = NULL
+              |WHERE list_id = ? AND checked AND deleted_at IS NULL AND bought_trip IS NULL RETURNING id""".stripMargin
+          )
+          s.setString(1, listId)
+          Right(rows(s.executeQuery())(_.getString(1)).sorted)
+    }
+
+  /** Undo for [[uncheckAll]]: these rows of the list ticked again (others are left alone). */
+  def checkAll(listId: String, ids: List[String], by: String): Task[Either[Problem, Unit]] =
+    db.tx("check-all") { c =>
+      findList(c, listId) match
+        case None => Left(Problem.NotFound("list"))
+        case Some(_) =>
+          val s = c.prepareStatement(
+            """UPDATE items SET checked = true, checked_by = ?, checked_at = now()
+              |WHERE id = ? AND list_id = ? AND NOT checked AND deleted_at IS NULL AND bought_trip IS NULL""".stripMargin
+          )
+          ids.foreach { id => s.setString(1, by); s.setString(2, id); s.setString(3, listId); s.executeUpdate() }
+          Right(())
     }
 
   private def live(c: Connection, itemId: String): Boolean =
@@ -665,6 +748,22 @@ final class ListStore(ds: DataSource):
     val b = List.newBuilder[A]
     while rs.next() do b += read(rs)
     b.result()
+
+object ListStore:
+  /** A typed piece as a list of `kind` keeps it: who it's for (gift lists; `lastFor` when no
+    * "Name:" is given) and the entry. Store lists read amounts ("2 cups flour"); the others keep
+    * the text as typed ("Call the vet at 3" stays whole).
+    */
+  def read(kind: String, text: String, lastFor: String = ""): (String, Entry) =
+    val clean = text.trim.replaceAll("\\s+", " ")
+    def plain(t: String) = Entry(t, Entry.key(t), None, None)
+    kind match
+      case k if Kind.storeLike(k) => ("", Entry.parse(clean))
+      case Kind.Gifts =>
+        forWhom(clean) match
+          case Some((who, what)) => (who, plain(what))
+          case None              => (lastFor, plain(clean))
+      case _ => ("", plain(clean))
 
 /** How people are named on a row: the first part of their email, capitalized ("Ana"). */
 object People:

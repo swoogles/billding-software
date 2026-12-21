@@ -26,4 +26,27 @@ object ChecklistSpec extends ZIOSpecDefault:
         arrange(List(allDone), Ticked.Folded).map(g => (g.open.size, g.folded.size)) == List((0, 1)),
       )
     },
+    test("a drag is sideways only once it's moved and more across than down") {
+      assertTrue(
+        Swipe.sideways(3, 2).isEmpty,
+        Swipe.sideways(20, 5).contains(true),
+        Swipe.sideways(-20, 5).contains(true),
+        Swipe.sideways(6, 30).contains(false),
+        Swipe.sideways(10, 10).contains(false), // a diagonal is left to the page's scrolling
+      )
+    },
+    test("a swipe counts past 35% of the row's width, only a way that has an action, and the row never goes past its width") {
+      val w = 390.0
+      assertTrue(
+        Swipe.outcome(0.34 * w, w, right = true, left = true).isEmpty,
+        Swipe.outcome(0.36 * w, w, right = true, left = true).contains(Swipe.Way.Right),
+        Swipe.outcome(-0.36 * w, w, right = true, left = true).contains(Swipe.Way.Left),
+        Swipe.outcome(-0.9 * w, w, right = true, left = false).isEmpty,
+        Swipe.outcome(200, 0, right = true, left = true).isEmpty,
+        Swipe.offset(500, w, right = true, left = true) == w,
+        Swipe.offset(-500, w, right = true, left = true) == -w,
+        Swipe.offset(-100, w, right = true, left = false) == 0.0,
+        Swipe.offset(100, w, right = false, left = true) == 0.0,
+      )
+    },
   )

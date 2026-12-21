@@ -69,12 +69,12 @@ object ListE2eSpec extends ZIOSpecDefault:
               shot(page, "m3-4-done.png")
               page.locator(".undo-button").click()
               page.locator(".checklist-row--checked", new Page.LocatorOptions().setHasText("milk")).waitFor()
-              page.getByLabel("Switch list").click()
-              page.getByLabel("New list").waitFor()
-              page.waitForTimeout(400)
-              shot(page, "m3-5-lists.png")
+              // Grocery mode: just "Groceries", no list picker.
+              val title   = page.locator(".list-title").textContent()
+              val pickers = page.getByLabel("Switch list").count()
 
               assertTrue(
+                title == "Groceries", pickers == 0,
                 flourRows == 1,
                 headings.toArray.toList == List("Produce", "Dairy & Eggs", "Pantry"),
               )
@@ -282,7 +282,7 @@ object ListE2eSpec extends ZIOSpecDefault:
               open.getByText("Heads-up when someone starts shopping").waitFor()
               page.waitForTimeout(400)
               shot(page, "m8-settings.png")
-              open.locator("input").first().isChecked()
+              open.locator(".toggle", new Locator.LocatorOptions().setHasText("Heads-up")).locator("input").isChecked()
             }
           }
         yield assertTrue(!result)
@@ -341,6 +341,114 @@ object ListE2eSpec extends ZIOSpecDefault:
               page.waitForTimeout(400)
               shot(page, "p5-shortcut-shopping.png")
               assertTrue(addPath == "/", shopPath == "/", gap >= 0, barBottom == 844 - 300)
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
+    test("grocery mode swipes to check off and to remove (with Undo); all-lists mode shows every list, a gift list by person and a to-do list") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              val field = page.getByLabel("Add items")
+              field.fill("milk, eggs, bread, apples, 2 cups flour")
+              field.press("Enter")
+              def row(name: String) = page.locator(".checklist-row", new Page.LocatorOptions().setHasText(name))
+              page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Dairy")).waitFor()
+              page.waitForTimeout(300)
+              shot(page, "p6-1-grocery-mode.png")
+
+              /** Drags a row sideways by `share` of its width, holding before letting go (`hold`). */
+              def drag(name: String, share: Double, hold: => Unit = ()): Unit =
+                val box = row(name).boundingBox()
+                val y   = box.y + box.height / 2
+                val x0  = box.x + box.width / 2
+                page.mouse().move(x0, y)
+                page.mouse().down()
+                (1 to 10).foreach(i => page.mouse().move(x0 + share * box.width * i / 10, y))
+                hold
+                page.mouse().up()
+
+              // Right: checked off, and it says so with Undo.
+              drag("milk", 0.5)
+              page.getByText("milk checked off").waitFor()
+              row("milk").and(page.locator(".checklist-row--checked")).waitFor()
+              // Not far enough: it springs back and nothing happens.
+              drag("eggs", 0.2)
+              page.waitForTimeout(400)
+              val eggsChecked = row("eggs").and(page.locator(".checklist-row--checked")).count()
+              // Left: removed, and Undo brings it back.
+              drag("bread", -0.45, { page.waitForTimeout(100); shot(page, "p6-2-mid-swipe.png") })
+              page.getByText("bread removed").waitFor()
+              val gone = new Locator.WaitForOptions().setState(com.microsoft.playwright.options.WaitForSelectorState.DETACHED)
+              row("bread").waitFor(gone)
+              page.locator(".undo-button").click()
+              row("bread").waitFor()
+              // A tap still ticks.
+              row("apples").locator("input").click()
+              row("apples").and(page.locator(".checklist-row--checked")).waitFor()
+
+              // Settings: Show all my lists.
+              page.locator(".settings-open").click()
+              val sheet = page.locator(".sheet--open")
+              sheet.locator(".toggle", new Locator.LocatorOptions().setHasText("Show all my lists")).locator("input").click()
+              page.keyboard().press("Escape")
+              page.locator(".list-title", new Page.LocatorOptions().setHasText("Lists")).waitFor()
+              page.locator(".list-card", new Page.LocatorOptions().setHasText("Groceries")).waitFor()
+
+              // A gift list: "Ana: scarf, Ben: lego" goes under Ana and Ben.
+              def newList(name: String, kind: String): Unit =
+                page.locator(".add-bar").getByText("New list").click()
+                page.getByLabel("List name").fill(name)
+                page.locator(".sheet--open .chip", new Page.LocatorOptions().setHasText(kind)).click()
+                page.getByText("Make list").click()
+                page.locator(".list-title", new Page.LocatorOptions().setHasText(name)).waitFor()
+              newList("Christmas", "Gifts")
+              page.getByText("to put a gift under Ana").waitFor() // the hint on an empty gift list
+              field.fill("Ana: scarf, Ben: lego, books")
+              field.press("Enter")
+              row("books").waitFor()
+              page.waitForTimeout(500)
+              val giftPath  = page.evaluate("location.pathname").toString
+              val people    = page.locator(".checklist-group h2").allTextContents().toArray.toList
+              val benGifts  = page.locator(".checklist-group", new Page.LocatorOptions().setHasText("Ben")).locator(".checklist-name").allTextContents().toArray.toList
+              shot(page, "p6-4-gifts.png")
+              page.getByLabel("Back to lists").click()
+
+              // A to-do list: done ones fold under Done.
+              newList("Weekend", "To-do")
+              field.fill("Rake leaves, Call the vet, Bake cookies")
+              field.press("Enter")
+              row("Bake cookies").waitFor()
+              page.waitForTimeout(400)
+              row("Call the vet").locator("input").click()
+              page.getByText("Done (1)", new Page.GetByTextOptions().setExact(true)).waitFor()
+              page.waitForTimeout(400)
+              shot(page, "p6-5-todo.png")
+              page.getByLabel("Back to lists").click()
+
+              page.locator(".list-card", new Page.LocatorOptions().setHasText("Weekend")).waitFor()
+              page.locator(".list-card", new Page.LocatorOptions().setHasText("scarf, lego, books")).waitFor()
+              val cards = page.locator(".list-card-name").allTextContents().toArray.toList
+              page.waitForTimeout(300)
+              shot(page, "p6-3-overview.png")
+              // Remembered: a reload opens on the overview again.
+              page.reload()
+              page.locator(".list-card", new Page.LocatorOptions().setHasText("Weekend")).waitFor()
+              assertTrue(
+                eggsChecked == 0,
+                giftPath.startsWith("/lists/"),
+                people == List("Ana", "Ben"), benGifts == List("lego", "books"),
+                cards == List("Groceries", "Christmas", "Weekend"),
+              )
             }
           }
         yield result

@@ -10,9 +10,27 @@ object Local:
   /** Applies `f` to every row; empty sections go and the checked count follows. */
   def rows(f: Row => Option[Row])(v: ListView): ListView = settle(v.copy(sections = v.sections.map(s => s.copy(rows = s.rows.flatMap(f)))))
 
-  /** New pieces, as typed, under Other until the server says where they go. */
-  def added(pieces: List[Piece])(v: ListView): ListView =
-    pieces.foldLeft(v)((acc, p) => put(Row(p.id, p.text, "", "", Nil, "", "", "Other", checked = false))(acc))
+  /** New pieces, as typed, until the server says where they go: under Other on a store list,
+    * under the person on a gift list ("Ana: scarf", and the pieces after it), else in the one
+    * group there is.
+    */
+  def added(pieces: List[Piece], kind: String = Kind.Groceries)(v: ListView): ListView =
+    pieces.foldLeft((v, Anyone)) { case ((acc, lastFor), p) =>
+      val (group, name) = kind match
+        case k if Kind.storeLike(k) => ("Other", p.text)
+        case Kind.Gifts             => forWhom(p.text).getOrElse((lastFor, p.text))
+        case _                      => ("", p.text)
+      (put(Row(p.id, name, "", "", Nil, "", "", group, checked = false))(acc), if kind == Kind.Gifts then group else lastFor)
+    }._1
+
+  /** Uncheck all: every row unticked. */
+  def uncheckedAll(v: ListView): ListView = rows(r => Some(r.copy(checked = false)))(v)
+
+  /** Undo for Uncheck all: these rows ticked again. */
+  def checkedAgain(ids: Set[String])(v: ListView): ListView = rows(r => Some(if ids(r.id) then r.copy(checked = true) else r))(v)
+
+  /** A list's look changed; the server redraws it in that look. */
+  def kind(kind: String)(v: ListView): ListView = v.copy(list = v.list.copy(kind = kind))
 
   def checked(id: String, on: Boolean)(v: ListView): ListView = rows(r => Some(if r.id == id then r.copy(checked = on) else r))(v)
 

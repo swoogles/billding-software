@@ -191,6 +191,21 @@ input.switch:checked::after { transform: translateX(1.25rem); }
 .checklist-open:hover { color: var(--fg); }
 .checklist-completed summary { min-height: var(--tap); display: flex; align-items: center; border-top: 1px solid var(--line);
   color: var(--muted); font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+/* Swiped rows (Checklist's swipeRight/swipeLeft): the row slides over its action, shown in colour
+   on the side it uncovers, and stronger once letting go would do it. Up-and-down stays the page's. */
+.checklist-row--swipe { position: relative; overflow: hidden; touch-action: pan-y; }
+.checklist-slide { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; align-items: stretch; background: var(--bg); }
+.checklist-reveal { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between;
+  font-weight: 700; font-size: 0.95rem; color: var(--on-accent); }
+.checklist-reveal > span { display: none; height: 100%; flex: 1; align-items: center; padding: 0 1.1rem; transition: background 120ms; }
+.checklist-reveal-right { background: color-mix(in srgb, var(--accent) 70%, var(--bg)); }
+.checklist-reveal-left { justify-content: flex-end; background: color-mix(in srgb, var(--danger) 55%, var(--bg)); }
+.checklist-reveal .checklist-reveal--danger { background: color-mix(in srgb, var(--danger) 55%, var(--bg)); }
+.checklist-row[data-swipe='right'] .checklist-reveal-right,
+.checklist-row[data-swipe='left'] .checklist-reveal-left { display: flex; }
+.checklist-row[data-armed] .checklist-reveal-right { background: var(--accent); }
+.checklist-row[data-armed] .checklist-reveal-left,
+.checklist-row[data-armed] .checklist-reveal--danger { background: var(--danger); }
 
 /* BottomTabs (platform/client): the app's main parts along the bottom; the page makes room for them. */
 .bottom-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding-bottom: var(--safe-bottom);

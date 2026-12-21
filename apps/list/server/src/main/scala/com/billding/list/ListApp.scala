@@ -1,7 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.db.database
+import com.billding.platform.db.{UserDocs, database}
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, LiveUpdates, Refused}
 import com.billding.platform.hosting.Requests.*
 import com.billding.platform.push.WebPush
@@ -62,7 +62,9 @@ object ListApp extends HostedApp:
       _     <- store.ensureGroceries
       live  <- LiveUpdates.make[String, Changed]
       _     <- Groceries.started(Groceries(store, live))
-    yield ListApi(store, live, headsUp).routes
+      // Each person's settings (grocery mode or all lists), at /api/me.
+      docs  <- UserDocs.open(pool)
+    yield ListApi(store, live, headsUp).routes ++ UserDocs.routes(docs, Prefs(), stage = "list", maxBytes = 4 * 1024)()
 
 /** What Feasts' server calls in-process (both run in one host) to put a recipe's groceries on the
   * list, take them off again (with Undo), and ask whether they're there. Every change tells open
@@ -129,6 +131,10 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed], headsU
     else if t.length > max then refuse(Status.BadRequest, s"Keep the $what under $max characters.")
     else ZIO.succeed(t)
 
+  /** A kind a list can be made as or changed to (not Groceries: there's only one). */
+  private def madeKind(kind: String): IO[Refused, String] =
+    if Kind.choices.exists(_._1 == kind) then ZIO.succeed(kind) else refuse(Status.BadRequest, "That isn't a kind of list.")
+
   private def done[A](result: Either[Problem, A]): IO[Refused, A] = result match
     case Right(a)                     => ZIO.succeed(a)
     case Left(p @ Problem.NotFound(_)) => refuse(Status.NotFound, p.message)
@@ -179,7 +185,8 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed], headsU
         in   <- body[NewList](r)
         id   <- checkId(in.id, "list")
         name <- text(in.name, "name", 60)
-        _    <- store.createList(id, name)
+        kind <- madeKind(in.kind)
+        _    <- store.createList(id, name, kind)
         _    <- tell(id, "lists")
         v    <- viewFor(id, me)
       yield v
@@ -191,6 +198,35 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed], headsU
         _    <- store.rename(id, name).flatMap(done)
         _    <- tell(id, "lists")
         v    <- viewFor(id, me)
+      yield v
+    }),
+    // A list's look: shopping, packing, gifts or to-do (Groceries stays as it is).
+    Method.PUT / "api" / "lists" / string("id") / "kind" -> handler((id: String, r: Request) => as("list-kind", r) { me =>
+      for
+        in   <- body[SetKind](r)
+        kind <- madeKind(in.kind)
+        _    <- store.setKind(id, kind).flatMap(done)
+        _    <- tell(id, "lists")
+        v    <- viewFor(id, me)
+      yield v
+    }),
+    // Uncheck all (a packing list, for the next trip), with the rows it unchecked for Undo.
+    Method.POST / "api" / "lists" / string("id") / "uncheck-all" -> handler((id: String, r: Request) => as("list-uncheck-all", r) { me =>
+      for
+        ids <- store.uncheckAll(id).flatMap(done)
+        _   <- tell(id, "items")
+        v   <- store.view(id, me).someOrElseZIO(refuse(Status.NotFound, "No such list."))
+      yield ok(Unchecked(ids, v))
+    }),
+    // Undo for Uncheck all: those rows ticked again.
+    Method.POST / "api" / "lists" / string("id") / "check-all" -> handler((id: String, r: Request) => as("list-check-all", r) { me =>
+      for
+        in  <- body[ItemIds](r)
+        _   <- refuse(Status.BadRequest, "Too many at once.").when(in.ids.size > 2000)
+        ids <- ZIO.foreach(in.ids)(checkId(_, "item"))
+        _   <- store.checkAll(id, ids, me).flatMap(done)
+        _   <- tell(id, "items")
+        v   <- viewFor(id, me)
       yield v
     }),
     Method.POST / "api" / "lists" / string("id") / "archive" -> handler((id: String, r: Request) => as("list-archive", r) { me =>

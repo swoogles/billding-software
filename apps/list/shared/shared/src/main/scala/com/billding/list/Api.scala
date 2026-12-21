@@ -21,8 +21,49 @@ object Api:
   val MaxText   = 200
   val MaxPieces = 100
 
-  /** A list as the picker shows it. `open` counts what's still to get. */
-  final case class ListSummary(id: String, name: String, groceries: Boolean, archived: Boolean, open: Int) derives JsonCodec
+  /** Each list's own look. Groceries is the fixed list; shopping lists are drawn the same way
+    * (sections in store order, aisles, trips); packing is a flat checklist that's unchecked all at
+    * once for the next trip; gifts are grouped by person ("Ana: scarf"); to-dos fold checked ones
+    * away under "Done".
+    */
+  object Kind:
+    val Groceries = "groceries"
+    val Shopping  = "shopping"
+    val Packing   = "packing"
+    val Gifts     = "gifts"
+    val Todo      = "todo"
+
+    /** The kinds a new list can be, in the order they're offered, with their names. */
+    val choices: List[(String, String)] = List(Shopping -> "Shopping", Packing -> "Packing", Gifts -> "Gifts", Todo -> "To-do")
+
+    def name(kind: String): String = if kind == Groceries then "Groceries" else choices.find(_._1 == kind).fold("Shopping")(_._2)
+
+    /** Drawn like Groceries: sections, store order, aisles and trips. */
+    def storeLike(kind: String): Boolean = kind == Groceries || kind == Shopping
+
+  /** A list as the overview shows it. `open` counts what's still to get; `preview` is a few of
+    * those, already joined ("milk, eggs, bread").
+    */
+  final case class ListSummary(
+    id: String,
+    name: String,
+    groceries: Boolean,
+    archived: Boolean,
+    open: Int,
+    kind: String = Kind.Shopping,
+    preview: String = "",
+  ) derives JsonCodec
+
+  /** Who a gift is for, when there's no "Name:" in front of it. */
+  val Anyone = "Anyone"
+
+  /** "Ana: scarf" is the gift "scarf" for Ana; anything else has no person. */
+  def forWhom(text: String): Option[(String, String)] =
+    val i = text.indexOf(':')
+    if i <= 0 || i > 40 then None
+    else
+      val (who, what) = (text.take(i).trim, text.drop(i + 1).trim)
+      Option.when(who.nonEmpty && what.nonEmpty && !what.startsWith("//"))((who.head.toUpper +: who.tail, what))
 
   /** A recipe (from Feasts) with amounts on a row, so the row's Sheet can offer to remove them. */
   final case class RecipeRef(id: String, title: String) derives JsonCodec
@@ -85,8 +126,20 @@ object Api:
   /** Only the fields given change. A new section is remembered for the item's name. */
   final case class ItemEdit(name: Option[String] = None, note: Option[String] = None, section: Option[String] = None) derives JsonCodec
 
-  final case class NewList(id: String, name: String) derives JsonCodec
+  final case class NewList(id: String, name: String, kind: String = Kind.Shopping) derives JsonCodec
   final case class Rename(name: String) derives JsonCodec
+  final case class SetKind(kind: String) derives JsonCodec
+
+  /** Uncheck all (a packing list, for the next trip): the rows it unchecked, so Undo can check
+    * them again, and the list as it now is.
+    */
+  final case class Unchecked(ids: List[String], view: ListView) derives JsonCodec
+  final case class ItemIds(ids: List[String]) derives JsonCodec
+
+  /** Each person's settings (platform/db UserDocs at /api/me, kept on the phone too).
+    * `allLists` false is grocery mode: the app opens straight to Groceries.
+    */
+  final case class Prefs(allLists: Boolean = false) derives JsonCodec
 
   final case class StartTrip(id: String, store: String) derives JsonCodec
 
