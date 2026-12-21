@@ -1,6 +1,7 @@
 package com.billding.list
 
 import com.billding.platform.db.TestDatabase
+import com.billding.platform.push.{Pusher, PushSubscriptions, Vault}
 import com.billding.platform.testkit.{Chromium, LocalServer}
 import com.microsoft.playwright.{Locator, Page}
 import zio.*
@@ -260,6 +261,31 @@ object ListE2eSpec extends ZIOSpecDefault:
             }
           }
         yield result
+      }
+    } @@ withDb,
+    test("the gear opens Settings with the shopping heads-up switch, off until turned on") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          vault   = Vault(new Array[Byte](32))
+          heads   = HeadsUp("test-key", Pusher(PushSubscriptions(ds, "list", vault), _ => ZIO.unit, "list"), _ => ZIO.succeed(true))
+          routes <- ListApp.buildWith(ds, Some(heads))
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              page.locator(".settings-open").click()
+              val open   = page.locator(".sheet--open")
+              open.getByText("Heads-up when someone starts shopping").waitFor()
+              page.waitForTimeout(400)
+              shot(page, "m8-settings.png")
+              open.locator("input").first().isChecked()
+            }
+          }
+        yield assertTrue(!result)
       }
     } @@ withDb,
   ) @@ TestAspect.withLiveClock

@@ -3,6 +3,7 @@ package com.billding.help
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, LiveUpdates}
 import com.billding.platform.hosting.Requests.*
+import com.billding.platform.push.{Vault, WebPush}
 import com.billding.platform.pwa.WebApp
 import java.util.Base64
 import javax.sql.DataSource
@@ -25,7 +26,8 @@ object HelpApp extends HostedApp:
       _.asObject.flatMap(_.get("library")).flatMap(_.asObject).flatMap(_.get("cards")))),
   )
   val Schema = "help"
-  val web = WebApp(name, title, title, description, "#21685c", "#f7f6f0", pushPrompt = Some("Have a moment?"))
+  val web = WebApp(name, title, title, description, "#21685c", "#f7f6f0", 
+    push = Some(WebApp.PushNotice("Have a moment?", url = "/#daily", tag = "daily")))
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     val key = context.env.get("HELP_DATA_KEY").flatMap(s => Try(Vault(Base64.getDecoder.decode(s.trim))).toOption)
@@ -41,7 +43,7 @@ object HelpApp extends HostedApp:
     for
       live <- LiveUpdates.make[String, String]
       wake <- Queue.sliding[Unit](1)
-      push <- Push.load(ds, vault, context.publicUrl)
+      push <- WebPush.load(ds, "help", vault, context.publicUrl)
       store = Store(ds, vault)
       _ <- {
         for

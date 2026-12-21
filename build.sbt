@@ -36,6 +36,12 @@ lazy val platformClient = (project in file("platform/client"))
     libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
   )
 
+// Web Push for any app: payload-free VAPID pushes to the big browser push services, keys and
+// subscriptions sealed in a Vault (platform/client's Push is the browser half).
+lazy val platformPush = (project in file("platform/push"))
+  .dependsOn(platformDb % "compile->compile;test->test")
+  .settings(libraryDependencies ++= Seq(Deps.zio))
+
 // Email for any app (one SMTP account, AUTH_SMTP_*): sign-in links, Secret Santa's letters.
 lazy val platformMail = (project in file("platform/mail"))
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.angusMail))
@@ -110,7 +116,7 @@ lazy val lines = Apps.fullStack("lines")
 lazy val dance = Apps.fullStack("dance")
 
 // Help: private check-ins, with PDF highlights.
-lazy val help = Apps.fullStack("help", serverSettings = Seq(libraryDependencies += Deps.pdfbox))
+lazy val help = Apps.fullStack("help", serverDependsOn = Seq(platformPush), serverSettings = Seq(libraryDependencies += Deps.pdfbox))
 
 // List: the family's shopping lists, Groceries from Feasts and everything else by hand. Its server
 // reads ingredient lines with Feasts' parser (feastsShared) and adds up quantities with squants;
@@ -118,7 +124,7 @@ lazy val help = Apps.fullStack("help", serverSettings = Seq(libraryDependencies 
 // feastsShared <- listServer <- feastsServer. No .get: the Dockerfile loads the build once
 // with no apps/ folder (its dependency step), where feasts.shared is None.
 lazy val list = Apps.fullStack("list",
-  serverDependsOn = feasts.shared.map(_.jvm).toSeq,
+  serverDependsOn = feasts.shared.map(_.jvm).toSeq :+ platformPush,
   serverSettings = Seq(libraryDependencies += Deps.squants),
 )
 

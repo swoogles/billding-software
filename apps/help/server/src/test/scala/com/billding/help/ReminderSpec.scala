@@ -2,6 +2,7 @@ package com.billding.help
 
 import com.billding.platform.db.TestDatabase
 import com.billding.platform.hosting.{AppContext, SignedInUser}
+import com.billding.platform.push.Vault
 import com.billding.platform.testkit.{Calls, LocalServer}
 import zio.*
 import zio.http.*

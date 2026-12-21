@@ -68,7 +68,7 @@ grep -E '^[A-Z_]+=.+' deploy.secrets.env | fly secrets import
 | Secret | What |
 |---|---|
 | `DATABASE_URL` | Neon direct connection string for the `billding` database: `neon connection-string production --database-name billding --role-name neondb_owner` |
-| `AUTH_SIGNING_KEY` | `openssl rand -base64 32`. Changing it signs everyone out |
+| `AUTH_SIGNING_KEY` | `openssl rand -base64 32`. Changing it signs everyone out, and turns off List's shopping heads-up for everyone (its push keys are sealed with a key derived from it; new ones are made and people turn it on again) |
 | `AUTH_ADMIN_EMAILS` | Comma-separated. Admins use every app and manage grants at `https://auth.billdingsoftware.com/admin` |
 | `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET` | Google Cloud console, Google Auth Platform, Clients: the "Billding Software" web client |
 | `AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET` | GitHub, Settings, Developer settings, OAuth Apps, "Billding Software" |

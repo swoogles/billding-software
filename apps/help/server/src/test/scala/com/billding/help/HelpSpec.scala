@@ -2,6 +2,7 @@ package com.billding.help
 
 import com.billding.platform.db.TestDatabase
 import com.billding.platform.hosting.{Access, AppContext}
+import com.billding.platform.push.{Vault, WebPush}
 import com.billding.platform.testkit.Calls.call
 import java.io.ByteArrayOutputStream
 import java.time.Instant
@@ -56,8 +57,8 @@ object HelpSpec extends ZIOSpecDefault:
     test("daily time follows local daylight saving changes and only allows push services") {
       val next = Store.next(Instant.parse("2026-03-07T16:00:00Z"), Reminder("09:00", "America/Denver", false))
       assertTrue(next == Instant.parse("2026-03-08T15:00:00Z"),
-        !Push.valid("https://fcm.googleapis.com@example.org/test"), !Push.valid("http://localhost/"),
-        Push.valid("https://web.push.apple.com/example"))
+        !WebPush.valid("https://fcm.googleapis.com@example.org/test"), !WebPush.valid("http://localhost/"),
+        WebPush.valid("https://web.push.apple.com/example"))
     },
     test("agent offers only check-in choices, records privately and rejects replays") {
       ZIO.scoped {
@@ -155,8 +156,8 @@ object HelpSpec extends ZIOSpecDefault:
           first <- Store(ds, vault).due(now.plusSeconds(1))
           second <- store.due(now.plusSeconds(2))
           next <- store.earliest
-          push <- Push.load(ds, vault, context.publicUrl)
-          again <- Push.load(ds, vault, context.publicUrl)
+          push <- WebPush.load(ds, "help", vault, context.publicUrl)
+          again <- WebPush.load(ds, "help", vault, context.publicUrl)
           request = push.request(endpoint, now)
           _ <- store.change("person", saved.revision, Change.Daily(None), now)
           off <- store.earliest

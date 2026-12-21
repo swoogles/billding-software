@@ -2,6 +2,7 @@ package com.billding.help
 
 import com.billding.platform.db.TestDatabase
 import com.billding.platform.hosting.AppContext
+import com.billding.platform.push.Vault
 import com.billding.platform.testkit.{Chromium, LocalServer}
 import com.microsoft.playwright.Page
 import java.nio.file.Paths

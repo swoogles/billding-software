@@ -2,6 +2,7 @@ package com.billding.list
 
 import com.billding.list.Api.*
 import com.billding.platform.db.TestDatabase
+import com.billding.platform.push.{Pusher, PushSubscriptions, Vault}
 import com.billding.platform.testkit.Calls.call
 import zio.*
 import zio.http.*
@@ -428,6 +429,60 @@ object ListSpec extends ZIOSpecDefault:
         ZIO.scoped(app.flatMap { r =>
           for anon <- call(r, Method.GET, s"/api/lists/$G", None)
           yield assertTrue(anon._1 == Status.Unauthorized)
+        })
+      } @@ withDb,
+    ),
+    suite("the someone's-shopping heads-up")(
+      test("starting a trip pushes once to the others who have it on, never the starter, and off is respected") {
+        val apple = "https://web.push.apple.com/"
+        ZIO.scoped(TestDatabase.pool(ListApp.Schema).flatMap { ds =>
+          val vault = Vault(new Array[Byte](32))
+          for
+            sent    <- Queue.unbounded[String]
+            subs     = PushSubscriptions(ds, "list", vault)
+            heads    = HeadsUp("test-key", Pusher(subs, e => sent.offer(e).unit, "list"), who => ZIO.succeed(who != "gone@example.com"))
+            r       <- ListApp.buildWith(ds, Some(heads))
+            cy       = Some("cy@example.com")
+            off     <- call(r, Method.GET, "/api/push", ana)
+            key     <- call(r, Method.GET, "/api/push/key", ana)
+            bad     <- call(r, Method.PUT, "/api/push", ana, PushEndpoint("https://evil.example.com/x").toJson)
+            _       <- ZIO.foreachDiscard(List(ana -> "ana", bill -> "bill", cy -> "cy", Some("gone@example.com") -> "gone"))((who, e) =>
+                         call(r, Method.PUT, "/api/push", who, PushEndpoint(apple + e).toJson))
+            on      <- call(r, Method.GET, "/api/push", bill)
+            _       <- call(r, Method.DELETE, "/api/push", cy)
+            cyOff   <- call(r, Method.GET, "/api/push", cy)
+            start    = (id: String, who: Option[String]) => call(r, Method.POST, s"/api/lists/$G/trip", who, StartTrip(id, "Clark's Market").toJson)
+            first   <- start("trip-1", ana)
+            got     <- sent.take.timeout(5.seconds)
+            _       <- start("trip-1", ana)             // the Outbox replaying it
+            _       <- start("trip-2", bill)            // someone else, while trip-1 is still open
+            _       <- call(r, Method.POST, s"/api/lists/$G/done", ana)
+            _       <- start("trip-1", ana)             // replayed after it's done
+            _       <- ZIO.sleep(300.millis)
+            more    <- sent.takeAll
+            _       <- start("trip-3", bill)            // a new trip: Ana hears about it
+            next    <- sent.take.timeout(5.seconds)
+          yield assertTrue(
+            off._2.fromJson[HeadsUpSetting] == Right(HeadsUpSetting(available = true, on = false)),
+            key._2 == "\"test-key\"",
+            bad._1 == Status.BadRequest,
+            on._2.fromJson[HeadsUpSetting] == Right(HeadsUpSetting(available = true, on = true)),
+            cyOff._2.fromJson[HeadsUpSetting] == Right(HeadsUpSetting(available = true, on = false)),
+            first._1 == Status.Ok,
+            got.contains(apple + "bill"), more.isEmpty, next.contains(apple + "ana"),
+          )
+        })
+      } @@ withDb @@ TestAspect.withLiveClock,
+      test("without push keys the setting says it isn't available, and starting a trip still works") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            setting <- call(r, Method.GET, "/api/push", ana)
+            on      <- call(r, Method.PUT, "/api/push", ana, PushEndpoint("https://web.push.apple.com/x").toJson)
+            trip    <- call(r, Method.POST, s"/api/lists/$G/trip", ana, StartTrip("t", "Clark's Market").toJson)
+          yield assertTrue(
+            setting._2.fromJson[HeadsUpSetting] == Right(HeadsUpSetting(available = false, on = false)),
+            on._1 == Status.ServiceUnavailable, trip._1 == Status.Ok,
+          )
         })
       } @@ withDb,
     ),

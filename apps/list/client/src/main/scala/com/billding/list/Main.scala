@@ -1,7 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Pwa, Router, Sheet, Text, Toast, Toggle, Undo}
+import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -211,6 +211,7 @@ object Main:
     stores.start()
     opened(router.now())
     outbox.start()
+    loadHeadsUp()
     if Router.segments() == List("share") then startShare()
     val root = Option(dom.document.getElementById("root")).getOrElse(dom.document.body)
     root.innerHTML = ""
@@ -218,7 +219,7 @@ object Main:
 
   private def page: HtmlElement =
     div(
-      AppBar("List"),
+      AppBar("List", settings),
       child <-- sharing.signal.map(_.isDefined).distinct.map(if _ then shareScreen else listScreen),
       itemSheet,
       pickerSheet,
@@ -226,6 +227,48 @@ object Main:
       shareListSheet,
       toast.view,
     )
+
+  // ---- settings: the "someone's shopping" heads-up ----------------------------------------
+
+  private val headsUp = Var(Option.empty[HeadsUpSetting])
+
+  private def loadHeadsUp(): Unit =
+    Http.get[HeadsUpSetting]("/api/push").foreach(_.foreach(s => headsUp.set(Some(s))))
+
+  /** On asks this phone for permission and subscribes; off drops the subscription here and on the server. */
+  private def setHeadsUp(on: Boolean): Unit =
+    if !on then
+      headsUp.update(_.map(_.copy(on = false)))
+      Push.unsubscribe()
+      Http.delete[HeadsUpSetting]("/api/push").foreach(_.foreach(s => headsUp.set(Some(s))))
+    else if !headsUp.now().exists(_.available) then toast.show("Notifications aren't set up here yet.")
+    else if !Push.supported then toast.show("This browser can't get notifications. On iPhone, add List to the Home Screen first.")
+    else
+      headsUp.update(_.map(_.copy(on = true)))
+      Push.subscribe("/api/push/key").foreach {
+        case Some(endpoint) =>
+          Http.put[HeadsUpSetting]("/api/push", PushEndpoint(endpoint).toJson).foreach {
+            case Right(s) => headsUp.set(Some(s))
+            case Left(e)  => loadHeadsUp(); toast.show(e)
+          }
+        case None => loadHeadsUp(); toast.show("Notifications weren't allowed on this phone.")
+      }
+
+  private val settings = Settings()(
+    Settings.section(
+      "Notifications",
+      Settings.toggle(
+        "Heads-up when someone starts shopping",
+        headsUp.signal.map(_.exists(_.on)),
+        setHeadsUp,
+        hint = "A notification on this phone when someone taps Start shopping, so you can add what you need.",
+      ),
+      child.maybe <-- headsUp.signal.map(s =>
+        if s.exists(!_.available) then Some(Text.hint("Not set up on this server."))
+        else Option.when(!Push.supported)(Text.hint("On iPhone, add List to your Home Screen to turn this on."))
+      ),
+    ),
+  )
 
   private def listScreen: HtmlElement =
     div(

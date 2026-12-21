@@ -90,6 +90,13 @@ object Api:
 
   final case class StartTrip(id: String, store: String) derives JsonCodec
 
+  /** The "someone's shopping" heads-up for me: whether the server can send it at all, and whether
+    * I get it (I have a push subscription). GET/PUT/DELETE /api/push.
+    */
+  final case class HeadsUpSetting(available: Boolean, on: Boolean) derives JsonCodec
+  /** Turning it on: this browser's push endpoint (platform/client `Push.subscribe`). */
+  final case class PushEndpoint(endpoint: String) derives JsonCodec
+
   /** Locks an item's aisle at a store (None unlocks it). Sending it again changes nothing. */
   final case class SetAisle(store: String, aisle: Option[Int]) derives JsonCodec
 

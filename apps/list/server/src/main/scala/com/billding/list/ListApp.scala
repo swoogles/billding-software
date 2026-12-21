@@ -4,6 +4,7 @@ import com.billding.list.Api.*
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, LiveUpdates, Refused}
 import com.billding.platform.hosting.Requests.*
+import com.billding.platform.push.WebPush
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -36,21 +37,26 @@ object ListApp extends HostedApp:
     backgroundColor = "#2f8f5b",
     // Android's share sheet: shared text (a recipe's ingredients, a note) opens /share to pick from.
     acceptsShares   = true,
+    // The "someone's shopping" heads-up (HeadsUp): fixed wording, a tap opens Groceries.
+    push            = Some(WebApp.PushNotice(HeadsUp.Notice, url = "/", tag = "shopping")),
   )
 
   val Schema = "list"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    context.database(Schema).flatMap(build)
+    context.database(Schema).flatMap(pool => HeadsUp.start(pool, context).flatMap(buildWith(pool, _)))
 
-  /** The page and the API, on these tables. */
-  def build(pool: DataSource): Task[Routes[Any, Response]] =
+  /** The page and the API, on these tables, with no heads-up (tests that don't need it). */
+  def build(pool: DataSource): Task[Routes[Any, Response]] = buildWith(pool, None)
+
+  /** The page and the API, on these tables, with the "someone's shopping" heads-up if there is one. */
+  def buildWith(pool: DataSource, headsUp: Option[HeadsUp]): Task[Routes[Any, Response]] =
     for
       store <- ZIO.succeed(ListStore(pool))
       _     <- store.ensureGroceries
       live  <- LiveUpdates.make[String, Changed]
       _     <- Groceries.started(Groceries(store, live))
-    yield ListApi(store, live).routes
+    yield ListApi(store, live, headsUp).routes
 
 /** What Feasts' server calls in-process (both run in one host) to put a recipe's groceries on the
   * list, take them off again (with Undo), and ask whether they're there. Every change tells open
@@ -101,7 +107,7 @@ object Groceries:
 /** The list API. Every change answers with the list as it now is (so the phone can draw it at
   * once) and tells the other open pages through [[LiveUpdates]].
   */
-final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
+final class ListApi(store: ListStore, live: LiveUpdates[String, Changed], headsUp: Option[HeadsUp] = None):
   import ListApp.web
 
   private val groceries = Groceries(store, live)
@@ -138,6 +144,9 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
     yield r
 
   private val page = handler(web.page)
+
+  private def headsUpSetting(me: String): Task[HeadsUpSetting] =
+    headsUp.fold(ZIO.succeed(HeadsUpSetting(available = false, on = false)))(h => h.subscriptions.has(me).map(HeadsUpSetting(true, _)))
 
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                       -> page,
@@ -253,7 +262,8 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
         tripId <- checkId(in.id, "trip")
         name   <- text(in.store, "store name", 60)
         saved  <- store.addStore(name, me)
-        _      <- store.startTrip(id, tripId, saved, me).flatMap(done)
+        trip   <- store.startTrip(id, tripId, saved, me).flatMap(done)
+        _      <- ZIO.foreachDiscard(headsUp)(_.tripStarted(me, store.claimHeadsUp(trip)))
         _      <- tell(id, "trip")
         v      <- viewFor(id, me)
       yield v
@@ -295,6 +305,24 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
         _       <- refuse(Status.NotFound, "That can't be undone any more.").when(back.isEmpty)
         v       <- viewFor(GroceriesId, me)
       yield v
+    }),
+
+    // The "someone's shopping" heads-up, per person: on is a push subscription, off is none.
+    Method.GET / "api" / "push" -> handler((r: Request) => as("list-push", r)(me => headsUpSetting(me).map(ok(_)))),
+    Method.GET / "api" / "push" / "key" -> handler((r: Request) => as("list-push-key", r)(_ =>
+      headsUp.fold(refuse(Status.ServiceUnavailable, "The heads-up isn't set up here."))(h => ZIO.succeed(ok(h.publicKey)))
+    )),
+    Method.PUT / "api" / "push" -> handler((r: Request) => as("list-push-on", r) { me =>
+      for
+        h  <- ZIO.fromOption(headsUp).orElse(refuse(Status.ServiceUnavailable, "The heads-up isn't set up here."))
+        in <- body[PushEndpoint](r)
+        _  <- refuse(Status.BadRequest, "This browser's notifications aren't supported.").unless(WebPush.valid(in.endpoint))
+        _  <- h.subscriptions.save(me, in.endpoint)
+        s  <- headsUpSetting(me)
+      yield ok(s)
+    }),
+    Method.DELETE / "api" / "push" -> handler((r: Request) => as("list-push-off", r) { me =>
+      ZIO.foreachDiscard(headsUp)(_.subscriptions.remove(me)) *> headsUpSetting(me).map(ok(_))
     }),
 
     // Stores and suggestions

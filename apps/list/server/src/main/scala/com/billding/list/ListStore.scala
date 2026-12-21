@@ -319,8 +319,10 @@ final class ListStore(ds: DataSource):
 
   // ---- trips ------------------------------------------------------------------------------
 
-  /** Starts shopping at `store` (the list's open trip moves there if there already is one). */
-  def startTrip(listId: String, tripId: String, store: String, by: String): Task[Either[Problem, Unit]] =
+  /** Starts shopping at `store` (the list's open trip moves there if there already is one). The
+    * trip's id comes back: `tripId`, or the open trip's.
+    */
+  def startTrip(listId: String, tripId: String, store: String, by: String): Task[Either[Problem, String]] =
     db.tx("start-trip") { c =>
       findList(c, listId) match
         case None => Left(Problem.NotFound("list"))
@@ -330,13 +332,24 @@ final class ListStore(ds: DataSource):
               val u = c.prepareStatement("UPDATE trips SET store = ? WHERE id = ?")
               u.setString(1, store); u.setString(2, t.id)
               u.executeUpdate()
+              Right(t.id)
             case None =>
               val s = c.prepareStatement(
                 "INSERT INTO trips (id, list_id, store, started_by) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING"
               )
               s.setString(1, tripId); s.setString(2, listId); s.setString(3, store); s.setString(4, by)
               s.executeUpdate()
-          Right(())
+              Right(tripId)
+    }
+
+  /** True the first time it's asked for a trip: the "someone's shopping" heads-up goes out once
+    * per trip, however often the start is sent (the Outbox replaying it, a store change).
+    */
+  def claimHeadsUp(tripId: String): Task[Boolean] =
+    db("heads-up") { c =>
+      val s = c.prepareStatement("INSERT INTO heads_ups (trip_id) VALUES (?) ON CONFLICT DO NOTHING")
+      s.setString(1, tripId)
+      s.executeUpdate() == 1
     }
 
   /** Done shopping: every checked item goes into history with the trip's store and the time, in

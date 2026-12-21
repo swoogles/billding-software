@@ -2,38 +2,16 @@ package com.billding.help
 
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.{Refused, Requests}
+import com.billding.platform.push.{Vault, WebPush}
 import java.nio.charset.StandardCharsets.UTF_8
-import java.security.SecureRandom
 import java.sql.{Connection, PreparedStatement, Timestamp}
 import java.time.{Instant, LocalTime, ZoneId}
 import java.util.{Base64, UUID}
-import javax.crypto.Cipher
-import javax.crypto.spec.{GCMParameterSpec, SecretKeySpec}
 import javax.sql.DataSource
 import scala.util.{Try, Using}
 import zio.*
 import zio.http.Status
 import zio.json.*
-
-/** Bind each ciphertext to its owner and purpose. The key lives outside Postgres. */
-final class Vault(key: Array[Byte]):
-  require(key.length == 32)
-  private val secret = SecretKeySpec(key, "AES")
-  private val random = SecureRandom()
-
-  private def cipher(mode: Int, label: String, iv: Array[Byte]) =
-    val c = Cipher.getInstance("AES/GCM/NoPadding")
-    c.init(mode, secret, GCMParameterSpec(128, iv))
-    c.updateAAD(label.getBytes(UTF_8))
-    c
-
-  def seal(label: String, data: Array[Byte]): Array[Byte] =
-    val iv = new Array[Byte](12)
-    random.nextBytes(iv)
-    iv ++ cipher(Cipher.ENCRYPT_MODE, label, iv).doFinal(data)
-
-  def open(label: String, data: Array[Byte]): Array[Byte] =
-    cipher(Cipher.DECRYPT_MODE, label, data.take(12)).doFinal(data.drop(12))
 
 final case class Due(owner: String, endpoint: Option[String])
 
@@ -121,7 +99,7 @@ final class Store(ds: DataSource, vault: Vault):
             Try(Timestamp.from(next(now, r))).getOrElse(reject("Check your time and time zone."))
           }
           val endpoint = schedule.flatMap(_.endpoint).map { url =>
-            if !Push.valid(url) then reject("This notification provider isn’t supported.")
+            if !WebPush.valid(url) then reject("This notification provider isn’t supported.")
             vault.seal("push:" + owner, url.getBytes(UTF_8))
           }
           statement(c, "UPDATE people SET next_prompt=?,endpoint=? WHERE owner=?", due.orNull, endpoint.orNull, owner)(_.executeUpdate())

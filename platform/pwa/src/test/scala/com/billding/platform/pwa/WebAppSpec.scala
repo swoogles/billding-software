@@ -12,6 +12,15 @@ object WebAppSpec extends ZIOSpecDefault:
   private def get(path: String) = app.routes.runZIO(Request.get(URL.decode(path).toOption.get))
 
   def spec = suite("WebApp")(
+    test("a push shows only the app's fixed wording and opens its url; without a notice pushes are ignored") {
+      val noticed = app.copy(push = Some(WebApp.PushNotice("Have a moment?", url = "/#daily", tag = "daily"))).serviceWorker
+      assertTrue(
+        noticed.contains("addEventListener('push'"),
+        noticed.contains("body: \"Have a moment?\""), noticed.contains("tag: \"daily\""), noticed.contains("url: \"/#daily\""),
+        !noticed.substring(noticed.indexOf("addEventListener('push'")).contains("event.data"),
+        !app.serviceWorker.contains("addEventListener('push'"),
+      )
+    },
     test("the manifest says what the app is, with its icons and share target") {
       for
         response <- get("/manifest.webmanifest")

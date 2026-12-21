@@ -34,8 +34,10 @@ final case class WebApp(
   updates: WebApp.Updates = WebApp.Updates.WhenAsked,
   /** Locks the installed app's orientation, e.g. "portrait"; free to rotate by default. */
   orientation: Option[String] = None,
-  /** Optional generic wording for payload-free Web Push. No account data in the worker. */
-  pushPrompt: Option[String] = None,
+  /** What the service worker shows for a payload-free Web Push (platform/push's `WebPush`): fixed
+    * wording, so no account data is in the worker or the push. None: pushes are ignored.
+    */
+  push: Option[WebApp.PushNotice] = None,
   /** Paths the server answers itself when they're opened as a page, not the app's own pages:
     * an OAuth callback, API docs. Starts of paths, e.g. "/slack/". (A path ending in a file,
     * such as /stage-sheet.pdf, and anything under /api/ and /auth/ always goes to the server.)
@@ -165,11 +167,11 @@ final case class WebApp(
       .replace("__CACHE_FIRST__", (updates == Updates.WhenAsked).toString)
       .replace("__MEDIA__", mediaCacheName)
       .replace("__SERVER_PAGES__", serverPages.map(_.toJson).mkString("[", ", ", "]")) +
-      pushPrompt.fold("")(prompt => s"""
+      push.fold("")(notice => s"""
         |self.addEventListener('push', event => {
         |  event.waitUntil(self.registration.showNotification(${shortName.toJson}, {
-        |    body: ${prompt.toJson}, icon: '/icons/icon-192.png', tag: 'daily',
-        |    data: { url: '/#daily' }
+        |    body: ${notice.body.toJson}, icon: '/icons/icon-192.png', tag: ${notice.tag.toJson},
+        |    data: { url: ${notice.url.toJson} }
         |  }))
         |})
         |""".stripMargin)
@@ -203,6 +205,11 @@ object WebApp:
   private[pwa] val launcherIcon: Routes[Any, Response] =
     Routes(Method.GET / "all-apps.svg" -> handler(resource("launcher", "icon.svg", MediaType.image.`svg+xml`)))
   val SharePath    = "/share"
+
+  /** A push's notification: the app's short name as the title, `body` under it, and a tap opens
+    * `url` (focusing an open window). A newer one with the same `tag` replaces it.
+    */
+  final case class PushNotice(body: String, url: String = "/", tag: String = "push")
 
   /** How a new version of the app reaches people who already have it. */
   enum Updates:

@@ -1,11 +1,10 @@
 package com.billding.help
 
-import com.billding.platform.client.{Http, Pwa}
+import com.billding.platform.client.{Http, Push}
 import org.scalajs.dom
 import scala.concurrent.{Future, Promise}
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
-import scala.scalajs.js.Thenable.Implicits.*
 import zio.json.*
 
 object Browser:
@@ -19,16 +18,6 @@ object Browser:
 
   def zone: String = js.Dynamic.global.Intl.DateTimeFormat().resolvedOptions().timeZone.asInstanceOf[String]
 
-  def supportsPush: Boolean = Pwa.Notifications.supported &&
-    !js.isUndefined(dom.window.asInstanceOf[js.Dynamic].PushManager) && !dom.window.location.hostname.endsWith("localhost")
+  def supportsPush: Boolean = Push.supported
 
-  def subscribe(): Future[Option[String]] =
-    val sw = dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker
-    val attempt = for
-      allowed <- Pwa.Notifications.allow() if allowed
-      key <- Http.get[String]("/api/key")
-      reg <- sw.getRegistration().asInstanceOf[js.Promise[js.Dynamic]].toFuture
-      sub <- reg.pushManager.subscribe(js.Dynamic.literal(userVisibleOnly = true, applicationServerKey = key.toOption.get))
-        .asInstanceOf[js.Promise[js.Dynamic]].toFuture
-    yield Option(sub.endpoint.asInstanceOf[String])
-    attempt.recover(_ => None)
+  def subscribe(): Future[Option[String]] = Push.subscribe("/api/key")
