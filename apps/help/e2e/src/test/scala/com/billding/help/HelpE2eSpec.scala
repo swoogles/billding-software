@@ -16,9 +16,8 @@ object HelpE2eSpec extends ZIOSpecDefault:
     ZIO.scoped {
       for
         ds <- TestDatabase.pool(HelpApp.Schema)
-        routes <- HelpApp.build(ds, Vault(new Array[Byte](32)), AppContext("http://localhost"))
-        // LocalServer picks its port only after routes are built.
-        base <- LocalServer.serve(routes.transform(_.contramap[Request](_.removeHeader("Origin").addHeader("Origin", "http://localhost"))))
+        // The app checks requests' Origin against its own address, so it's built knowing it.
+        base <- LocalServer.serveAt(base => HelpApp.build(ds, Vault(new Array[Byte](32)), AppContext(base)))
         result <- ZIO.attemptBlocking {
           Chromium.use { browser =>
             val page = Chromium.phone(browser, Some("example@example.com")).newPage()

@@ -65,7 +65,6 @@ SLACK_LIGHTNING_CHANNEL_NAME=lightning-talks
 SLACK_ACTIVITY_CHANNEL_NAME=activities
 SLACK_HACKATHON_CHANNEL_NAME=hackday-projects
 SLACK_ACCESS_REQUEST_CHANNEL_NAME=access-requests
-APP_BASE_URL=https://your-app.herokuapp.com
 ```
 
 - `SLACK_BOT_TOKEN` — the `xoxb-` token from step 3 **(required)**
@@ -74,9 +73,9 @@ APP_BASE_URL=https://your-app.herokuapp.com
 - `SLACK_ACTIVITY_CHANNEL_NAME` — activities channel (default: `activities`)
 - `SLACK_HACKATHON_CHANNEL_NAME` — hackathon projects channel (default: `hackday-projects`)
 - `SLACK_ACCESS_REQUEST_CHANNEL_NAME` — access request channel (default: `access-requests`)
-- `APP_BASE_URL` — your app's public URL (no trailing slash). This is used in the "View in OpenSpaces" link in Slack messages. **(required)**
+- The "View in OpenSpaces" links in Slack messages use the app's public URL, which the host knows (`openspaces.<domain>`); there's no setting for it.
 
-If `SLACK_BOT_TOKEN` or `APP_BASE_URL` are missing, the integration silently disables itself — the app works normally, just without Slack posts.
+If `SLACK_BOT_TOKEN` is missing, the integration silently disables itself — the app works normally, just without Slack posts.
 
 ## 7. Verify It Works
 

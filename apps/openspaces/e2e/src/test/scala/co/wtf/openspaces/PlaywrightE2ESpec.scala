@@ -7,7 +7,8 @@ import com.jamesward.ziohttp.mcp.client.{McpClientConfig, McpEventsClient}
 import zio.test.*
 import zio.test.Assertion.*
 import zio.http.*
-import com.microsoft.playwright.{Playwright, Browser, BrowserType, Page, BrowserContext}
+import com.microsoft.playwright.{Browser, Page, BrowserContext}
+import com.billding.platform.testkit.{Chromium, LocalServer}
 import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
 import co.wtf.openspaces.discussions.{DiscussionState, DiscussionStore}
 
@@ -16,9 +17,6 @@ import co.wtf.openspaces.discussions.{DiscussionState, DiscussionStore}
   * Runs a full embedded server with WebSocket support, static files, and test auth.
   * Uses in-memory/no-op service implementations (no database required).
   * Alone: `sbt openspacesE2e/test`.
-  *
-  * First time setup - install Playwright browsers:
-  *   sbt "openspacesE2e/Test/runMain com.microsoft.playwright.CLI install chromium"
   *
   * Set HEADLESS=false for visible browser debugging
   * Set SKIP_E2E=true to skip these tests
@@ -29,37 +27,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
   // First run: sbt "openspacesE2e/Test/runMain com.microsoft.playwright.CLI install chromium"
   val skipE2E: Boolean = sys.env.getOrElse("SKIP_E2E", "false").toBoolean
 
-  val headless: Boolean = sys.env.getOrElse("HEADLESS", "true").toBoolean
-  // A free port, picked before the routes are built: the MCP routes need the base URL.
-  val testPort: Int =
-    val socket = java.net.ServerSocket(0)
-    try socket.getLocalPort finally socket.close()
 
-  // ============================================
-  // Playwright Browser Layers
-  // ============================================
-
-  val playwrightLayer: ZLayer[Any, Throwable, Playwright] =
-    ZLayer.scoped {
-      ZIO.acquireRelease(
-        ZIO.attemptBlocking(Playwright.create())
-      )(pw => ZIO.attemptBlocking(pw.close()).orDie)
-    }
-
-  val browserLayer: ZLayer[Playwright, Throwable, Browser] =
-    ZLayer.scoped {
-      ZIO.serviceWithZIO[Playwright] { playwright =>
-        ZIO.acquireRelease(
-          ZIO.attemptBlocking {
-            playwright.chromium().launch(
-              new BrowserType.LaunchOptions()
-                .setHeadless(headless)
-                .setSlowMo(if headless then 0 else 100)
-            )
-          }
-        )(browser => ZIO.attemptBlocking(browser.close()).orDie)
-      }
-    }
 
   // ============================================
   // Embedded Test Server (full WebSocket support)
@@ -98,17 +66,12 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           },
         )
 
-        // Combine all routes: static files + test auth + WebSocket + ticket
-        mcpRoutes = co.wtf.openspaces.mcp.OpenSpacesMcp.routes(baseUrl, Some(scheduleEvents.pollAndPush)).provideEnvironment(mcpEnv)
-        allRoutes = TestGate(StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ mcpRoutes)
-
-        // Start the server, and go on once it's listening.
-        bound <- Promise.make[Throwable, Int]
-        _ <- (Server.install(allRoutes).flatMap(bound.succeed) *> ZIO.never)
-          .provide(Server.defaultWith(_.binding("127.0.0.1", testPort)))
-          .tapError(bound.fail(_))
-          .forkScoped
-        _ <- bound.await
+        // The port first, then the routes, which need the address (the MCP view's script URL).
+        base <- LocalServer.serveAt { base =>
+          val mcpRoutes = co.wtf.openspaces.mcp.OpenSpacesMcp.routes(base, Some(scheduleEvents.pollAndPush)).provideEnvironment(mcpEnv)
+          ZIO.succeed(TestGate(StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ mcpRoutes))
+        }
+        _ <- ZIO.succeed(baseRef.set(base))
       yield ()
     }
 
@@ -138,9 +101,9 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
       }
     }
 
-  // Use 127.0.0.1 instead of localhost so client uses window.location.origin
-  // instead of hardcoded "http://localhost:8080"
-  val baseUrl = s"http://127.0.0.1:$testPort"
+  // The embedded server's address (LocalServer picks a free port on 127.0.0.1), set by its layer.
+  private val baseRef = java.util.concurrent.atomic.AtomicReference[String]()
+  def baseUrl: String = baseRef.get
 
   def authenticate(page: Page, username: String): Task[Unit] =
     ZIO.attemptBlocking {
@@ -550,8 +513,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
     },
   ).provide(
     embeddedServerLayer,
-    playwrightLayer,
-    browserLayer,
+    Chromium.layer,
     BackendSocketApp.layer,
     TicketRoutesApp.layer,
     SessionService.layer,

@@ -22,19 +22,19 @@ case class AdminConfig(
 object AdminConfig:
   private val DefaultAccessRequestChannelName = "access-requests"
 
-  def fromEnv: UIO[AdminConfig] =
+  def fromEnv(env: Map[String, String]): UIO[AdminConfig] =
     ZIO.succeed:
-      val adminUsersRaw = sys.env.getOrElse("ADMIN_USERS", "swoogles")
+      val adminUsersRaw = env.getOrElse("ADMIN_USERS", "swoogles")
       val adminUsers = adminUsersRaw
         .split(",")
         .map(com.billding.platform.hosting.Emails.canonical)
         .filter(_.nonEmpty)
         .toSet
-      val accessRequestChannel = sys.env.getOrElse(
+      val accessRequestChannel = env.getOrElse(
         "SLACK_ACCESS_REQUEST_CHANNEL_NAME",
-        sys.env.getOrElse("SLACK_ACCESS_REQUEST_CHANNEL", DefaultAccessRequestChannelName),
+        env.getOrElse("SLACK_ACCESS_REQUEST_CHANNEL", DefaultAccessRequestChannelName),
       )
       AdminConfig(adminUsers, accessRequestChannel)
 
-  val layer: ZLayer[Any, Nothing, AdminConfig] =
-    ZLayer.fromZIO(fromEnv)
+  def layer(env: Map[String, String]): ZLayer[Any, Nothing, AdminConfig] =
+    ZLayer.fromZIO(fromEnv(env))

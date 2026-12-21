@@ -5,6 +5,7 @@ import com.microsoft.playwright.{Browser, BrowserContext, Page, Playwright}
 
 import java.nio.file.{Files, Paths}
 import scala.jdk.CollectionConverters.*
+import zio.{Scope, ZIO, ZLayer}
 
 /** Playwright's Chromium for an app's browser tests (the e2e project adds Playwright itself:
   * `Apps.e2e` in the build).
@@ -16,6 +17,19 @@ object Chromium:
   def use[A](body: Browser => A): A =
     val pw = Playwright.create()
     try settled(body(pw.chromium().launch())) finally pw.close()
+
+  /** Chromium for a whole suite, as a layer: headless unless `HEADLESS=false`, which also slows
+    * each step down so you can watch.
+    */
+  val layer: ZLayer[Any, Throwable, Browser] =
+    ZLayer.scoped:
+      val headless = !sys.env.get("HEADLESS").contains("false")
+      for
+        pw      <- ZIO.acquireRelease(ZIO.attemptBlocking(Playwright.create()))(pw => ZIO.attemptBlocking(pw.close()).orDie)
+        browser <- ZIO.acquireRelease(ZIO.attemptBlocking(
+                     pw.chromium().launch(com.microsoft.playwright.BrowserType.LaunchOptions().setHeadless(headless).setSlowMo(if headless then 0 else 100))
+                   ))(b => ZIO.attemptBlocking(b.close()).orDie)
+      yield browser
 
   /** zio-test's `assertTrue` checks its expressions only when the result is read, which would be
     * after the browser has closed; this reads it now.

@@ -658,7 +658,7 @@ object SlackNotifier:
                 ZIO.succeed(SlackNotifierNoOp())
             }
           case None =>
-            ZIO.logInfo("Slack integration disabled (SLACK_BOT_TOKEN or APP_BASE_URL not set)") *>
+            ZIO.logInfo("Slack integration disabled (SLACK_BOT_TOKEN not set)") *>
               ZIO.succeed(SlackNotifierNoOp())
       yield notifier
 

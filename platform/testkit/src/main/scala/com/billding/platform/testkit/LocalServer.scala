@@ -16,6 +16,18 @@ object LocalServer:
       port  <- bound.await
     yield s"http://127.0.0.1:$port"
 
+  /** Routes that need their own address (an app's `context.publicUrl`, URLs it hands out): the
+    * port is bound first, then `build` gets the base URL, and its routes answer from then on.
+    * Returns the base URL.
+    */
+  def serveAt(build: String => ZIO[Scope, Throwable, Routes[Any, Response]]): ZIO[Scope, Throwable, String] =
+    for
+      routes <- Promise.make[Nothing, Routes[Any, Response]]
+      base   <- serve(Routes(RoutePattern.any -> handler((request: Request) => routes.await.flatMap(r => ZIO.scoped(r.runZIO(request))))))
+      built  <- build(base)
+      _      <- routes.succeed(built)
+    yield base
+
   /** A server started now, for a test written outside ZIO; [[Running.stop]] ends it. */
   final class Running private[LocalServer] (val baseUrl: String, shutdown: () => Unit):
     def stop(): Unit = shutdown()

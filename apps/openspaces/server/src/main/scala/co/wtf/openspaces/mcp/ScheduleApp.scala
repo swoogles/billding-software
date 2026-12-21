@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter
   * - `schedule_state` is app-only (hidden from the model): the view calls it through the host for
   *   the full [[ScheduleSnapshot]], encoded with the WebSocket's codecs.
   *
-  * @param baseUrl the web app's public URL (`APP_BASE_URL`), without a trailing `/`
+  * @param baseUrl the web app's public URL (`AppContext.publicUrl`), without a trailing `/`
   */
 final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
   import ScheduleApp.*

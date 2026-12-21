@@ -19,7 +19,9 @@ case class RandomActionSpawner(
   confirmedActionRepository: ConfirmedActionRepository,
   chaosActiveRef: Ref[Boolean],
   scheduleChaosActiveRef: Ref[Boolean],
-  hackathonChaosActiveRef: Ref[Boolean]) extends ChaosControl:
+  hackathonChaosActiveRef: Ref[Boolean],
+  /** The deployed commit, for the version endpoint. */
+  version: String = "dev") extends ChaosControl:
 
   def status: UIO[ChaosControl.Status] =
     (isScheduleChaosActive <*> isChaosActive <*> isHackathonChaosActive).map(ChaosControl.Status.apply)
@@ -119,11 +121,6 @@ case class RandomActionSpawner(
     Routes(
       // Version endpoint - returns deployed commit hash
       versionGet.implement { _ =>
-        // GIT_SHA is baked into the Docker image at build time; the others are legacy Heroku names.
-        val version = List("GIT_SHA", "HEROKU_SLUG_COMMIT", "SOURCE_VERSION")
-          .flatMap(sys.env.get)
-          .find(_.nonEmpty)
-          .getOrElse("dev")
         ZIO.succeed(VersionInfo(version))
       },
 
@@ -223,7 +220,8 @@ case class RandomActionSpawner(
     )
 
 object RandomActionSpawner:
-  def layer(initialActive: Boolean): ZLayer[SessionService & SchedulingService & ConfirmedActionRepository, Nothing, RandomActionSpawner] =
+  /** `env`: the app's settings (`AppContext.env`); GIT_SHA there names the deployed commit. */
+  def layer(initialActive: Boolean, env: Map[String, String] = Map.empty): ZLayer[SessionService & SchedulingService & ConfirmedActionRepository, Nothing, RandomActionSpawner] =
     ZLayer.fromZIO:
       for
         service <- ZIO.service[SessionService]
@@ -232,4 +230,5 @@ object RandomActionSpawner:
         chaosRef <- Ref.make(initialActive)
         scheduleChaosRef <- Ref.make(false)
         hackathonChaosRef <- Ref.make(false)
-      yield RandomActionSpawner(service, scheduler, confirmedActionRepo, chaosRef, scheduleChaosRef, hackathonChaosRef)
+      yield RandomActionSpawner(service, scheduler, confirmedActionRepo, chaosRef, scheduleChaosRef, hackathonChaosRef,
+        version = env.get("GIT_SHA").map(_.trim).filter(_.nonEmpty).getOrElse("dev"))

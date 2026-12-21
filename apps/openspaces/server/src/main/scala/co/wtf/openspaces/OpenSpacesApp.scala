@@ -9,6 +9,7 @@ import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.activities.ActivityService
 import co.wtf.openspaces.location.LocationService
 import co.wtf.openspaces.slack._
+import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, AppView, HostedApp}
 import zio._
 import zio.http._
@@ -53,7 +54,9 @@ object OpenSpacesApp extends HostedApp {
     val publicUrl = context.publicUrl.stripSuffix("/")
 
     for {
-      env    <- services(publicUrl, context.hasGrant).build
+      // The shared database, with OpenSpaces' tables in its own schema, migrated from db/openspaces.
+      pool   <- context.database("openspaces")
+      env    <- services(context, pool).build
       _      <- ConfigCheck.logProblems
       // The jobs below start with `.fork`, which makes each one a child of the fiber that starts
       // it. That fiber has to outlive them, so it starts them and then waits until the host's
@@ -137,14 +140,15 @@ object OpenSpacesApp extends HostedApp {
       _ <- ZIO.serviceWithZIO[SessionService](_.startLocationExpirationCheck(interval = 10.minutes))
     } yield ()
 
-  private def services(publicUrl: String, hasGrant: String => UIO[Boolean]) =
+  private def services(context: AppContext, pool: javax.sql.DataSource) =
+    val publicUrl = context.publicUrl.stripSuffix("/")
     ZLayer.make[
       ApplicationState & BackendSocketApp & RandomActionSpawner & AuthRoutes & CentralGrants &
         co.wtf.openspaces.mcp.ScheduleEvents.Extension &
         Option[SlackOAuthRoutes] & SchedulingService & SessionService & RequestEnv
     ](
       ApplicationState.layer,
-      CentralGrants.layer(hasGrant),
+      CentralGrants.layer(context.hasGrant),
       BackendSocketApp.layer,
       SessionService.layer,
       SchedulingService.layer,
@@ -152,13 +156,13 @@ object OpenSpacesApp extends HostedApp {
       ActivityService.layer,
       LocationService.layer,
       // Also serves as ChaosControl: RandomActionSpawner implements it.
-      RandomActionSpawner.layer(initialActive = false),
+      RandomActionSpawner.layer(initialActive = false, context.env),
       GlyphiconService.layer,
       Client.default,
       AuthenticatedTicketService.layer,
       TicketRoutesApp.layer,
       // Database layers
-      DataSourceLive.layer, // runs Flyway migrations before any repository uses it
+      ZLayer.succeed(pool),
       UserRepository.layer,
       RoomRepository.layer,
       TimeSlotRepository.layer,
@@ -181,11 +185,11 @@ object OpenSpacesApp extends HostedApp {
       // Hackathon projects (Wednesday)
       HackathonProjectService.layer,
       // Slack integration
-      SlackConfigEnv.layer,
+      SlackConfigEnv.layer(context.env, publicUrl),
       SlackNotifier.layer,
       SlackRosterMessageRepository.layer,
       // Slack OAuth (optional - requires SLACK_CLIENT_ID and SLACK_CLIENT_SECRET)
-      SlackOAuthConfig.layer,
+      SlackOAuthConfig.layer(context.env, publicUrl),
       ZLayer.fromZIO(
         for
           configOpt <- ZIO.service[Option[SlackOAuthConfig]]
@@ -204,7 +208,7 @@ object OpenSpacesApp extends HostedApp {
         ZIO.serviceWith[Option[SlackOAuthService]](_.map(SlackOAuthRoutes.apply))
       ),
       // Authorization
-      AdminConfig.layer,
+      AdminConfig.layer(context.env),
       AuthRoutes.layer,
     )
 
