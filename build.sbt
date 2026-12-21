@@ -136,6 +136,8 @@ lazy val host = (project in file("host"))
   .enablePlugins(HostImage)
   // Every apps/<app>/server, and their HostedApp objects as AllApps.list (project/AllApps.scala).
   .dependsOn(platformAuth)
+  // TestDatabase, for the MCP chains that cross apps (feasts_prepare_groceries onto List's Groceries).
+  .dependsOn(platformDb % "test->test")
   .dependsOn(AllApps.servers(file("."))*)
   .settings(
     Compile / sourceGenerators += AllApps.generate.taskValue,

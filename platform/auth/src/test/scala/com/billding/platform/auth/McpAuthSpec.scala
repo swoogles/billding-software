@@ -347,7 +347,8 @@ object McpAuthSpec extends ZIOSpecDefault:
         cached <- rpc(b, root, Some(token), "tools/call", alias)
         after <- rpc(b, root, Some(token), "tools/call", list)
         denied <- rpc(b, root, Some(token), "tools/call", mine)
-      yield assertTrue(consent.contains("across the apps"), index.contains(privateUrl), index.contains(publicUrl),
+      yield assertTrue(consent.contains("across the apps"), consent.contains("""name="list_add_items""""),
+        consent.contains("Add to family lists (optional)"), !consent.contains(" checked"), index.contains(privateUrl), index.contains(publicUrl),
         tools.contains("notes_get_note"), index.contains("notes_get_note"), found.contains("note-123"),
         invalid.contains("valid id"), wrongType.contains("isError"), extra.contains("Unexpected argument"),
         !remaining.contains("notes_get_note"), cached.contains("unavailable"),

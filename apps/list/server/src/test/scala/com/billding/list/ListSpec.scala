@@ -87,8 +87,9 @@ object ListSpec extends ZIOSpecDefault:
           Walk.groups(List(row("beans", "Pantry", Some(3))), Map.empty, byAisle = false).map(_.name) == List("Pantry"),
         )
       },
-      test("Claude can read Groceries (list_get_items)") {
-        assertTrue(ListApp.agentReads.map(_.name) == List("get_items"))
+      test("Claude can list the lists, read one, and add only with its write permission") {
+        assertTrue(ListApp.agentReads.map(_.name) == List("lists"),
+          ListApp.agentTools.map(t => t.name -> t.writes) == List("get_items" -> false, "add_items" -> true))
       },
       test("shared text is cut like the add bar, with bullets, dashes, boxes and list numbers gone") {
         assertTrue(

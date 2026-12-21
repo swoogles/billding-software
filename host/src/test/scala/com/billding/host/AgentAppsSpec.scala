@@ -34,7 +34,7 @@ object AgentAppsSpec extends ZIOSpecDefault:
         now <- core.now
         root = config.publicUrl("")
         rootRoutes = gate.protect(launcher, root, servers(launcher.name))
-        consent = Set("sayings_add_saying", "help_record_check_in")
+        consent = Set("sayings_add_saying", "help_record_check_in", "list_add_items")
         access = core.signer.sign(Purpose.Access, McpGrant(admin, "test", root + "/mcp", None, now + 60, Some(consent)))
         signed = (req: Request) => rootRoutes.runZIO(req.addHeader(Header.Authorization.Bearer(access))).flatMap(_.body.asString)
         approved <- signed(rpc("tools/list"))
@@ -64,9 +64,14 @@ object AgentAppsSpec extends ZIOSpecDefault:
               apps.flatMap(a => a.agentTools.filterNot(_.writes).map(op => s"${a.name}_${op.name}"))
             else app.agentTools.filterNot(_.writes).map(_.name)
             expected = extra ++ reads.map(_._1) ++ (if app.name == Launcher.Name then List("list_apps", "read_app") ++ apps.flatMap(a => a.agentViews.flatMap(_.helpers.map(a.name + "_" + _))) else Nil)
+            // Reads that may write with a shared permission (feasts_prepare_groceries add=true) say so.
+            mayWrite = if app.name == Launcher.Name then
+              apps.flatMap(a => a.agentTools.filter(_.permission.nonEmpty).map(op => s"${a.name}_${op.name}")).toSet
+            else app.agentTools.filter(_.permission.nonEmpty).map(_.name).toSet
             documented = tools.forall { t =>
               t.get("description").flatMap(_.asString).exists(_.nonEmpty) &&
-              t.get("annotations").flatMap(_.asObject).flatMap(_.get("readOnlyHint")).contains(Json.Bool(true)) &&
+              t.get("annotations").flatMap(_.asObject).flatMap(_.get("readOnlyHint"))
+                .contains(Json.Bool(!t.get("name").flatMap(_.asString).exists(mayWrite))) &&
               t.get("inputSchema").flatMap(_.asObject).flatMap(_.get("examples")).flatMap(_.asArray).exists(_.nonEmpty)
             }
           yield data.foldLeft(assertTrue(names.sorted == expected.sorted, names.nonEmpty, documented))(_ && _)

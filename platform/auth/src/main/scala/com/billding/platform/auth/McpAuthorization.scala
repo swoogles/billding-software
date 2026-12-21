@@ -124,9 +124,14 @@ final class McpAuthorization(
       case _ => ZIO.succeed(Web.page("Can't sign in", "<p>The sign-in request is missing its client or return address.</p>", Status.BadRequest))
 
   // Bind consent to named actions. Existing tokens and future actions never inherit write access.
+  // Each is offered on the root and on the direct endpoints of the apps that use it: "Add to
+  // family lists" is List's list_add_items and Feasts' feasts_prepare_groceries with add=true.
   private def actions(app: String) =
-    List("sayings_add_saying" -> "Add family sayings", "help_record_check_in" -> "Save private Help check-ins")
-      .filter((key, _) => app == Launcher.Name || key.startsWith(app + "_"))
+    List(
+      ("sayings_add_saying", "Add family sayings", Set("sayings")),
+      ("help_record_check_in", "Save private Help check-ins", Set("help")),
+      ("list_add_items", "Add to family lists", Set("list", "feasts")),
+    ).collect { case (key, label, apps) if app == Launcher.Name || apps(app) => key -> label }
 
   private def consent(request: String, pending: McpConsentRequest): Response =
     val access =

@@ -55,7 +55,7 @@ The host puts every non-public app behind central sign-in, so an app can't forge
 
 For one connection across apps, add **https://billdingsoftware.com/mcp** to a Streamable HTTP MCP client and approve access through central sign-in. This grants read access across the apps available to that account, including later grants. For narrower access, connect to an individual endpoint below.
 
-To enable writes, authorize the connection again and select **Add family sayings** and/or **Save private Help check-ins**. Both are optional and unchecked. Existing tokens stay read-only, including on refresh. The permissions apply to those two actions only and each app still checks account access. Direct connections offer only their own action.
+To enable writes, authorize the connection again and select **Add family sayings**, **Save private Help check-ins** and/or **Add to family lists**. All are optional and unchecked. Existing tokens stay read-only, including on refresh. The permissions apply to those actions only and each app still checks account access. Direct connections offer only their own action (Feasts and List both offer **Add to family lists**).
 
 The root advertises each available tool as `<app>_<tool>` through `tools/list`. Ask “What's for lunch at school?” and the agent can call `school_get_lunch_menu` with `{}`. For a recipe, call `feasts_list_recipes` first, then `feasts_get_recipe` with `{"id":"<recipe-id>"}` using an ID from the list. The direct Feasts endpoint uses `get_recipe` with the same arguments.
 
@@ -67,7 +67,8 @@ Use the prefixed tools directly for these workflows. In `list_apps`, the `tools`
 - `help_check_in_options` returns the user's groups, words and revision. Ask for a group and word one at a time. Once agreed, pass those choices and revision to `help_record_check_in`. A stale revision cannot be replayed.
 - `dance_practice_piece` opens the player paused. `dance_rehearsals_left`, `dance_next_rehearsal` and `dance_next_showing` use the shared schedule. With no piece specified, next rehearsal uses the account's saved choices.
 - `cbbus_next_bus` takes `from` and `to`, for example `Rec Center` and `CBMR`. With permission either can be a `latitude,longitude` string. The RTA GTFS stop coordinates support straight-line proximity, without walking routes, automatic phone location or real-time delays. Opening the plan link imports the trip as the current draft in that browser. Named plans stay intact.
-- `feasts_prepare_import` checks for a matching source URL and returns an existing recipe or a review link. Confirm paid import in Feasts and review before saving. `feasts_prepare_groceries` takes a recipe ID and prepares the checked ingredients, with a link to the recipe's Add to Groceries button. The List app holds Groceries.
+- `feasts_prepare_import` checks for a matching source URL and returns an existing recipe or a review link. Confirm paid import in Feasts and review before saving. `feasts_prepare_groceries` takes a recipe ID and prepares the checked ingredients, with a link to the recipe's Add to Groceries button. With `"add": true` and **Add to family lists** it puts them on Groceries as that recipe's, as the button does, so Remove and Undo still work. Without the permission it is still offered and refuses `add`. "Add what we need for tacos" is `feasts_list_recipes`, then `feasts_prepare_groceries` with `{"id":"<recipe-id>","add":true}`.
+- `list_lists` names the family's lists. `list_get_items` takes an optional `list` name (default Groceries) and returns the list as the app draws it: sections in store order, rows with `displayText`, `amountText`, `checked`, `note`, `sources` (recipes) and `addedBy`. `list_add_items` (**Add to family lists**) takes `text`, split on commas and new lines like the add bar, or `items` (an array, one item each), an optional `list` name (unknown names list the real ones) and an optional `requestId`. A retry with the same `requestId` adds nothing extra. The authenticated member is the one who added the items, and open List pages refresh.
 
 The host discovers apps at build time. After a deployment or a change in access, the next `tools/list` reflects the new set. Clients that cache tools may need a refresh or reconnect. The connection URL stays the same.
 
@@ -79,6 +80,7 @@ The host discovers apps at build time. After a deployment or a change in access,
 | feasts | https://feasts.family.billdingsoftware.com/mcp | Family recipes and grocery selections |
 | help | https://help.billdingsoftware.com/mcp | My check-ins, cards, document list and excerpts |
 | lines | https://lines.billdingsoftware.com/mcp | Play catalog and my scripts |
+| list | https://list.family.billdingsoftware.com/mcp | The family's shopping lists and what's on them; adding with Add to family lists |
 | openspaces | https://openspaces.billdingsoftware.com/mcp | Schedule, my sessions, topics, activities, talks and projects. OpenSpaces approval still applies. Use openspaces_show_schedule for the live view. Connect directly for writes. |
 | santa | https://santa.billdingsoftware.com/mcp | My exchanges, assignments and wish lists |
 | sayings | https://sayings.billdingsoftware.com/mcp | My family memberships and their sayings |

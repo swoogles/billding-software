@@ -23,10 +23,11 @@ object ListApp extends HostedApp:
   // The family only, like Feasts.
   val access    = Access.Members(Set("family"))
 
-  // Read-only for now (list_get_items on the root); milestone 9 adds list_add_items.
+  // On the root MCP: list_lists, list_get_items, and list_add_items with "Add to family lists".
   override val agentReads = List(
-    AppRead.get("get_items", "What's on Groceries now: sections in store order, each item with its amount, note and who added it.", s"/api/lists/$GroceriesId"),
+    AppRead.get("lists", "The family's shopping lists: name, whether archived, and how many items are still to get.", "/api/lists"),
   )
+  override val agentTools = ListTools.all
 
   val web = WebApp(
     folder          = "list",

@@ -115,29 +115,39 @@ private[auth] final class McpDirectory(core: AuthCore, config: HostConfig, built
       }
     McpApps.tool(handler, McpAppsToolMeta.AppOnly)
 
+  // The consent key a tool's writes need: its own root name, or a permission it shares.
+  private def consentKey(t: Target, op: AppTool) = op.permission.getOrElse(t.app.name + "_" + op.name)
+
+  private def mayWrite(t: Target, op: AppTool, user: Option[Identity]): Boolean =
+    (op.writes || op.permission.nonEmpty) && t.app.access != Access.Public && user.exists(_.writes(consentKey(t, op)))
+
   private def permitted(t: Target, op: AppTool, user: Option[Identity]): Boolean =
-    !op.writes || (t.app.access != Access.Public && user.exists(_.writes(t.app.name + "_" + op.name)))
+    !op.writes || mayWrite(t, op, user)
 
   private def operation(t: Target, op: AppTool, root: Boolean): McpToolHandler =
     val name = if root then t.app.name + "_" + op.name else op.name
-    val fields = Json.Obj(Chunk.fromIterable(op.fields.map(f => f.name -> stringField(f.description))))
-    val example = Json.Obj(Chunk.fromIterable(op.fields.map(f => f.name -> Json.Str(f.example))))
+    val fields = Json.Obj(Chunk.fromIterable(op.fields.map(f => f.name -> fieldSchema(f))))
+    val example = Json.Obj(Chunk.fromIterable(op.fields.map(f => f.name -> fieldExample(f))))
     val optional = op.fields.filter(_.optional).map(_.name).toSet
     given McpInput[Map[String, String]] = input(args =>
-      args.getOrElse(Json.Obj()).as[Map[String, String]].flatMap { m =>
-        Either.cond(op.fields.forall(f => (f.optional && !m.contains(f.name)) || m.get(f.name).exists(_.trim.nonEmpty)),
-          m.view.mapValues(_.trim).toMap, "Supply the required nonempty fields from the input schema.")
+      val supplied = args.getOrElse(Json.Obj()).fields
+      val read = op.fields.flatMap(f => supplied.find(_._1 == f.name).map(v => fieldValue(f, v._2).map(f.name -> _)))
+      read.collectFirst { case Left(e) => e }.toLeft(read.collect { case Right(kv) => kv }.toMap).flatMap { m =>
+        Either.cond(op.fields.forall(f => (f.optional && !m.contains(f.name)) || m.get(f.name).exists(_.nonEmpty)),
+          m, "Supply the required nonempty fields from the input schema.")
       }, fields, example, optional)
     val handler = McpTool(name).description(op.description)
-      .annotations(readOnly = if op.writes then OptBool.False else OptBool.True, destructive = OptBool.False, openWorld = OptBool.False)
+      .annotations(readOnly = if op.writes || op.permission.nonEmpty then OptBool.False else OptBool.True,
+        destructive = OptBool.False, openWorld = OptBool.False)
       .handle[Any, ToolError, Map[String, String], CallToolResult] { args =>
         for
           user <- caller.get
           ok <- allowed(t, user.map(_.email))
           _ <- ZIO.fail(unavailable).unless(ok && permitted(t, op, user))
+          writes = mayWrite(t, op, user)
           ctx = AppTool.Context(t.base, req =>
-            if !op.writes && req.method != Method.GET then ZIO.fail(unavailableMessage)
-            else fetch(t, user, req, Some(_)).mapError(_.message))
+            if !writes && req.method != Method.GET then ZIO.fail(unavailableMessage)
+            else fetch(t, user, req, Some(_)).mapError(_.message), writes)
           result <- op.run(ctx, args).mapError(ToolError(_))
           // A view gets the result as structuredContent; the model reads the same JSON as text.
           structured = op.view.flatMap(_ => result.fromJson[Json.Obj].toOption)
@@ -268,6 +278,33 @@ private object McpDirectory:
   private val idPattern = "[a-zA-Z0-9_-]{1,100}"
   private def stringField(description: String) =
     Json.Obj("type" -> Json.Str("string"), "description" -> Json.Str(description))
+
+  import AppTool.Field.Kind
+  private def fieldSchema(f: AppTool.Field): Json.Obj = f.kind match
+    case Kind.Text => stringField(f.description)
+    case Kind.Strings => Json.Obj("type" -> Json.Str("array"), "items" -> Json.Obj("type" -> Json.Str("string")),
+      "description" -> Json.Str(f.description))
+    case Kind.Flag => Json.Obj("type" -> Json.Str("boolean"), "description" -> Json.Str(f.description))
+
+  private def fieldExample(f: AppTool.Field): Json = f.kind match
+    case Kind.Text => Json.Str(f.example)
+    case Kind.Strings => Json.Arr(Chunk.fromArray(f.example.split("\n")).map(Json.Str(_)))
+    case Kind.Flag => Json.Bool(f.example == "true")
+
+  // Every value reaches the tool as a trimmed string: list items one per line, a flag as true/false.
+  private def fieldValue(f: AppTool.Field, value: Json): Either[String, String] = (f.kind, value) match
+    case (Kind.Text, Json.Str(s)) => Right(s.trim)
+    case (Kind.Strings, Json.Arr(items)) if items.forall(_.isInstanceOf[Json.Str]) =>
+      Right(items.collect { case Json.Str(s) => s.replaceAll("[\r\n]+", " ").trim }.filter(_.nonEmpty).mkString("\n"))
+    case (Kind.Strings, Json.Str(s)) => Right(s.trim)
+    case (Kind.Flag, Json.Bool(b)) => Right(b.toString)
+    case (Kind.Flag, Json.Str(s)) if Set("true", "false")(s.trim.toLowerCase) => Right(s.trim.toLowerCase)
+    case (kind, _) =>
+      val expected = kind match
+        case Kind.Text => "a string"
+        case Kind.Strings => "an array of strings"
+        case Kind.Flag => "true or false"
+      Left(s"${f.name} must be $expected.")
   private val idField = Json.Obj(stringField("Copy the identifier returned by the corresponding list tool.").fields :+
     ("pattern" -> Json.Str("^" + idPattern + "$")))
 

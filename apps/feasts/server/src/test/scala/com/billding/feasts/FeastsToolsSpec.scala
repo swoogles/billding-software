@@ -24,6 +24,24 @@ object FeastsToolsSpec extends ZIOSpecDefault:
       yield assertTrue(found.contains("existing"), !found.contains("reviewUrl"),
         review.contains("/recipes/new?review="), review.contains("%26"), !review.contains("?link="),
         list.contains("#groceries"), list.contains("Carrots"), !list.contains("Salt"), !list.contains("diced"),
-        list.contains("\"amount\":2.5"), list.contains("\"unit\":\"lb\""))
+        list.contains("\"amount\":2.5"), list.contains("\"unit\":\"lb\""), list.contains("\"added\":false"))
+    },
+    test("prepare_groceries adds only with add=true, only with the permission, and only the checked ingredients") {
+      val recipe = Recipe("r1", "Soup", ingredients = List(Ingredient("a", "Carrots", Some(2.5), Some("lb")), Ingredient("b", "Salt", onList = false)))
+      val posted = Unsafe.unsafe(implicit u => Ref.unsafe.make(List.empty[String]))
+      def ctx(mayWrite: Boolean) = AppTool.Context("https://feasts.example", req =>
+        req.method match
+          case Method.GET => ZIO.succeed(recipe.toJson)
+          case _ => req.body.asString.orElseFail("no body").flatMap(b => posted.update(_ :+ s"${req.path.encode} $b"))
+            .as(GroceryStatus(1).toJson),
+        mayWrite)
+      val tool = FeastsTools.all.last
+      for
+        refused <- tool.run(ctx(false), Map("id" -> "r1", "add" -> "true")).flip
+        prepared <- tool.run(ctx(true), Map("id" -> "r1", "add" -> "false"))
+        added <- tool.run(ctx(true), Map("id" -> "r1", "add" -> "true"))
+        calls <- posted.get
+      yield assertTrue(refused.contains("Add to family lists"), prepared.contains("add=true"), added.contains("\"added\":true"),
+        calls == List("""/api/recipes/r1/groceries {"ingredients":["a"]}"""), tool.permission.contains("list_add_items"), !tool.writes)
     },
   )
