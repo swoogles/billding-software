@@ -135,7 +135,7 @@ two-level subdomain such as `x.family` needs `fly certs add` (see [DEPLOY.md](DE
 Copies left on purpose, to fold into the platform when the trigger comes:
 
 - WebSockets: OpenSpaces keeps its own two-way socket (a typed protocol, sign-in tickets for its
-  MCP views, its own reconnect and resync). Pages that only need to hear about changes use
+  MCP views, its own resync; the reconnect backoff is platform/client's `Reconnect`). Pages that only need to hear about changes use
   `LiveUpdates`; fold OpenSpaces in only if a second app needs a two-way protocol.
 - Invite links: Sayings (one-time) and Discuss (reusable) each have their own. Extract when a third
   app needs invites.
