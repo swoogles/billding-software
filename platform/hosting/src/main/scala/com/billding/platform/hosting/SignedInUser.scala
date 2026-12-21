@@ -14,6 +14,8 @@ object SignedInUser:
   val McpLocationHeader = "X-Billding-Mcp-Location"
   val McpWritesHeader = "X-Billding-Mcp-Writes"
   val AdminHeader       = "X-Billding-Admin"
+  /** URL-encoded (UTF-8), since names aren't always ASCII; [[name]] decodes it. */
+  val NameHeader        = "X-Billding-Name"
   /** Set by an app on a response to say this person is waiting for access it can't give itself
     * (OpenSpaces' pending screen). The gate records it for the admin page and strips it.
     */
@@ -29,6 +31,12 @@ object SignedInUser:
     */
   def githubLogin(request: Request): Option[String] = request.headers.get(GitHubLoginHeader)
 
+  /** The name the person goes by (their GitHub profile name), when an account they signed in
+    * with gives one: for showing them, never for telling people apart.
+    */
+  def name(request: Request): Option[String] =
+    request.headers.get(NameHeader).flatMap(v => scala.util.Try(java.net.URLDecoder.decode(v, "UTF-8")).toOption).filter(_.nonEmpty)
+
   /** Whether the person holds a grant for this app (or is an admin), as opposed to merely being
     * signed in. Lets an `Access.SignedIn` app keep some actions to the people it was granted to,
     * e.g. DistributedDiscussion lets anyone join by invite but only grant holders start a discussion.
@@ -43,11 +51,13 @@ object SignedInUser:
 
   /** The request with every identity header removed. */
   def stripClaims(request: Request): Request =
-    request.removeHeader(McpLocationHeader).removeHeader(McpWritesHeader).removeHeader(HeaderName).removeHeader(GitHubLoginHeader).removeHeader(GrantedHeader).removeHeader(AdminHeader)
+    request.removeHeader(McpLocationHeader).removeHeader(McpWritesHeader).removeHeader(HeaderName).removeHeader(GitHubLoginHeader).removeHeader(GrantedHeader).removeHeader(AdminHeader).removeHeader(NameHeader)
 
   /** What the gate adds to a request it lets through. */
-  def claim(request: Request, email: String, githubLogin: Option[String], granted: Boolean = false, admin: Boolean = false): Request =
+  def claim(request: Request, email: String, githubLogin: Option[String], granted: Boolean = false, admin: Boolean = false,
+      name: Option[String] = None): Request =
     val claimed = stripClaims(request).addHeader(HeaderName, Emails.canonical(email))
     val withAdmin = if admin then claimed.addHeader(AdminHeader, "true") else claimed
     val withGrant = if granted then withAdmin.addHeader(GrantedHeader, "true") else withAdmin
-    githubLogin.foldLeft(withGrant)((r, login) => r.addHeader(GitHubLoginHeader, login))
+    val withName = name.foldLeft(withGrant)((r, n) => r.addHeader(NameHeader, java.net.URLEncoder.encode(n, "UTF-8")))
+    githubLogin.foldLeft(withName)((r, login) => r.addHeader(GitHubLoginHeader, login))

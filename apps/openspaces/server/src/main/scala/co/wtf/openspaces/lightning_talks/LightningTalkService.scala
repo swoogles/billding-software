@@ -1,7 +1,7 @@
 package co.wtf.openspaces.lightning_talks
 
 import co.wtf.openspaces.{Person, UserOps}
-import co.wtf.openspaces.github.GitHubProfileService
+import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.db.{
   LightningTalkRepository,
   LightningTalkRow,
@@ -15,7 +15,7 @@ case class LightningTalkService(
   state: Ref[LightningTalkState],
   lightningTalkRepo: LightningTalkRepository,
   userRepo: UserRepository,
-  gitHubProfileService: GitHubProfileService,
+  profiles: Profiles,
   lock: Semaphore):
   def snapshot: UIO[LightningTalkState] = state.get
 
@@ -24,7 +24,7 @@ case class LightningTalkService(
       for
         reloaded <- LightningTalkService.loadInitialState(
           lightningTalkRepo,
-          gitHubProfileService,
+          profiles,
         )
         _ <- state.set(reloaded)
       yield reloaded
@@ -55,7 +55,7 @@ case class LightningTalkService(
             participating,
           ) =>
         for
-          _       <- UserOps.ensureUserExists(speaker.unwrap, userRepo, gitHubProfileService)
+          _       <- UserOps.ensureUserExists(speaker.unwrap, userRepo, profiles)
           current <- state.get
           result <- (current.proposalForSpeaker(speaker),
                      participating,
@@ -242,14 +242,14 @@ object LightningTalkService:
 
   def loadInitialState(
     lightningTalkRepo: LightningTalkRepository,
-    gitHubProfileService: GitHubProfileService,
+    profiles: Profiles,
   ): Task[LightningTalkState] =
     for
       rows <- lightningTalkRepo.findAll
       speakers = rows.map(_.speaker).distinct
       userRows <- ZIO.foreach(speakers)(speaker =>
-        gitHubProfileService
-          .ensureUserWithDisplayName(speaker)
+        profiles
+          .ensureUser(speaker)
           .either
           .map(_.toOption),
       )
@@ -265,7 +265,7 @@ object LightningTalkService:
     yield LightningTalkState(proposals.map(p => p.id -> p).toMap)
 
   val layer: ZLayer[LightningTalkRepository & UserRepository &
-                      GitHubProfileService,
+                      Profiles,
                     Throwable,
                     LightningTalkService,
   ] =
@@ -273,9 +273,9 @@ object LightningTalkService:
       for
         lightningTalkRepo    <- ZIO.service[LightningTalkRepository]
         userRepo             <- ZIO.service[UserRepository]
-        gitHubProfileService <- ZIO.service[GitHubProfileService]
+        profiles <- ZIO.service[Profiles]
         initialState <- loadInitialState(lightningTalkRepo,
-                                         gitHubProfileService,
+                                         profiles,
         )
         stateRef <- Ref.make(initialState)
         lock <- Semaphore.make(1)
@@ -283,6 +283,6 @@ object LightningTalkService:
         stateRef,
         lightningTalkRepo,
         userRepo,
-        gitHubProfileService,
+        profiles,
         lock,
       )

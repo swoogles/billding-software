@@ -7,7 +7,8 @@ import zio.json.*
 /** Who a provider says someone is. `email` is verified and lower-cased; `subject` is the
   * provider's stable id for the account; `login` is its username, where it has one (GitHub).
   */
-final case class VerifiedIdentity(email: String, provider: String, subject: String, login: Option[String])
+/** `name`: what the account calls the person (GitHub's profile name), when it says. */
+final case class VerifiedIdentity(email: String, provider: String, subject: String, login: Option[String], name: Option[String] = None)
 
 /** A way to prove who you are. Each one ends in a verified email address. */
 trait LoginProvider:
@@ -92,7 +93,7 @@ object LoginProvider:
         s"&scope=${encode("user:email")}&state=${encode(state)}"
 
     private case class Email(email: String, primary: Boolean, verified: Boolean) derives JsonDecoder
-    private case class User(id: Long, login: String) derives JsonDecoder
+    private case class User(id: Long, login: String, name: Option[String]) derives JsonDecoder
 
     private def api(token: String, stage: String, path: String) =
       ZIO.fromEither(URL.decode(s"https://api.github.com$path")).flatMap(url =>
@@ -115,4 +116,5 @@ object LoginProvider:
                        .orElseFail(UpstreamFailure("github", "emails", 200, "no verified primary email on this GitHub account"))
         userRaw   <- api(token, "user", "/user")
         user      <- ZIO.fromEither(userRaw.fromJson[User]).mapError(e => UpstreamFailure("github", "user", 200, s"unreadable: $e"))
-      yield VerifiedIdentity(Grant.normalizeEmail(email), "github", user.id.toString, Some(user.login))
+      yield VerifiedIdentity(Grant.normalizeEmail(email), "github", user.id.toString, Some(user.login),
+        user.name.map(_.trim).filter(_.nonEmpty))

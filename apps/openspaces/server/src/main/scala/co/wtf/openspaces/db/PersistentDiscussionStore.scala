@@ -2,7 +2,7 @@ package co.wtf.openspaces.db
 
 import co.wtf.openspaces.*
 import co.wtf.openspaces.discussions.{DaySlots, Discussion, DiscussionAction, DiscussionActionConfirmed, DiscussionState, DiscussionStore, DiscussionTopics, Feedback, TimeSlotForAllRooms, VotePosition}
-import co.wtf.openspaces.github.GitHubProfileService
+import co.wtf.openspaces.auth.Profiles
 import neotype.unwrap
 import zio.*
 import zio.json.*
@@ -22,7 +22,7 @@ class PersistentDiscussionStore(
   userRepo: UserRepository,
   roomRepo: RoomRepository,
   timeSlotRepo: TimeSlotRepository,
-  gitHubProfileService: GitHubProfileService,
+  profiles: Profiles,
   glyphiconService: GlyphiconService,
   state: Ref[DiscussionState],
   slotLookupRef: Ref[PersistentDiscussionStore.SlotLookup],
@@ -41,7 +41,7 @@ class PersistentDiscussionStore(
           topicVoteRepo,
           roomRepo,
           timeSlotRepo,
-          gitHubProfileService,
+          profiles,
         )
         (reloadedState, slotLookup) = loaded
         _ <- state.set(reloadedState)
@@ -315,7 +315,7 @@ class PersistentDiscussionStore(
     if username == "system" then
       userRepo.upsert(username, Some(username)).unit
     else
-      gitHubProfileService.ensureUserWithDisplayName(username).unit
+      profiles.ensureUser(username).unit
 
   private def createDiscussion(
     topic: Topic,
@@ -450,7 +450,7 @@ object PersistentDiscussionStore:
     topicVoteRepo: TopicVoteRepository,
     roomRepo: RoomRepository,
     timeSlotRepo: TimeSlotRepository,
-    gitHubProfileService: GitHubProfileService,
+    profiles: Profiles,
   ): Task[(DiscussionState, SlotLookup)] =
     for
       slotsData <- loadSlotsFromDatabase(roomRepo, timeSlotRepo)
@@ -470,7 +470,7 @@ object PersistentDiscussionStore:
       
       facilitators = rows.map(_.facilitator).distinct
       userRows <- ZIO.foreach(facilitators)(username =>
-        gitHubProfileService.ensureUserWithDisplayName(username).either.map(_.toOption),
+        profiles.ensureUser(username).either.map(_.toOption),
       )
       userMap = userRows.flatten.map(u => u.githubUsername -> u.displayName.orElse(Some(u.githubUsername))).toMap
       
@@ -511,7 +511,7 @@ object PersistentDiscussionStore:
 
   val layer: ZLayer[
     EventRepository & DiscussionRepository & TopicVoteRepository & UserRepository & 
-    RoomRepository & TimeSlotRepository & GitHubProfileService & GlyphiconService,
+    RoomRepository & TimeSlotRepository & Profiles & GlyphiconService,
     Throwable,
     DiscussionStore
   ] =
@@ -523,10 +523,10 @@ object PersistentDiscussionStore:
         userRepo       <- ZIO.service[UserRepository]
         roomRepo       <- ZIO.service[RoomRepository]
         timeSlotRepo   <- ZIO.service[TimeSlotRepository]
-        gitHubProfileService <- ZIO.service[GitHubProfileService]
+        profiles <- ZIO.service[Profiles]
         glyphiconSvc   <- ZIO.service[GlyphiconService]
         
-        loaded <- loadInitialState(discussionRepo, topicVoteRepo, roomRepo, timeSlotRepo, gitHubProfileService)
+        loaded <- loadInitialState(discussionRepo, topicVoteRepo, roomRepo, timeSlotRepo, profiles)
         (initialState, slotLookup) = loaded
         stateRef <- Ref.make(initialState)
         lock <- Semaphore.make(1)
@@ -540,7 +540,7 @@ object PersistentDiscussionStore:
         userRepo,
         roomRepo,
         timeSlotRepo,
-        gitHubProfileService,
+        profiles,
         glyphiconSvc,
         stateRef,
         slotLookupRef,

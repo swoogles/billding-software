@@ -25,7 +25,7 @@ object CentralAuthSpec extends ZIOSpecDefault:
       def routes(context: AppContext) =
         ZIO.succeed(Routes(
           Method.GET / ""        -> handler((r: Request) => Response.text(
-            s"$appName sees ${SignedInUser.email(r).getOrElse("nobody")}" + SignedInUser.githubLogin(r).fold("")(l => s" (github $l)")
+            s"$appName sees ${SignedInUser.email(r).getOrElse("nobody")}" + SignedInUser.githubLogin(r).fold("")(l => s" (github $l)") + SignedInUser.name(r).fold("")(n => s" named $n")
           )),
           Method.POST / "change" -> handler((r: Request) => Response.text("changed")),
           Method.GET / "view.js" -> handler((r: Request) => Response.text(s"view for ${SignedInUser.email(r).getOrElse("nobody")}")),
@@ -326,6 +326,22 @@ object CentralAuthSpec extends ZIOSpecDefault:
         page        <- b.send(Request.get(URL.decode(s"$Conference/").toOption.get).addHeader(SignedInUser.GitHubLoginHeader, "torvalds"))
         body        <- text(page)
       yield assertTrue(body == "conference sees someone@example.com")
+    },
+    test("nobody can claim a name with the header; the gate passes on the one sign-in recorded") {
+      for
+        (routes, _) <- world(Map.empty)
+        b           <- browser(routes)
+        _           <- signIn(b, Conference, "someone@example.com")
+        page        <- b.send(Request.get(URL.decode(s"$Conference/").toOption.get).addHeader(SignedInUser.NameHeader, "Linus"))
+        body        <- text(page)
+        store       <- IdentityStore.inMemory(List(VerifiedIdentity("zoe@example.com", "github", "1", Some("zoe"), Some("Zoë Ångström"))))
+        profile     <- store.loginAndName("Zoe@Example.com")
+        claimed      = SignedInUser.claim(Request.get(URL.root), "zoe@example.com", profile._1, name = profile._2)
+      yield assertTrue(
+        body == "conference sees someone@example.com",
+        profile == (Some("zoe"), Some("Zoë Ångström")),
+        SignedInUser.name(claimed).contains("Zoë Ångström"),
+      )
     },
     test("a SignedIn app learns who holds a grant for it, and nobody can claim one with the header") {
       def granted(b: Browser) =

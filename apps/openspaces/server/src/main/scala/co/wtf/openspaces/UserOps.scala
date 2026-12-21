@@ -1,7 +1,7 @@
 package co.wtf.openspaces
 
 import co.wtf.openspaces.db.UserRepository
-import co.wtf.openspaces.github.GitHubProfileService
+import co.wtf.openspaces.auth.Profiles
 import zio.*
 
 object UserOps:
@@ -12,12 +12,12 @@ object UserOps:
   def ensureUserExists(
     username: String,
     userRepo: UserRepository,
-    gitHubProfileService: GitHubProfileService,
+    profiles: Profiles,
   ): Task[Unit] =
     if username == "system" then
       userRepo.upsert(username, Some(username)).unit
     else
-      gitHubProfileService.ensureUserWithDisplayName(username).unit
+      profiles.ensureUser(username).unit
 
   /** Generate a random positive Long ID. */
   def generateId: UIO[Long] =

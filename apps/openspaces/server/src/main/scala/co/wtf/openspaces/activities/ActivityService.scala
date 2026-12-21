@@ -9,7 +9,7 @@ import co.wtf.openspaces.db.{
   TimeSlotRepository,
   UserRepository,
 }
-import co.wtf.openspaces.github.GitHubProfileService
+import co.wtf.openspaces.auth.Profiles
 import neotype.unwrap
 import zio.*
 import java.time.{Instant, LocalDateTime, OffsetDateTime, ZoneOffset}
@@ -21,7 +21,7 @@ case class ActivityService(
   activityDismissalRepo: ActivityDismissalRepository,
   timeSlotRepo: TimeSlotRepository,
   userRepo: UserRepository,
-  gitHubProfileService: GitHubProfileService,
+  profiles: Profiles,
   lock: Semaphore,
 ):
   private val AllowedDayBuffer = 3L
@@ -32,7 +32,7 @@ case class ActivityService(
   def reloadFromDatabase: Task[ActivityState] =
     lock.withPermit:
       for
-        reloaded <- ActivityService.loadInitialState(activityRepo, activityInterestRepo, activityDismissalRepo, gitHubProfileService)
+        reloaded <- ActivityService.loadInitialState(activityRepo, activityInterestRepo, activityDismissalRepo, profiles)
         _ <- state.set(reloaded)
       yield reloaded
 
@@ -47,7 +47,7 @@ case class ActivityService(
     action match
       case create @ ActivityAction.Create(description, eventTime, creator) =>
         for
-          _ <- UserOps.ensureUserExists(creator.unwrap, userRepo, gitHubProfileService)
+          _ <- UserOps.ensureUserExists(creator.unwrap, userRepo, profiles)
           inRange <- isEventTimeInAllowedWindow(eventTime)
           result <- if !inRange then
             ZIO.succeed(ActivityActionConfirmed.Rejected(create))
@@ -62,7 +62,7 @@ case class ActivityService(
 
       case setInterest @ ActivityAction.SetInterest(activityId, person, interested) =>
         for
-          _ <- UserOps.ensureUserExists(person.unwrap, userRepo, gitHubProfileService)
+          _ <- UserOps.ensureUserExists(person.unwrap, userRepo, profiles)
           current <- state.get
           result <- current.activities.get(activityId) match
             case None =>
@@ -258,13 +258,13 @@ object ActivityService:
     activityRepo: ActivityRepository,
     activityInterestRepo: ActivityInterestRepository,
     activityDismissalRepo: ActivityDismissalRepository,
-    gitHubProfileService: GitHubProfileService,
+    profiles: Profiles,
   ): Task[ActivityState] =
     for
       rows <- activityRepo.findAllActive
       activities <- ZIO.foreach(rows) { row =>
         for
-          creator <- gitHubProfileService.ensureUserWithDisplayName(row.creator).either.map(_.toOption)
+          creator <- profiles.ensureUser(row.creator).either.map(_.toOption)
           interests <- activityInterestRepo.findByActivity(row.id)
           dismissals <- activityDismissalRepo.findByActivity(row.id)
           members = interests
@@ -286,7 +286,7 @@ object ActivityService:
     yield ActivityState(activities.map(a => a.id -> a).toMap)
 
   val layer: ZLayer[
-    ActivityRepository & ActivityInterestRepository & ActivityDismissalRepository & TimeSlotRepository & UserRepository & GitHubProfileService,
+    ActivityRepository & ActivityInterestRepository & ActivityDismissalRepository & TimeSlotRepository & UserRepository & Profiles,
     Throwable,
     ActivityService,
   ] =
@@ -297,8 +297,8 @@ object ActivityService:
         activityDismissalRepo <- ZIO.service[ActivityDismissalRepository]
         timeSlotRepo <- ZIO.service[TimeSlotRepository]
         userRepo <- ZIO.service[UserRepository]
-        gitHubProfileService <- ZIO.service[GitHubProfileService]
-        initialState <- loadInitialState(activityRepo, activityInterestRepo, activityDismissalRepo, gitHubProfileService)
+        profiles <- ZIO.service[Profiles]
+        initialState <- loadInitialState(activityRepo, activityInterestRepo, activityDismissalRepo, profiles)
         stateRef <- Ref.make(initialState)
         lock <- Semaphore.make(1)
       yield ActivityService(
@@ -308,6 +308,6 @@ object ActivityService:
         activityDismissalRepo,
         timeSlotRepo,
         userRepo,
-        gitHubProfileService,
+        profiles,
         lock,
       )

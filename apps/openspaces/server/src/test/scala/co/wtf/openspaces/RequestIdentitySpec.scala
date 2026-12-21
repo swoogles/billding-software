@@ -21,6 +21,18 @@ object RequestIdentitySpec extends ZIOSpecDefault:
         result  <- applied.get
       yield assertTrue(result == List("granted@example.com", "octodev"))
     },
+    test("the name sign-in has for someone reaches OpenSpaces under their OpenSpaces name, accents and all") {
+      for
+        names  <- Ref.make(List.empty[(String, String)])
+        routes  = RequestIdentity.middleware(
+                    Routes(Method.GET / "" -> handler(Response.ok)),
+                    onName = (p, n) => names.update(_ :+ (Person.unwrap(p) -> n)),
+                  )
+        _      <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "zoe@example.com", Some("zoe"), name = Some("Zoë Ångström")))
+        _      <- routes.runZIO(SignedInUser.claim(Request.get(URL.root), "anon@example.com", None))
+        result <- names.get
+      yield assertTrue(result == List("zoe" -> "Zoë Ångström"))
+    },
     test("people still waiting ask for access on their responses; granted people don't") {
       val routes = RequestIdentity.middleware(Routes(Method.GET / "" -> handler(Response.ok)), isPending = _ => ZIO.succeed(true))
       for

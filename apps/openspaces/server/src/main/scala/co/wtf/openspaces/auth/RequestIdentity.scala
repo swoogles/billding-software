@@ -39,10 +39,13 @@ object RequestIdentity:
     isPending: Person => UIO[Boolean] = _ => ZIO.succeed(false),
     /** A central admin (the gate's admin claim): they administer OpenSpaces too. */
     onAdmin: Person => UIO[Unit] = _ => ZIO.unit,
+    /** The name central sign-in has for them (`SignedInUser.name`), on every request that has one. */
+    onName: (Person, String) => UIO[Unit] = (_, _) => ZIO.unit,
   ): Routes[Any, Response] =
     routes.transform { handler =>
       Handler.fromFunctionZIO[Request] { request =>
         val person = personOf(request)
+        ZIO.foreachDiscard(person.zip(SignedInUser.name(request)))(onName.tupled) *>
         ZIO.foreachDiscard(person.filter(_ => SignedInUser.isAdmin(request)))(onAdmin) *>
         ZIO.foreachDiscard(person.filter(_ => SignedInUser.isGranted(request)))(onGranted) *> ZIO.scoped(
           current.locally(person)(AdminGuard.caller.locally(person.map(Person.unwrap))(handler(request)))

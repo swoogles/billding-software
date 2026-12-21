@@ -1,7 +1,7 @@
 package co.wtf.openspaces.hackathon
 
 import co.wtf.openspaces.{Member, Person, UserOps}
-import co.wtf.openspaces.github.GitHubProfileService
+import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.db.{
   HackathonProjectRepository,
   HackathonProjectMemberRepository,
@@ -18,7 +18,7 @@ case class HackathonProjectService(
   projectRepo: HackathonProjectRepository,
   memberRepo: HackathonProjectMemberRepository,
   userRepo: UserRepository,
-  gitHubProfileService: GitHubProfileService,
+  profiles: Profiles,
   lock: Semaphore,
 ):
 
@@ -31,7 +31,7 @@ case class HackathonProjectService(
         reloaded <- HackathonProjectService.loadInitialState(
           projectRepo,
           memberRepo,
-          gitHubProfileService,
+          profiles,
         )
         _ <- state.set(reloaded)
       yield reloaded
@@ -54,7 +54,7 @@ case class HackathonProjectService(
     action match
       case create @ HackathonProjectAction.Create(title, creator) =>
         for
-          _ <- UserOps.ensureUserExists(creator.unwrap, userRepo, gitHubProfileService)
+          _ <- UserOps.ensureUserExists(creator.unwrap, userRepo, profiles)
           current <- state.get
           result <- current.personCurrentProject(creator) match
             // User already has a project - reject
@@ -70,7 +70,7 @@ case class HackathonProjectService(
 
       case join @ HackathonProjectAction.Join(projectId, person) =>
         for
-          _ <- UserOps.ensureUserExists(person.unwrap, userRepo, gitHubProfileService)
+          _ <- UserOps.ensureUserExists(person.unwrap, userRepo, profiles)
           current <- state.get
           targetProject = current.projects.get(projectId)
           currentProject = current.personCurrentProject(person)
@@ -245,7 +245,7 @@ object HackathonProjectService:
   def loadInitialState(
     projectRepo: HackathonProjectRepository,
     memberRepo: HackathonProjectMemberRepository,
-    gitHubProfileService: GitHubProfileService,
+    profiles: Profiles,
   ): Task[HackathonProjectState] =
     for
       projectRows <- projectRepo.findAllActive
@@ -254,7 +254,7 @@ object HackathonProjectService:
           memberRows <- memberRepo.findActiveByProject(projectRow.id)
           usernames = (projectRow.owner :: memberRows.map(_.githubUsername).toList).distinct
           userRows <- ZIO.foreach(usernames)(username =>
-            gitHubProfileService.ensureUserWithDisplayName(username).either.map(_.toOption),
+            profiles.ensureUser(username).either.map(_.toOption),
           )
           displayNames = userRows.flatten.map(u => u.githubUsername -> u.displayName).toMap
         yield fromRows(projectRow, memberRows, displayNames)
@@ -262,7 +262,7 @@ object HackathonProjectService:
     yield HackathonProjectState(projects.map(p => p.id -> p).toMap)
 
   val layer: ZLayer[
-    HackathonProjectRepository & HackathonProjectMemberRepository & UserRepository & GitHubProfileService,
+    HackathonProjectRepository & HackathonProjectMemberRepository & UserRepository & Profiles,
     Throwable,
     HackathonProjectService,
   ] =
@@ -271,8 +271,8 @@ object HackathonProjectService:
         projectRepo <- ZIO.service[HackathonProjectRepository]
         memberRepo <- ZIO.service[HackathonProjectMemberRepository]
         userRepo <- ZIO.service[UserRepository]
-        gitHubProfileService <- ZIO.service[GitHubProfileService]
-        initialState <- loadInitialState(projectRepo, memberRepo, gitHubProfileService)
+        profiles <- ZIO.service[Profiles]
+        initialState <- loadInitialState(projectRepo, memberRepo, profiles)
         stateRef <- Ref.make(initialState)
         lock <- Semaphore.make(1)
       yield HackathonProjectService(
@@ -280,6 +280,6 @@ object HackathonProjectService:
         projectRepo,
         memberRepo,
         userRepo,
-        gitHubProfileService,
+        profiles,
         lock,
       )

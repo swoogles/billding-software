@@ -42,8 +42,9 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
         def forwardAs(result: UIO[Either[Response, String]], writes: Set[String] = Set.empty, location: Boolean = false) =
           Handler.fromZIO(result.flatMap {
             case Right(email) =>
-              // The GitHub account linked to this person, if any, so apps can prefer it.
-              val githubLogin = core.identities.githubLogin(email).option.map(_.flatten)
+              // The GitHub account linked to this person, if any, so apps can prefer it, and the name
+              // they go by.
+              val profile = core.identities.loginAndName(email).option.map(_.getOrElse((None, None)))
               // In a members-only app everyone let through holds a grant; only SignedIn apps ask.
               val granted =
                 if !registered.anyoneSignedIn then ZIO.succeed(true)
@@ -51,12 +52,12 @@ final class AuthGate(core: AuthCore) extends Gatekeeper:
                   ZIO.logWarningCause("Couldn't check the grant; treating as not granted", cause)
                     @@ ZIOAspect.annotated("stage", "gate-grant") @@ ZIOAspect.annotated("app", app.name)
                 ).orElseSucceed(false)
-              githubLogin.zipPar(granted).map((login, g) => Right((email, login, g)))
+              profile.zipPar(granted).map((login, name, g) => Right((email, (login, name), g)))
             case Left(denied) => ZIO.succeed(Left(denied))
           }).flatMap {
-            case Right((email, githubLogin, granted)) =>
+            case Right((email, (githubLogin, name), granted)) =>
               appRoutes.contramap[Request] { original =>
-                val verified = SignedInUser.claim(original, email, githubLogin, granted, admin = core.isAdmin(email))
+                val verified = SignedInUser.claim(original, email, githubLogin, granted, admin = core.isAdmin(email), name = name)
                 val scoped = if writes.isEmpty then verified else verified.addHeader(SignedInUser.McpWritesHeader, writes.mkString(","))
                 if location then scoped.addHeader(SignedInUser.McpLocationHeader, "true") else scoped
               }.mapZIO { response =>

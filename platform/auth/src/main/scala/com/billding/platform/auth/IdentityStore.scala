@@ -22,6 +22,14 @@ trait IdentityStore:
   /** The GitHub login of the account this person signed in with most recently, if any. */
   def githubLogin(email: String): Task[Option[String]]
 
+  /** The name this person goes by, from the account they signed in with most recently that
+    * gives one (GitHub's profile name).
+    */
+  def name(email: String): Task[Option[String]]
+
+  /** Both, for the gate on every request: (GitHub login, name). */
+  def loginAndName(email: String): Task[(Option[String], Option[String])] = githubLogin(email).zipPar(name(email))
+
   /** Everyone who has signed in, most recently seen first. */
   def people: Task[List[Person]]
 
@@ -61,13 +69,15 @@ object IdentityStore:
     def record(identity: VerifiedIdentity): Task[Unit] =
       db("record") { c =>
         val statement = c.prepareStatement(
-          """INSERT INTO auth.identities (provider, subject, email, login) VALUES (?, ?, ?, ?)
-            |ON CONFLICT (provider, subject) DO UPDATE SET email = EXCLUDED.email, login = EXCLUDED.login, last_seen = now()""".stripMargin
+          """INSERT INTO auth.identities (provider, subject, email, login, name) VALUES (?, ?, ?, ?, ?)
+            |ON CONFLICT (provider, subject) DO UPDATE SET email = EXCLUDED.email, login = EXCLUDED.login,
+            |  name = coalesce(EXCLUDED.name, auth.identities.name), last_seen = now()""".stripMargin
         )
         statement.setString(1, identity.provider)
         statement.setString(2, identity.subject)
         statement.setString(3, Grant.normalizeEmail(identity.email))
         statement.setString(4, identity.login.orNull)
+        statement.setString(5, identity.name.orNull)
         statement.executeUpdate()
         ()
       }
@@ -80,6 +90,28 @@ object IdentityStore:
         statement.setString(1, Grant.normalizeEmail(email))
         val rows = statement.executeQuery()
         Option.when(rows.next())(rows.getString(1))
+      }
+
+    def name(email: String): Task[Option[String]] =
+      db("name") { c =>
+        val statement = c.prepareStatement(
+          "SELECT name FROM auth.identities WHERE email = ? AND name IS NOT NULL ORDER BY last_seen DESC LIMIT 1"
+        )
+        statement.setString(1, Grant.normalizeEmail(email))
+        val rows = statement.executeQuery()
+        Option.when(rows.next())(rows.getString(1))
+      }
+
+    override def loginAndName(email: String): Task[(Option[String], Option[String])] =
+      db("login-and-name") { c =>
+        val statement = c.prepareStatement(
+          """SELECT (array_agg(login ORDER BY last_seen DESC) FILTER (WHERE provider = 'github' AND login IS NOT NULL))[1],
+            |       (array_agg(name ORDER BY last_seen DESC) FILTER (WHERE name IS NOT NULL))[1]
+            |FROM auth.identities WHERE email = ?""".stripMargin
+        )
+        statement.setString(1, Grant.normalizeEmail(email))
+        val rows = statement.executeQuery()
+        if rows.next() then (Option(rows.getString(1)), Option(rows.getString(2))) else (None, None)
       }
 
     def people: Task[List[Person]] =
@@ -152,6 +184,8 @@ object IdentityStore:
         )
       def githubLogin(email: String) =
         ref.get.map(_.collectFirst { case (i, _) if i.email == Grant.normalizeEmail(email) && i.provider == "github" => i.login }.flatten)
+      def name(email: String) =
+        ref.get.map(_.collectFirst { case (i, _) if i.email == Grant.normalizeEmail(email) && i.name.isDefined => i.name }.flatten)
       def people =
         ref.get.map(_.groupBy(_._1.email).toList.map { (email, seen) =>
           Person(email, seen.map(_._1.provider).toSet, seen.collectFirst { case (i, _) if i.provider == "github" => i.login }.flatten,

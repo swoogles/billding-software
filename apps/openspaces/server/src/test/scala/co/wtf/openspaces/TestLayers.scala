@@ -2,7 +2,7 @@ package co.wtf.openspaces
 
 import co.wtf.openspaces.auth.{AdminConfig, AuthenticatedTicketService}
 import co.wtf.openspaces.discussions.{Discussion, DiscussionAction, DiscussionActionConfirmed, DiscussionState, DiscussionStore, SchedulingService}
-import co.wtf.openspaces.github.GitHubProfileService
+import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.hackathon.*
 import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.lighting_talks.*
@@ -37,7 +37,7 @@ object TestLayers:
         stateRef,
         NoOpLightningTalkRepository,
         NoOpUserRepository,
-        NoOpGitHubProfileService,
+        NoOpProfiles,
         lock,
       )
 
@@ -52,7 +52,7 @@ object TestLayers:
         NoOpHackathonProjectRepository,
         NoOpHackathonProjectMemberRepository,
         NoOpUserRepository,
-        NoOpGitHubProfileService,
+        NoOpProfiles,
         lock,
       )
 
@@ -69,7 +69,7 @@ object TestLayers:
         NoOpActivityDismissalRepository,
         NoOpTimeSlotRepository,
         NoOpUserRepository,
-        NoOpGitHubProfileService,
+        NoOpProfiles,
         lock,
       )
 
@@ -93,8 +93,8 @@ object TestLayers:
   val userRepositoryLayer: ULayer[co.wtf.openspaces.db.UserRepository] =
     ZLayer.succeed(NoOpUserRepository)
 
-  val gitHubProfileServiceLayer: ULayer[GitHubProfileService] =
-    ZLayer.succeed(NoOpGitHubProfileService)
+  val profilesLayer: ULayer[Profiles] =
+    ZLayer.succeed(NoOpProfiles)
 
   // No-op repository implementations
 
@@ -179,8 +179,9 @@ object TestLayers:
     def findUsersWithSlackIds(githubUsernames: List[String]): Task[Map[String, String]] =
       ZIO.succeed(Map.empty)
 
-  private object NoOpGitHubProfileService extends GitHubProfileService:
-    def ensureUserWithDisplayName(
+  private object NoOpProfiles extends Profiles:
+    def noteName(username: String, name: String): UIO[Unit] = ZIO.unit
+    def ensureUser(
       username: String,
     ): Task[co.wtf.openspaces.db.UserRow] =
       ZIO.succeed(

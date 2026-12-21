@@ -3,7 +3,7 @@ package co.wtf.openspaces
 import co.wtf.openspaces.auth.{AdminConfig, AdminGuard, AuthenticatedTicketService, AuthRoutes, CentralGrants, RequestIdentity}
 import co.wtf.openspaces.db._
 import co.wtf.openspaces.discussions.SchedulingService
-import co.wtf.openspaces.github.GitHubProfileService
+import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.hackathon.HackathonProjectService
 import co.wtf.openspaces.lightning_talks.LightningTalkService
 import co.wtf.openspaces.activities.ActivityService
@@ -67,6 +67,7 @@ object OpenSpacesApp extends HostedApp {
       onGranted = approveGranted(env.get[UserRepository], env.get[CentralGrants].approved),
       isPending = pending(env.get[UserRepository], env.get[AdminConfig], env.get[CentralGrants].approved),
       onAdmin   = person => env.get[AdminConfig].noteCentralAdmin(Person.unwrap(person)),
+      onName    = (person, name) => env.get[Profiles].noteName(Person.unwrap(person), name),
     )
   }
 
@@ -165,7 +166,7 @@ object OpenSpacesApp extends HostedApp {
       UserRepository.layer,
       RoomRepository.layer,
       TimeSlotRepository.layer,
-      GitHubProfileService.layer,
+      Profiles.layer,
       co.wtf.openspaces.weather.WeatherService.layer,
       co.wtf.openspaces.mcp.ScheduleEvents.layer,
       co.wtf.openspaces.mcp.InMemoryWebhookStore.layer,
@@ -215,5 +216,5 @@ object OpenSpacesApp extends HostedApp {
   private type RequestEnv =
     AdminConfig & UserRepository & AuthenticatedTicketService &
       ChaosControl & co.wtf.openspaces.discussions.DiscussionStore & co.wtf.openspaces.weather.WeatherService &
-      ActivityService & LightningTalkService & HackathonProjectService
+      ActivityService & LightningTalkService & HackathonProjectService & Profiles
 }

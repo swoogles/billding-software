@@ -142,7 +142,7 @@ object InMemoryDiscussionDb:
           ZLayer.succeed(db.timeSlotRepository)
       },
       TestLayers.userRepositoryLayer,
-      TestLayers.gitHubProfileServiceLayer,
+      TestLayers.profilesLayer,
       GlyphiconService.layer,
       PersistentDiscussionStore.layer,
     ).orDie
