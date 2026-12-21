@@ -16,7 +16,7 @@ object ListSpec extends ZIOSpecDefault:
   private val bill = Some("bill@example.com")
   private val G    = GroceriesId
 
-  private def app = TestDatabase.pool(ListApp.Schema).flatMap(ListApp.build)
+  private def app = TestDatabase.pool(ListApp.Schema).flatMap(ListApp.build(_))
 
   private def view(body: String): ListView = body.fromJson[ListView].fold(e => throw RuntimeException(s"$e: $body"), identity)
   private def rows(v: ListView): List[Row] = v.sections.flatMap(_.rows)
@@ -442,7 +442,7 @@ object ListSpec extends ZIOSpecDefault:
             sent    <- Queue.unbounded[String]
             subs     = PushSubscriptions(ds, "list", vault)
             heads    = HeadsUp("test-key", Pusher(subs, e => sent.offer(e).unit, "list"), who => ZIO.succeed(who != "gone@example.com"))
-            r       <- ListApp.buildWith(ds, Some(heads))
+            r       <- ListApp.buildWith(ds, Some(heads), _ => ZIO.succeed(true))
             cy       = Some("cy@example.com")
             off     <- call(r, Method.GET, "/api/push", ana)
             key     <- call(r, Method.GET, "/api/push/key", ana)

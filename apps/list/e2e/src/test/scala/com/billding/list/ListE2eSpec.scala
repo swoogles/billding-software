@@ -269,7 +269,7 @@ object ListE2eSpec extends ZIOSpecDefault:
           ds     <- TestDatabase.pool(ListApp.Schema)
           vault   = Vault(new Array[Byte](32))
           heads   = HeadsUp("test-key", Pusher(PushSubscriptions(ds, "list", vault), _ => ZIO.unit, "list"), _ => ZIO.succeed(true))
-          routes <- ListApp.buildWith(ds, Some(heads))
+          routes <- ListApp.buildWith(ds, Some(heads), _ => ZIO.succeed(true))
           base   <- LocalServer.serve(routes)
           result <- ZIO.attemptBlocking {
             Chromium.use { browser =>
@@ -286,6 +286,57 @@ object ListE2eSpec extends ZIOSpecDefault:
             }
           }
         yield assertTrue(!result)
+      }
+    } @@ withDb,
+    test("Siri & Shortcuts: a key made in Settings, shown once, adds from outside as its owner; /siri explains the Shortcut") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              page.locator(".settings-open").click()
+              val sheet = page.locator(".sheet--open")
+              sheet.getByText("Make a Shortcut key").click()
+              val keyText = sheet.locator(".shortcut-key-text")
+              keyText.waitFor()
+              keyText.scrollIntoViewIfNeeded()
+              page.waitForTimeout(400)
+              shot(page, "p1-1-settings-key.png")
+              val key = keyText.textContent().trim
+
+              // The Shortcut's request, from outside the page: no cookie, just the key.
+              val client = java.net.http.HttpClient.newHttpClient()
+              val req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(s"$base/shortcut/add"))
+                .header("Authorization", s"Bearer $key").header("Content-Type", "application/json")
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString("""{"text":"Milk and eggs."}""")).build()
+              val reply = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString())
+              page.keyboard().press("Escape")
+              page.reload()
+              page.locator(".checklist-name", new Page.LocatorOptions().setHasText("eggs")).waitFor()
+
+              page.locator(".settings-open").click()
+              sheet.getByText("How to set up the Shortcut").click()
+              page.locator(".list-title", new Page.LocatorOptions().setHasText("Add with Siri")).waitFor()
+              page.waitForTimeout(400)
+              val path = new java.net.URI(page.url()).getPath
+              // Shown once: gone after a reload.
+              page.reload()
+              page.locator(".list-title", new Page.LocatorOptions().setHasText("Add with Siri")).waitFor()
+              page.getByText("Make a new key").waitFor()
+              val keyShown = page.locator(".shortcut-key-text").count()
+              shot(page, "p1-2-siri.png")
+              Files.createDirectories(shots)
+              page.screenshot(new Page.ScreenshotOptions().setPath(shots.resolve("p1-3-siri-full.png")).setFullPage(true))
+              (reply.statusCode, reply.body, path, keyShown, key.startsWith("list_"))
+            }
+          }
+        yield assertTrue(result == (200, "Added Milk and eggs to Groceries.", "/siri", 0, true))
       }
     } @@ withDb,
     test("the icon's shortcuts open with the add field focused or the store picker up, and the badge counts what's left") {

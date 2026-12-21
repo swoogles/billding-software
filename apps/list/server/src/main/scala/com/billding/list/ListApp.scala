@@ -29,6 +29,10 @@ object ListApp extends HostedApp:
   )
   override val agentTools = ListTools.all
 
+  // Siri & Shortcuts: an iOS Shortcut has no cookie of ours, so this one path skips the sign-in
+  // gate and checks a Shortcut key itself (ListApi.shortcutAdd). It can only add items.
+  override val publicPaths = Set(ShortcutPath)
+
   val web = WebApp(
     folder          = "list",
     name            = "List",
@@ -50,21 +54,27 @@ object ListApp extends HostedApp:
   val Schema = "list"
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    context.database(Schema).flatMap(pool => HeadsUp.start(pool, context).flatMap(buildWith(pool, _)))
+    context.database(Schema).flatMap(pool => HeadsUp.start(pool, context).flatMap(buildWith(pool, _, context.hasGrant)))
 
-  /** The page and the API, on these tables, with no heads-up (tests that don't need it). */
-  def build(pool: DataSource): Task[Routes[Any, Response]] = buildWith(pool, None)
+  /** The page and the API, on these tables, with no heads-up (tests that don't need it). A
+    * Shortcut key's owner counts as still granted unless `hasGrant` says otherwise.
+    */
+  def build(pool: DataSource, hasGrant: String => UIO[Boolean] = _ => ZIO.succeed(true)): Task[Routes[Any, Response]] =
+    buildWith(pool, None, hasGrant)
 
-  /** The page and the API, on these tables, with the "someone's shopping" heads-up if there is one. */
-  def buildWith(pool: DataSource, headsUp: Option[HeadsUp]): Task[Routes[Any, Response]] =
+  /** The page and the API, on these tables, with the "someone's shopping" heads-up if there is
+    * one. `hasGrant` is asked on every Shortcut add whether the key's owner may still use List.
+    */
+  def buildWith(pool: DataSource, headsUp: Option[HeadsUp], hasGrant: String => UIO[Boolean]): Task[Routes[Any, Response]] =
     for
       store <- ZIO.succeed(ListStore(pool))
+      limit <- ShortcutLimit.make()
       _     <- store.ensureGroceries
       live  <- LiveUpdates.make[String, Changed]
       _     <- Groceries.started(Groceries(store, live))
       // Each person's settings (grocery mode or all lists), at /api/me.
       docs  <- UserDocs.open(pool)
-    yield ListApi(store, live, headsUp).routes ++ UserDocs.routes(docs, Prefs(), stage = "list", maxBytes = 4 * 1024)()
+    yield ListApi(store, live, headsUp, Some(ShortcutKeys(pool)), limit, hasGrant).routes ++ UserDocs.routes(docs, Prefs(), stage = "list", maxBytes = 4 * 1024)()
 
 /** What Feasts' server calls in-process (both run in one host) to put a recipe's groceries on the
   * list, take them off again (with Undo), and ask whether they're there. Every change tells open
@@ -115,8 +125,17 @@ object Groceries:
 /** The list API. Every change answers with the list as it now is (so the phone can draw it at
   * once) and tells the other open pages through [[LiveUpdates]].
   */
-final class ListApi(store: ListStore, live: LiveUpdates[String, Changed], headsUp: Option[HeadsUp] = None):
+final class ListApi(
+  store: ListStore,
+  live: LiveUpdates[String, Changed],
+  headsUp: Option[HeadsUp] = None,
+  keys: Option[ShortcutKeys] = None,
+  limit: ShortcutLimit = ShortcutLimit.fresh(),
+  // Asked on every Shortcut add; with none, no Shortcut key works.
+  hasGrant: String => UIO[Boolean] = _ => ZIO.succeed(false),
+):
   import ListApp.web
+  import ListApi.ShortcutBody
 
   private val groceries = Groceries(store, live)
 
@@ -160,8 +179,84 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed], headsU
   private def headsUpSetting(me: String): Task[HeadsUpSetting] =
     headsUp.fold(ZIO.succeed(HeadsUpSetting(available = false, on = false)))(h => h.subscriptions.has(me).map(HeadsUpSetting(true, _)))
 
+  /** A sentence for Siri to say (or a Shortcut to show), as plain text. */
+  private def say(status: Status, sentence: String): Response = Response.text(sentence).status(status)
+
+  /** `POST /shortcut/add` from an iOS Shortcut: outside the sign-in gate (`publicPaths`), so it
+    * checks for itself a live Shortcut key (`Authorization: Bearer list_…`) whose owner still may
+    * use List, at most 30 adds a minute per key. Anything wrong with the key is a bare 401. The
+    * body is JSON `{"text": "...", "list": "Costco"}`, a form (`text=…&list=…`) or plain text (with
+    * `?list=` if wanted); the text is read the way [[Spoken]] says. The answer is a sentence:
+    * "Added milk and eggs to Groceries."
+    */
+  private def shortcutAdd(r: Request): UIO[Response] =
+    def refused(reason: String, status: Status = Status.Unauthorized, sentence: String = "Unauthorized", who: String = "") =
+      (ZIO.logWarning(s"Shortcut add refused: $reason")
+        @@ ZIOAspect.annotated("stage" -> "list-shortcut", "app" -> "list", "reason" -> reason, "who" -> who)).as(say(status, sentence))
+    val presented = r.headers.get("Authorization").filter(_.regionMatches(true, 0, "Bearer ", 0, 7)).map(_.drop(7).trim)
+    (presented match
+      case None                                     => refused("no-key")
+      case Some(key) if !ShortcutKeys.wellFormed(key) => refused("malformed-key")
+      case Some(key) =>
+        limit.allow(ShortcutKeys.hash(key)).flatMap {
+          case false => refused("rate-limited", Status.TooManyRequests, "That's a lot of adds at once. Try again in a minute.")
+          case true =>
+            ZIO.foreach(keys)(_.owner(key)).map(_.flatten).flatMap {
+              case None => refused("unknown-key")
+              case Some(email) =>
+                hasGrant(email).flatMap {
+                  case false => refused("no-grant", who = email)
+                  case true  => addSpoken(r, email)
+                }
+            }
+        }
+    ).catchAllCause { cause =>
+      cause.failureOption.collect { case Refused(response) => response } match
+        case Some(response) => ZIO.succeed(response)
+        case None =>
+          (ZIO.logErrorCause("Shortcut add failed", cause) @@ ZIOAspect.annotated("stage" -> "list-shortcut", "app" -> "list"))
+            .as(say(Status.InternalServerError, "Sorry, I couldn't add that just now. Try again in a bit."))
+    }
+
+  private def addSpoken(r: Request, email: String): Task[Response] =
+    def no(status: Status, sentence: String) = ZIO.fail(Refused(say(status, sentence)))
+    for
+      raw    <- r.body.asString
+      _      <- no(Status.RequestEntityTooLarge, "That's too much to add at once.").when(raw.length > 8000)
+      kind    = r.headers.get(Header.ContentType).map(_.mediaType.fullType).getOrElse("")
+      parsed <- ZIO.fromEither(ListApi.readShortcut(kind, raw)).orElse(no(Status.BadRequest, "That request didn't make sense."))
+      names   = Spoken.split(parsed.text.getOrElse("")).map(_.replaceAll("\\s+", " ").take(MaxText))
+      _      <- no(Status.BadRequest, "I didn't catch anything to add.").when(names.isEmpty)
+      _      <- no(Status.BadRequest, s"That's more than $MaxPieces things. Add fewer at once.").when(names.size > MaxPieces)
+      wanted  = parsed.list.orElse(r.url.queryParam("list")).map(_.trim).filter(_.nonEmpty)
+      open   <- store.lists.map(_.filterNot(_.archived))
+      list   <- wanted match
+                  case None    => ZIO.fromOption(open.find(_.groceries)).orElse(no(Status.NotFound, "Groceries isn't there."))
+                  case Some(n) => ZIO.fromOption(open.find(l => l.name.equalsIgnoreCase(n) || l.id == n))
+                                    .orElse(no(Status.NotFound, s"There's no list called $n."))
+      batch  <- Random.nextUUID
+      pieces  = names.zipWithIndex.map((t, i) => Piece(s"s-$batch-$i", t))
+      _      <- store.add(list.id, pieces, email).flatMap(done)
+      _      <- tell(list.id, "items")
+      _      <- ZIO.logInfo(s"Shortcut added ${names.size} to ${list.name}") @@ ZIOAspect.annotated("stage" -> "list-shortcut", "app" -> "list")
+    yield say(Status.Ok, s"Added ${Spoken.join(names)} to ${list.name}.")
+
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                       -> page,
+    Method.GET / "siri"                   -> page,
+    Method.POST / "shortcut" / "add"      -> handler((r: Request) => shortcutAdd(r)),
+
+    // My Shortcut key: whether I have one, a new one (shown this once, replacing the old), none.
+    Method.GET / "api" / "shortcut-key" -> handler((r: Request) => as("list-shortcut-key", r)(me =>
+      ZIO.foreach(keys)(_.made(me)).map(_.flatten).map(m => ok(ShortcutKeyStatus(m.isDefined, m.map(_.toString))))
+    )),
+    Method.POST / "api" / "shortcut-key" -> handler((r: Request) => as("list-shortcut-key-make", r)(me =>
+      ZIO.fromOption(keys).orElse(refuse(Status.ServiceUnavailable, "Shortcut keys aren't set up here.")).flatMap(_.make(me)).tap(_ => ZIO.logInfo("Shortcut key made") @@ ZIOAspect.annotated("stage" -> "list-shortcut", "app" -> "list"))
+        .map(k => ok(NewShortcutKey(k)))
+    )),
+    Method.DELETE / "api" / "shortcut-key" -> handler((r: Request) => as("list-shortcut-key-off", r)(me =>
+      ZIO.foreachDiscard(keys)(_.revoke(me)).as(ok(ShortcutKeyStatus(on = false)))
+    )),
     Method.GET / "lists" / string("id")   -> handler((_: String, _: Request) => web.page),
     Method.GET / "share"                  -> page,
 
@@ -381,5 +476,16 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed], headsU
   ) ++ web.routes
 
 object ListApi:
+  /** A Shortcut's JSON body: what was said, and which list (Groceries when none). */
+  final case class ShortcutBody(text: Option[String], list: Option[String] = None) derives JsonDecoder
+
+  /** A Shortcut's body by its content type: JSON, a form, or plain text (anything else). */
+  def readShortcut(contentType: String, raw: String): Either[String, ShortcutBody] =
+    if contentType.contains("json") || (contentType.isEmpty && raw.trim.startsWith("{")) then raw.fromJson[ShortcutBody]
+    else if contentType.contains("x-www-form-urlencoded") then
+      val form = QueryParams.decode(raw)
+      Right(ShortcutBody(form.queryParam("text"), form.queryParam("list")))
+    else Right(ShortcutBody(Some(raw), None))
+
   /** The LiveUpdates key for one list's watchers. */
   def key(listId: String): String = s"list:$listId"

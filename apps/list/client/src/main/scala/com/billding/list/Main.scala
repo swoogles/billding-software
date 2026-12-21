@@ -1,7 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo, UserDoc}
+import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Dialog, Field, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo, UserDoc}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -22,14 +22,17 @@ object Main:
   private enum Page:
     case Home
     case Open(id: String)
+    case Siri
 
   private val router = Router[Page](
     () => Router.segments() match
       case List("lists", id) => Page.Open(id)
+      case List("siri")      => Page.Siri
       case _                 => Page.Home,
     {
       case Page.Home     => "/"
       case Page.Open(id) => s"/lists/${Router.encode(id)}"
+      case Page.Siri     => "/siri"
     },
     (_, to) => opened(to),
   )
@@ -82,8 +85,8 @@ object Main:
 
   private def opened(page: Page): Unit =
     val id = page match
-      case Page.Home     => GroceriesId
-      case Page.Open(id) => id
+      case Page.Home | Page.Siri => GroceriesId
+      case Page.Open(id)         => id
     // The overview's counts and previews: fresh whenever the page changes.
     lists.refresh()
     if current.now() != id || live.isEmpty then
@@ -284,6 +287,7 @@ object Main:
     opened(router.now())
     outbox.start()
     loadHeadsUp()
+    loadShortcutKey()
     if Router.segments() == List("share") then startShare()
     showBadge()
     // The Home Screen icon's shortcuts (WebApp.shortcuts): /?add=1 and /?shopping=1, both on Groceries.
@@ -316,11 +320,12 @@ object Main:
     )
 
   private enum Screen:
-    case Sharing, Overview, OneList
+    case Sharing, Overview, OneList, Siri
 
   private lazy val screen: Signal[Screen] =
     sharing.signal.map(_.isDefined).combineWith(router.signal, allLists).map {
       case (true, _, _)              => Screen.Sharing
+      case (false, Page.Siri, _)     => Screen.Siri
       case (false, Page.Home, true)  => Screen.Overview
       case _                         => Screen.OneList
     }.distinct
@@ -332,6 +337,7 @@ object Main:
         case Screen.Sharing  => shareScreen
         case Screen.Overview => overviewScreen
         case Screen.OneList  => listScreen
+        case Screen.Siri     => siriScreen
       },
       itemSheet,
       listSheet,
@@ -366,6 +372,77 @@ object Main:
           }
         case None => loadHeadsUp(); toast.show("Notifications weren't allowed on this phone.")
       }
+
+  // ---- Siri & Shortcuts: my Shortcut key, and how to make the Shortcut ----------------------
+
+  private val shortcutKey = Var(Option.empty[ShortcutKeyStatus])
+  /** A key just made: shown until the page is left, never fetched again. */
+  private val freshKey    = Var(Option.empty[String])
+  private val keyCopied   = Var(false)
+
+  private def loadShortcutKey(): Unit =
+    Http.get[ShortcutKeyStatus]("/api/shortcut-key").foreach(_.foreach(s => shortcutKey.set(Some(s))))
+
+  private def makeShortcutKey(): Unit =
+    Http.post[NewShortcutKey]("/api/shortcut-key", "").foreach {
+      case Right(k) =>
+        freshKey.set(Some(k.key)); keyCopied.set(false)
+        loadShortcutKey()
+      case Left(e) => toast.show(e)
+    }
+
+  private def turnOffShortcutKey(): Unit =
+    Http.delete[ShortcutKeyStatus]("/api/shortcut-key").foreach {
+      case Right(s) => freshKey.set(None); shortcutKey.set(Some(s)); toast.show("Shortcut key turned off")
+      case Left(e)  => toast.show(e)
+    }
+
+  private def copy(text: String)(done: => Unit): Unit =
+    val clipboard = dom.window.navigator.asInstanceOf[scalajs.js.Dynamic].clipboard
+    if scalajs.js.isUndefined(clipboard) then toast.show("Select the text and copy it.")
+    else dom.window.navigator.clipboard.writeText(text).toFuture.foreach(_ => done)
+
+  private def shortcutUrl: String = dom.window.location.origin + ShortcutPath
+
+  /** Make a key (or a new one, which stops the old), the new key once with Copy, Turn off key. */
+  private def shortcutKeyPanel: HtmlElement =
+    div(
+      cls := tw"flex flex-col gap-2",
+      child.maybe <-- freshKey.signal.map(_.map(key =>
+        div(
+          cls := "shortcut-key",
+          p(cls := tw"m-0 font-semibold", "Your Shortcut key"),
+          code(cls := "shortcut-key-text", key),
+          Button.primary(
+            child.text <-- keyCopied.signal.map(if _ then "Copied" else "Copy key"),
+            onClick --> (_ => copy(key)(keyCopied.set(true))),
+          ),
+          Text.hint("Copy it now: it won't be shown again. It can only add to your lists. Keep it to yourself."),
+        )
+      )),
+      child <-- shortcutKey.signal.combineWith(freshKey.signal).map {
+        case (Some(s), fresh) if s.on =>
+          div(
+            cls := tw"flex flex-col gap-2",
+            Option.when(fresh.isEmpty)(Text.hint(s"Your key is on${s.made.map(m => s" (made ${m.take(10)})").getOrElse("")}. Lost it? Make a new one.")),
+            div(
+              cls := tw"flex flex-wrap gap-2",
+              Button(
+                "Make a new key",
+                onClick --> (_ => Dialog.confirm("Make a new Shortcut key?", yes = "Make a new key",
+                  message = "The old key stops working: paste the new one into your Shortcut.")(makeShortcutKey())),
+              ),
+              Button.danger(
+                "Turn off key",
+                onClick --> (_ => Dialog.confirm("Turn off your Shortcut key?", yes = "Turn off", danger = true,
+                  message = "Your Shortcut stops adding until you make a new key.")(turnOffShortcutKey())),
+              ),
+            ),
+          )
+        case (Some(_), _) => Button.primary("Make a Shortcut key", onClick --> (_ => makeShortcutKey()))
+        case (None, _)    => Text.muted("Loading…")
+      },
+    )
 
   private def setAllLists(on: Boolean): Unit = prefs.update(_.copy(allLists = on))
 
@@ -407,7 +484,69 @@ object Main:
         else Option.when(!Push.supported)(Text.hint("On iPhone, add List to your Home Screen to turn this on."))
       ),
     ),
+    Settings.section(
+      "Siri & Shortcuts",
+      Text.hint("Say “Hey Siri, add to groceries” on your iPhone, or share text to List from any app."),
+      shortcutKeyPanel,
+      a(
+        href := "/siri", cls := tw"mt-1 inline-block",
+        "How to set up the Shortcut ›",
+        onClick.preventDefault --> (_ => { settings.close(); openedHere = true; router.go(Page.Siri) }),
+      ),
+    ),
   )
+
+  /** /siri: making the iOS Shortcut by hand, step by step, with the address and the key at hand. */
+  private def siriScreen: HtmlElement =
+    def step(title: String, body: Modifier[HtmlElement]*) = li(cls := "siri-step", strong(cls := "siri-step-title", title), body)
+    def copyRow(label: String, value: String) =
+      div(
+        cls := "siri-copy",
+        code(value),
+        Button(label, onClick --> (_ => copy(value)(toast.show("Copied")))),
+      )
+    mainTag(
+      cls := "list-main siri",
+      div(
+        cls := tw"pt-2",
+        button(typ := "button", cls := "list-back", aria.label := "Back to List", span(aria.hidden := true, "‹"), "List",
+          onClick --> (_ => goHome())),
+        h1(cls := "list-title", "Add with Siri"),
+      ),
+      Text.muted("Make an iPhone Shortcut once, then say “Hey Siri, add to groceries” and tell it what you need: “milk and eggs”. It adds to Groceries as you."),
+      h2("1. Your key"),
+      Text.hint("The Shortcut signs in with a key of its own. Each person makes their own."),
+      shortcutKeyPanel,
+      h2("2. Make the Shortcut"),
+      ol(
+        cls := "siri-steps",
+        step("Open the Shortcuts app and tap +."),
+        step("Add “Dictate Text”.", Text.hint("Search the actions for it. Leave Stop Listening on After Pause.")),
+        step("Add “Get Contents of URL”, and paste this as its URL:", copyRow("Copy", shortcutUrl)),
+        step("Tap the arrow on that action to see more, then:",
+          ul(
+            li("Method: ", strong("POST")),
+            li("Headers: add one. Key ", code("Authorization"), ", text ", code("Bearer "), " and then your key (one space after Bearer)."),
+            li("Request Body: ", strong("JSON"), ". Add a Text field named ", code("text"), " and set it to Dictated Text (tap the field, then pick it above the keyboard)."),
+            li("For another list, add a Text field ", code("list"), " with its name, e.g. Costco. Without it, it's Groceries."),
+          ),
+        ),
+        step("Add “Speak Text”.", Text.hint("It speaks Contents of URL, which is List's answer: “Added milk and eggs to Groceries.” Use “Show Result” instead for a quiet one.")),
+        step("Name the Shortcut “Add to groceries”.", Text.hint("Tap the name at the top. Siri runs a Shortcut by its name.")),
+      ),
+      Text.hint("Say “Hey Siri, add to groceries”, wait for it to listen, then say the items. “and” and pauses split them: “milk, eggs and bread” is three. A few foods with “and” in them stay whole, such as mac and cheese and half and half; type anything else like that in the app."),
+      h2("3. From the share sheet"),
+      Text.muted("iPhone doesn't let web apps into the share sheet, but the same Shortcut can be there:"),
+      ol(
+        cls := "siri-steps",
+        step("Open the Shortcut, tap ⓘ (or the name, then Details) and turn on “Show in Share Sheet”."),
+        step("At the top, set what it receives to Text only, and “If there's no input” to “Ask For Text”."),
+        step("Delete “Dictate Text”, and set the text field to Shortcut Input instead."),
+      ),
+      Text.hint("Now sharing text (a note, part of a recipe) to “Add to groceries” adds it, one item per line, and Siri asks “What do you want to add?” when you say it with nothing shared."),
+      h2("Turning it off"),
+      Text.hint("“Turn off key” in Settings stops the Shortcut at once. Losing List access stops it too."),
+    )
 
   private def listScreen: HtmlElement =
     div(

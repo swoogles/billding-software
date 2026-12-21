@@ -150,6 +150,15 @@ object Api:
   /** Turning it on: this browser's push endpoint (platform/client `Push.subscribe`). */
   final case class PushEndpoint(endpoint: String) derives JsonCodec
 
+  /** My Shortcut key for Siri (GET/DELETE /api/shortcut-key): whether I have one, and when it
+    * was made (ISO-8601). The key itself is only ever in [[NewShortcutKey]].
+    */
+  final case class ShortcutKeyStatus(on: Boolean, made: Option[String] = None) derives JsonCodec
+  /** A key just made (POST /api/shortcut-key), shown once; it replaces any older one. */
+  final case class NewShortcutKey(key: String) derives JsonCodec
+  /** Where a Shortcut sends what it heard: POST with `Authorization: Bearer <key>`. */
+  val ShortcutPath = "/shortcut/add"
+
   /** Locks an item's aisle at a store (None unlocks it). Sending it again changes nothing. */
   final case class SetAisle(store: String, aisle: Option[Int]) derives JsonCodec
 
