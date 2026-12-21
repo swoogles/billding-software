@@ -2,7 +2,7 @@ package com.billding.list
 
 import com.billding.platform.db.TestDatabase
 import com.billding.platform.testkit.{Chromium, LocalServer}
-import com.microsoft.playwright.Page
+import com.microsoft.playwright.{Locator, Page}
 import zio.*
 import zio.test.*
 
@@ -76,6 +76,93 @@ object ListE2eSpec extends ZIOSpecDefault:
               assertTrue(
                 flourRows == 1,
                 headings.toArray.toList == List("Produce", "Dairy & Eggs", "Pantry"),
+              )
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
+    test("shopping at a store: the aisle question after a check-off, Skip, an answer, and the item under its aisle") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              val field = page.getByLabel("Add items")
+              field.fill("crushed tomatoes, bananas, milk, bread")
+              field.press("Enter")
+              def row(name: String) = page.locator(".checklist-row", new Page.LocatorOptions().setHasText(name))
+              row("bread").waitFor()
+              page.getByText("Start shopping").click()
+              page.getByLabel("Another store").fill("Clark's Market")
+              page.getByText("Go", new Page.GetByTextOptions().setExact(true)).click()
+              page.getByText("At Clark's Market").waitFor()
+              page.waitForTimeout(600) // the sheet slides away and the server's view (which rows to ask about) is drawn
+              val gone = new com.microsoft.playwright.Locator.WaitForOptions().setState(com.microsoft.playwright.options.WaitForSelectorState.DETACHED)
+
+              row("bananas").locator("input").click()
+              page.getByText("What aisle is bananas on?").waitFor()
+              page.locator(".ask-skip").click()
+              page.locator(".ask-bar").waitFor(gone)
+              page.waitForTimeout(300)
+              // Skipped at this store: unticking and ticking again doesn't ask.
+              row("bananas").locator("input").click()
+              row("bananas").locator("input").click()
+              page.waitForTimeout(300)
+              val askedAgain = page.locator(".ask-bar").count()
+
+              row("crushed tomatoes").locator("input").click()
+              page.getByText("What aisle is crushed tomatoes on?").waitFor()
+              val numeric = page.locator(".ask-input").getAttribute("inputmode")
+              page.waitForTimeout(300)
+              shot(page, "m6-1-aisle-prompt.png")
+              page.locator(".ask-input").fill("7")
+              page.locator(".ask-input").press("Enter")
+              page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Aisle 7")).waitFor()
+              page.locator(".ask-bar").waitFor(gone)
+              val underAisle = page.locator(".checklist-group", new Page.LocatorOptions().setHasText("Aisle 7")).locator(".checklist-name").allTextContents()
+              val headings   = page.locator(".checklist-group h2").allTextContents()
+              page.locator(".undo-bar").waitFor(gone.setTimeout(10000))
+              shot(page, "m6-2-aisle-sorted.png")
+
+              // The item's Sheet shows (and can change) the aisle at this store.
+              page.getByLabel("Edit: crushed tomatoes").click()
+              val sheetAisle = page.getByLabel("Aisle at Clark's Market").inputValue()
+              page.waitForTimeout(400)
+              shot(page, "m6-3-item-aisle.png")
+              page.keyboard().press("Escape")
+
+              page.getByText("Done shopping (2)").click()
+              page.getByText("2 items put away").waitFor()
+              row("crushed tomatoes").waitFor(gone)
+
+              // A later trip to the same store: bananas (skipped) and tomatoes (aisle 7) aren't asked about.
+              page.locator(".undo-bar").waitFor(gone.setTimeout(10000))
+              field.fill("bananas, crushed tomatoes")
+              field.press("Enter")
+              row("bananas").waitFor()
+              page.getByText("Start shopping").click()
+              page.locator(".sheet--open").getByText("Clark's Market", new Locator.GetByTextOptions().setExact(true)).click()
+              page.getByText("At Clark's Market").waitFor()
+              page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Aisle 7")).waitFor()
+              page.waitForTimeout(500)
+              row("bananas").locator("input").click()
+              row("crushed tomatoes").locator("input").click()
+              page.waitForTimeout(500)
+              val askedLater = page.locator(".ask-bar").count()
+              assertTrue(
+                askedAgain == 0,
+                askedLater == 0,
+                numeric == "numeric",
+                underAisle.toArray.toList == List("crushed tomatoes"),
+                headings.toArray.toList == List("Produce", "Bakery", "Dairy & Eggs", "Aisle 7"),
+                sheetAisle == "7",
               )
             }
           }

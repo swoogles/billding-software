@@ -85,6 +85,12 @@ object SectionGuess:
     ),
   )
 
+  /** Words that make a tomato a can or jar off the shelf rather than a fresh one ("crushed tomatoes"). */
+  private val TomatoProducts = List(
+    "canned", "can", "jarred", "jar", "crushed", "diced", "paste", "sauce", "puree", "pureed", "stewed", "whole peeled",
+    "peeled", "sun dried", "sundried", "fire roasted", "san marzano", "passata", "strained",
+  )
+
   private val Phrases: List[(String, String)] =
     Keywords.flatMap((section, words) => words.map(w => Entry.key(w) -> section))
 
@@ -95,6 +101,7 @@ object SectionGuess:
   def guess(key: String): String =
     val padded = s" $key "
     if padded.contains(" frozen ") then "Frozen"
+    else if padded.contains(" tomato") && TomatoProducts.exists(w => padded.contains(s" $w ")) then "Pantry"
     else
       val found = Phrases.flatMap { (phrase, section) =>
         val at = padded.lastIndexOf(s" $phrase ")

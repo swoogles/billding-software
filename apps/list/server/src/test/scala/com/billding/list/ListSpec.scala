@@ -50,6 +50,42 @@ object ListSpec extends ZIOSpecDefault:
           SectionGuess.guess("widget") == "Other",
         )
       },
+      test("tomatoes off the shelf are Pantry; fresh ones are Produce") {
+        val shelf = List("crushed tomatoes", "diced tomatoes", "canned tomatoes", "tomato paste", "tomato sauce", "jarred tomatoes",
+          "San Marzano tomatoes", "sun-dried tomatoes", "fire roasted diced tomatoes")
+        assertTrue(
+          shelf.map(t => t -> SectionGuess.guess(Entry.parse(t).key)).filterNot(_._2 == "Pantry") == Nil,
+          SectionGuess.guess(Entry.parse("2 crushed tomatoes").key) == "Pantry",
+          SectionGuess.guess(Entry.parse("1 can diced tomatoes").key) == "Pantry",
+          SectionGuess.guess(Entry.parse("roma tomatoes").key) == "Produce",
+          SectionGuess.guess(Entry.parse("cherry tomatoes").key) == "Produce",
+          SectionGuess.guess("tomato") == "Produce",
+        )
+      },
+      test("a trip's lesson: sections by first check-off, 0 to 1; unseen sections follow their fixed neighbour") {
+        val lesson = Walk.ranks(List("Dairy & Eggs", "Dairy & Eggs", "Produce", "Pantry", "Produce"))
+        val pos    = Walk.positions(Map("Dairy & Eggs" -> 0.0, "Produce" -> 1.0))
+        def row(name: String, section: String, aisle: Option[Int] = None) =
+          Row(name, name, "", "", Nil, "", "", section, checked = false, aisle = aisle)
+        val walk = Walk.groups(
+          List(row("apple", "Produce"), row("crackers", "Snacks", Some(9)), row("beans", "Pantry", Some(3)),
+            row("rice", "Pantry", Some(9)), row("milk", "Dairy & Eggs"), row("soap", "Household")),
+          Map("Produce" -> 0.0, "Pantry" -> 0.5, "Snacks" -> 0.4, "Dairy & Eggs" -> 1.0),
+          byAisle = true,
+        )
+        assertTrue(
+          lesson == List("Dairy & Eggs" -> 0.0, "Produce" -> 0.5, "Pantry" -> 1.0),
+          Walk.ranks(List("Produce", "Produce")) == Nil,
+          // Bakery follows Produce (its fixed neighbour); Frozen follows Dairy & Eggs.
+          pos("Dairy & Eggs") < pos("Produce"), pos("Produce") < pos("Bakery"), pos("Bakery") < pos("Meat & Seafood"),
+          pos("Dairy & Eggs") < pos("Frozen"), pos("Frozen") < pos("Produce"),
+          // Aisles in number order, slotted into the walk (Aisle 9 can't come before Aisle 3);
+          // unseen Household follows Snacks, the nearest learned section before it.
+          walk.map(_.name) == List("Produce", "Household", "Aisle 3", "Aisle 9", "Dairy & Eggs"),
+          walk.find(_.name == "Aisle 9").map(_.rows.map(_.name)).contains(List("crackers", "rice")),
+          Walk.groups(List(row("beans", "Pantry", Some(3))), Map.empty, byAisle = false).map(_.name) == List("Pantry"),
+        )
+      },
       test("Claude can read Groceries (list_get_items)") {
         assertTrue(ListApp.agentReads.map(_.name) == List("get_items"))
       },
@@ -230,6 +266,125 @@ object ListSpec extends ZIOSpecDefault:
             without.map(r => r.name -> r.amountText) == List("flour" -> "1 cup"),
             removal.contains("rm-lasagna"), replay.contains("rm-lasagna"),
           )
+        })
+      } @@ withDb,
+      test("store order is learned from trips (averaged), and Undo of Done shopping takes the lesson back") {
+        ZIO.scoped(app.flatMap { r =>
+          def trip(id: String, store: String, order: List[String]) =
+            for
+              v   <- add(r, order.map(n => s"$id-$n" -> n)*)()
+              ids  = rows(v._2).map(x => x.name -> x.id).toMap
+              _   <- call(r, Method.POST, s"/api/lists/$G/trip", ana, StartTrip(id, store).toJson)
+              _   <- ZIO.foreachDiscard(order)(n => call(r, Method.POST, s"/api/items/${ids(n)}/check", ana))
+              d   <- call(r, Method.POST, s"/api/lists/$G/done", ana).map(_._2.fromJson[Done].toOption.get)
+            yield d
+          def headings = call(r, Method.GET, s"/api/lists/$G", ana).map(b => view(b._2)).map(v => v.store -> v.sections.map(_.name))
+          for
+            fresh  <- add(r, "x1" -> "milk", "x2" -> "apples", "x3" -> "bread", "x4" -> "flour")().map(_._2.sections.map(_.name))
+            _      <- ZIO.foreachDiscard(List("x1", "x2", "x3", "x4"))(id => call(r, Method.DELETE, s"/api/items/$id", ana))
+            // Checked off: Dairy, Pantry, Produce; then Pantry, Dairy, Produce; then Dairy, Pantry, Produce.
+            _      <- trip("ta", "Clark's Market", List("milk", "flour", "apples"))
+            _      <- trip("tb", "Clark's Market", List("flour", "milk", "apples"))
+            last   <- trip("tc", "Clark's Market", List("milk", "flour", "apples"))
+            _      <- add(r, "y1" -> "milk", "y2" -> "apples", "y3" -> "flour", "y4" -> "bread")()
+            after  <- headings
+            undone <- call(r, Method.POST, s"/api/trips/${last.tripId}/undo", ana)
+            _      <- call(r, Method.POST, s"/api/lists/$G/trip", ana, StartTrip("tc", "Other Store").toJson)
+            other  <- headings
+          yield assertTrue(
+            fresh == List("Produce", "Bakery", "Dairy & Eggs", "Pantry"),
+            // Dairy (0, .5, 0 → .17), Pantry (.5, 0, .5 → .33), Produce (1); unseen Bakery follows Produce.
+            after == (Some("Clark's Market") -> List("Dairy & Eggs", "Pantry", "Produce", "Bakery")),
+            undone._1 == Status.Ok,
+            // A store with nothing learned walks the fixed order.
+            other == (Some("Other Store") -> List("Produce", "Bakery", "Dairy & Eggs", "Pantry")),
+          )
+        })
+      } @@ withDb,
+      test("Undo of Done shopping leaves the store's order exactly as before") {
+        ZIO.scoped(TestDatabase.pool(ListApp.Schema).flatMap { ds =>
+          val s = ListStore(ds)
+          val me = "ana@example.com"
+          def order = ZIO.attemptBlocking {
+            val c = ds.getConnection()
+            try
+              val rs = c.createStatement().executeQuery("SELECT section, avg_rank, samples FROM store_orders ORDER BY section")
+              val b  = List.newBuilder[(String, Double, Int)]
+              while rs.next() do b += ((rs.getString(1), math.rint(rs.getDouble(2) * 1000) / 1000, rs.getInt(3)))
+              b.result()
+            finally c.close()
+          }
+          def shop(trip: String, names: List[String]) =
+            for
+              _ <- s.add(G, names.map(n => Piece(s"$trip-$n", n)), me)
+              _ <- s.startTrip(G, trip, "Clark's Market", me)
+              _ <- ZIO.foreachDiscard(names)(n => s.setChecked(s"$trip-$n", true, me))
+              d <- s.done(G, me)
+            yield d.toOption.get._1
+          for
+            _      <- s.addStore("Clark's Market", me)
+            _      <- shop("t1", List("milk", "apples"))
+            before <- order
+            t2     <- shop("t2", List("apples", "flour", "milk"))
+            mid    <- order
+            _      <- s.undoDone(t2)
+            after  <- order
+          yield assertTrue(
+            before == List(("Dairy & Eggs", 0.0, 1), ("Produce", 1.0, 1)),
+            mid == List(("Dairy & Eggs", 0.5, 2), ("Pantry", 0.5, 1), ("Produce", 0.5, 2)),
+            after == before,
+          )
+        })
+      } @@ withDb,
+      test("aisles: the server says when to ask, locked items sort under their aisle during a trip, Skip is remembered at that store") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            v1      <- add(r, "a1" -> "crushed tomatoes", "a2" -> "apples", "a3" -> "milk")()
+            ids      = rows(v1._2).map(x => x.name -> x.id).toMap
+            noTrip   = rows(v1._2).forall(!_.askAisle)
+            started <- call(r, Method.POST, s"/api/lists/$G/trip", ana, StartTrip("ta", "Clark's Market").toJson).map(b => view(b._2))
+            _       <- call(r, Method.POST, s"/api/items/${ids("crushed tomatoes")}/check", ana)
+            locked  <- call(r, Method.PUT, s"/api/items/${ids("crushed tomatoes")}/aisle", ana, SetAisle("Clark's Market", Some(7)).toJson).map(b => view(b._2))
+            again   <- call(r, Method.PUT, s"/api/items/${ids("crushed tomatoes")}/aisle", ana, SetAisle("CLARK'S MARKET", Some(7)).toJson).map(b => view(b._2))
+            skipped <- call(r, Method.POST, s"/api/items/${ids("apples")}/skip-aisle", ana, SkipAisle("clark's market").toJson).map(b => view(b._2))
+            replay  <- call(r, Method.POST, s"/api/items/${ids("apples")}/skip-aisle", ana, SkipAisle("Clark's Market").toJson)
+            bad     <- call(r, Method.PUT, s"/api/items/${ids("milk")}/aisle", ana, SetAisle("Clark's Market", Some(0)).toJson)
+            _       <- call(r, Method.POST, s"/api/items/${ids("apples")}/check", ana)
+            done    <- call(r, Method.POST, s"/api/lists/$G/done", ana).map(_._2.fromJson[Done].toOption.get)
+            // Next time: tomatoes are known and apples were skipped, so neither is asked again there.
+            v2      <- add(r, "b1" -> "crushed tomatoes", "b2" -> "apples")()
+            planned  = v2._2
+            next    <- call(r, Method.POST, s"/api/lists/$G/trip", ana, StartTrip("tb", "Clark's Market").toJson).map(b => view(b._2))
+            unlock  <- call(r, Method.PUT, "/api/items/b1/aisle", ana, SetAisle("Clark's Market", None).toJson).map(b => view(b._2))
+            // A skipped item can still get an aisle from its Sheet, which clears the skip.
+            later   <- call(r, Method.PUT, "/api/items/b2/aisle", ana, SetAisle("Clark's Market", Some(1)).toJson).map(b => view(b._2))
+            cleared <- call(r, Method.PUT, "/api/items/b2/aisle", ana, SetAisle("Clark's Market", None).toJson).map(b => view(b._2))
+            elsewhere <- call(r, Method.POST, s"/api/lists/$G/trip", ana, StartTrip("tb", "Other Store").toJson).map(b => view(b._2))
+          yield
+            def ask(v: ListView) = rows(v).map(x => x.name -> x.askAisle).toMap
+            assertTrue(
+              noTrip,
+              ask(started) == Map("crushed tomatoes" -> true, "apples" -> true, "milk" -> true),
+              // Nothing learned yet: the fixed walk, Aisle 7 where its Pantry item would be.
+              locked.sections.map(_.name) == List("Produce", "Dairy & Eggs", "Aisle 7"),
+              locked.sections.find(_.name == "Aisle 7").exists(_.rows.map(x => (x.name, x.aisle, x.askAisle, x.section)) == List(("crushed tomatoes", Some(7), false, "Pantry"))),
+              again.sections == locked.sections,
+              ask(skipped) == Map("crushed tomatoes" -> false, "apples" -> false, "milk" -> true),
+              replay._1 == Status.Ok,
+              bad._1 == Status.BadRequest,
+              done.count == 2,
+              // No trip: the last store's aisles show in the detail, under the usual sections, and nothing asks.
+              planned.store.contains("Clark's Market"),
+              // That trip taught Clark's: Pantry (the tomatoes) before Produce; Dairy follows Produce.
+              planned.sections.map(_.name) == List("Pantry", "Produce", "Dairy & Eggs"),
+              rows(planned).find(_.name == "crushed tomatoes").exists(x => x.detail == "Aisle 7" && !x.askAisle),
+              ask(next) == Map("crushed tomatoes" -> false, "apples" -> false, "milk" -> true),
+              ask(unlock)("crushed tomatoes"), !unlock.sections.exists(_.name.startsWith("Aisle")),
+              rows(later).find(_.name == "apples").exists(_.aisle.contains(1)), later.sections.exists(_.name == "Aisle 1"),
+              ask(cleared)("apples"),
+              // Another store knows nothing of Clark's skips.
+              ask(elsewhere) == Map("crushed tomatoes" -> true, "apples" -> true, "milk" -> true),
+            )
         })
       } @@ withDb,
       test("strangers get nothing") {

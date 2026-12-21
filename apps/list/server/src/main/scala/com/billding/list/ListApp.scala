@@ -210,6 +210,26 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
       itemChange(id, me)(store.setDeleted(id, false))
     }),
 
+    // Aisles: lock one at a store (the answer to the aisle prompt, or the item's Sheet), or skip.
+    Method.PUT / "api" / "items" / string("id") / "aisle" -> handler((id: String, r: Request) => as("list-set-aisle", r) { me =>
+      for
+        in     <- body[SetAisle](r)
+        name   <- text(in.store, "store name", 60)
+        _      <- refuse(Status.BadRequest, s"Aisles go from 1 to $MaxAisle.").when(in.aisle.exists(n => n < 1 || n > MaxAisle))
+        listId <- store.setAisle(id, name, in.aisle).flatMap(done)
+        _      <- tell(listId, "items")
+        v      <- viewFor(listId, me)
+      yield v
+    }),
+    Method.POST / "api" / "items" / string("id") / "skip-aisle" -> handler((id: String, r: Request) => as("list-skip-aisle", r) { me =>
+      for
+        in     <- body[SkipAisle](r)
+        name   <- text(in.store, "store name", 60)
+        listId <- store.skipAisle(id, name).flatMap(done)
+        v      <- viewFor(listId, me)
+      yield v
+    }),
+
     // Trips
     Method.POST / "api" / "lists" / string("id") / "trip" -> handler((id: String, r: Request) => as("list-start-trip", r) { me =>
       for

@@ -110,6 +110,18 @@ label.check input { width: auto; min-height: 0; }
 .undo-button { font: inherit; font-weight: 700; min-height: var(--tap); padding: 0 0.75rem; border: 0; border-radius: 8px;
   background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 
+/* Ask (platform/client): a question along the bottom that doesn't block the page; above Undo when both show. */
+.ask-host { position: fixed; left: 0; right: 0; bottom: calc(1rem + env(safe-area-inset-bottom)); z-index: 30;
+  display: flex; justify-content: center; pointer-events: none; padding: 0 1rem; }
+body:has(.undo-bar) .ask-host { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+.ask-bar { pointer-events: auto; display: flex; flex-direction: column; gap: 0.4rem; width: min(30rem, 100%); padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--fg); box-shadow: 0 6px 24px rgb(0 0 0 / 0.22); }
+.ask-text { font-weight: 600; }
+.ask-controls { display: flex; align-items: center; gap: 0.5rem; }
+.ask-input { flex: 1; min-width: 0; }
+.ask-input[aria-invalid='true'] { border-color: var(--danger, #c0392b); }
+.ask-skip { margin-left: auto; }
+
 /* Dialog (platform/client): a question drawn over the page. */
 dialog.dialog { width: min(26rem, calc(100vw - 2rem)); margin: auto; border: 1px solid var(--line); border-radius: 18px; padding: 1.1rem 1.2rem;
   background: var(--surface); color: var(--fg); box-shadow: 0 12px 40px rgb(0 0 0 / 0.28); }

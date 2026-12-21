@@ -25,3 +25,7 @@
 .list-pick { display: flex; justify-content: space-between; align-items: center; min-height: var(--tap); padding: 0 0.25rem;
   border: 0; border-top: 1px solid var(--line); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; width: 100%; }
 .list-pick[aria-current='page'] { font-weight: 700; color: var(--accent); }
+/* The aisle question sits above the add bar (and above Undo when both show); the list makes room. */
+.ask-host { bottom: calc(4.6rem + var(--safe-bottom)); }
+body:has(.undo-bar) .ask-host { bottom: calc(8.6rem + var(--safe-bottom)); }
+body:has(.ask-bar) .list-main { padding-bottom: calc(15rem + var(--safe-bottom)); }

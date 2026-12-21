@@ -91,21 +91,21 @@ final class ListStore(ds: DataSource):
 
   // ---- the list view ----------------------------------------------------------------------
 
-  private final case class ItemRow(id: String, name: String, section: String, note: String, addedBy: String, checked: Boolean, created: Timestamp)
+  private final case class ItemRow(id: String, name: String, key: String, section: String, note: String, addedBy: String, checked: Boolean, created: Timestamp)
   private final case class PartRow(itemId: String, source: String, addedBy: Option[String], recipeId: Option[String], recipeTitle: Option[String], amount: Option[Double], unit: Option[String])
 
-  /** The list ready to draw for `me`: sections in the fixed order, rows by name within each. */
+  /** The list ready to draw for `me`, in the walk order of its store ([[Walk]]), rows by name. */
   def view(listId: String, me: String): Task[Option[ListView]] =
     db("view")(c => findList(c, listId).map(viewOf(c, _, me)))
 
   private def viewOf(c: Connection, list: ListSummary, me: String): ListView =
     val s = c.prepareStatement(
-      """SELECT id, name, section, note, added_by, checked, created_at FROM items
+      """SELECT id, name, key, section, note, added_by, checked, created_at FROM items
         |WHERE list_id = ? AND deleted_at IS NULL AND bought_trip IS NULL""".stripMargin
     )
     s.setString(1, list.id)
     val items = rows(s.executeQuery())(rs =>
-      ItemRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getBoolean(6), rs.getTimestamp(7))
+      ItemRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getBoolean(7), rs.getTimestamp(8))
     )
     val p = c.prepareStatement(
       """SELECT p.item_id, p.source, p.added_by, p.recipe_id, p.recipe_title, p.amount, p.unit FROM parts p JOIN items i ON i.id = p.item_id
@@ -115,26 +115,61 @@ final class ListStore(ds: DataSource):
     val parts = rows(p.executeQuery())(rs =>
       PartRow(rs.getString(1), rs.getString(2), Option(rs.getString(3)), Option(rs.getString(4)), Option(rs.getString(5)), Option(rs.getObject(6)).map(_.asInstanceOf[Number].doubleValue), Option(rs.getString(7)))
     ).groupBy(_.itemId)
-    val byName  = Ordering.by[ItemRow, (String, Long)](i => (i.name.toLowerCase, i.created.getTime))
-    val drawn   = items.sorted(using byName).map(i => row(i, parts.getOrElse(i.id, Nil), me))
-    val sections = Api.Sections.flatMap(name => Some(SectionView(name, drawn.filter(_.section == name))).filter(_.rows.nonEmpty))
-    // A section no longer in the fixed list (shouldn't happen) still shows, under Other's place.
-    val stray = drawn.filterNot(r => Api.Sections.contains(r.section))
+    val trip     = openTrip(c, list.id)
+    // The open trip's store, else where this list was last shopped for: its order still helps.
+    val store    = trip.flatMap(_.store).orElse(lastStore(c, list.id))
+    val shopping = trip.exists(_.store.isDefined)
+    val locked   = store.fold(Map.empty[String, Int])(aisles(c, _))
+    val skipped  = store.filter(_ => shopping).fold(Set.empty[String])(skips(c, _))
+    val byName   = Ordering.by[ItemRow, (String, Long)](i => (i.name.toLowerCase, i.created.getTime))
+    val drawn    = items.sorted(using byName).map { i =>
+      val aisle = locked.get(i.key)
+      row(i, parts.getOrElse(i.id, Nil), me, aisle, aisleInDetail = !shopping, ask = shopping && aisle.isEmpty && !skipped(i.key))
+    }
     ListView(
       list = list.copy(open = items.count(!_.checked)),
-      sections = if stray.isEmpty then sections else sections :+ SectionView(SectionGuess.Other, stray),
-      trip = openTrip(c, list.id),
+      sections = Walk.groups(drawn, store.fold(Map.empty)(learned(c, _)), byAisle = shopping),
+      trip = trip,
       checked = items.count(_.checked),
+      store = store,
     )
 
-  private def row(i: ItemRow, parts: List[PartRow], me: String): Row =
+  private def row(i: ItemRow, parts: List[PartRow], me: String, aisle: Option[Int], aisleInDetail: Boolean, ask: Boolean): Row =
     val amount  = Quantities.total(parts.map(p => Quantities.Part(p.amount, p.unit)))
     val sources = parts.flatMap(_.recipeTitle).distinct
     val recipes = parts.flatMap(p => p.recipeId.zip(p.recipeTitle)).distinctBy(_._1).map(RecipeRef(_, _))
     val adders  = (i.addedBy :: parts.filter(_.source == "manual").flatMap(_.addedBy)).distinct
     val others  = adders.filterNot(_.equalsIgnoreCase(me)).map(People.firstName)
-    val detail  = (amount :: sources ++ others).filter(_.nonEmpty).mkString(" · ")
-    Row(i.id, i.name, amount, detail, sources, People.firstName(i.addedBy), i.note, i.section, i.checked, recipes)
+    // Under its "Aisle N" heading during a trip the aisle goes without saying.
+    val where   = aisle.filter(_ => aisleInDetail).map(n => s"Aisle $n").toList
+    val detail  = (amount :: where ++ sources ++ others).filter(_.nonEmpty).mkString(" · ")
+    Row(i.id, i.name, amount, detail, sources, People.firstName(i.addedBy), i.note, i.section, i.checked, recipes, aisle, ask)
+
+  /** The store of the list's latest finished trip that had one. */
+  private def lastStore(c: Connection, listId: String): Option[String] =
+    val s = c.prepareStatement(
+      "SELECT store FROM trips WHERE list_id = ? AND done_at IS NOT NULL AND store IS NOT NULL ORDER BY done_at DESC LIMIT 1"
+    )
+    s.setString(1, listId)
+    val rs = s.executeQuery()
+    Option.when(rs.next())(rs.getString(1))
+
+  /** Item key to locked aisle, at one store. */
+  private def aisles(c: Connection, store: String): Map[String, Int] =
+    val s = c.prepareStatement("SELECT key, aisle FROM aisle_locks WHERE store = ?")
+    s.setString(1, store)
+    rows(s.executeQuery())(rs => rs.getString(1) -> rs.getInt(2)).toMap
+
+  /** Section to learned rank (0 first, 1 last), at one store. */
+  private def learned(c: Connection, store: String): Map[String, Double] =
+    val s = c.prepareStatement("SELECT section, avg_rank FROM store_orders WHERE store = ?")
+    s.setString(1, store)
+    rows(s.executeQuery())(rs => rs.getString(1) -> rs.getDouble(2)).toMap
+
+  private def skips(c: Connection, store: String): Set[String] =
+    val s = c.prepareStatement("SELECT key FROM aisle_skips WHERE store = ?")
+    s.setString(1, store)
+    rows(s.executeQuery())(_.getString(1)).toSet
 
   private def openTrip(c: Connection, listId: String): Option[Trip] =
     val s = c.prepareStatement("SELECT id, store, started_by, started_at FROM trips WHERE list_id = ? AND done_at IS NULL")
@@ -342,6 +377,7 @@ final class ListStore(ds: DataSource):
             e.setString(1, tripId); e.setInt(2, seq); e.setString(3, key); e.setString(4, section); e.executeUpdate()
             m.setString(1, tripId); m.setString(2, id); m.executeUpdate()
           }
+          store.foreach(learn(c, _, Walk.ranks(bought.map(_._4)), forward = true))
           val d = c.prepareStatement("UPDATE trips SET done_at = now() WHERE id = ?")
           d.setString(1, tripId); d.executeUpdate()
           Right((tripId, bought.size))
@@ -361,6 +397,12 @@ final class ListStore(ds: DataSource):
         val store  = Option(rs.getString(2))
         val wasDone = rs.getTimestamp(3) != null
         if wasDone then
+          // Take back what this trip taught the store: the same lesson, from the same check events.
+          store.foreach { st =>
+            val e = c.prepareStatement("SELECT section FROM check_events WHERE trip_id = ? ORDER BY seq")
+            e.setString(1, tripId)
+            learn(c, st, Walk.ranks(rows(e.executeQuery())(_.getString(1))), forward = false)
+          }
           for sql <- List(
               "UPDATE items SET bought_trip = NULL WHERE bought_trip = ?",
               "DELETE FROM history WHERE trip_id = ?",
@@ -377,6 +419,80 @@ final class ListStore(ds: DataSource):
             u.setString(1, tripId); u.executeUpdate()
         Right(listId)
     }
+
+  /** Adds one trip's ranks to the store's running averages, or (forward = false) takes them back
+    * out exactly, so Undo of Done shopping leaves the store as it was.
+    */
+  private def learn(c: Connection, store: String, ranks: List[(String, Double)], forward: Boolean): Unit =
+    val add = c.prepareStatement(
+      """INSERT INTO store_orders (store, section, avg_rank, samples) VALUES (?, ?, ?, 1)
+        |ON CONFLICT (store, section) DO UPDATE SET
+        |  avg_rank = (store_orders.avg_rank * store_orders.samples + excluded.avg_rank) / (store_orders.samples + 1),
+        |  samples = store_orders.samples + 1""".stripMargin
+    )
+    val back = c.prepareStatement(
+      """UPDATE store_orders SET
+        |  avg_rank = CASE WHEN samples > 1 THEN (avg_rank * samples - ?) / (samples - 1) ELSE avg_rank END,
+        |  samples = samples - 1
+        |WHERE store = ? AND section = ?""".stripMargin
+    )
+    ranks.foreach { (section, rank) =>
+      if forward then { add.setString(1, store); add.setString(2, section); add.setDouble(3, rank); add.executeUpdate() }
+      else { back.setDouble(1, rank); back.setString(2, store); back.setString(3, section); back.executeUpdate() }
+    }
+    if !forward then
+      val gone = c.prepareStatement("DELETE FROM store_orders WHERE store = ? AND samples <= 0")
+      gone.setString(1, store); gone.executeUpdate()
+    ()
+
+  // ---- aisles -----------------------------------------------------------------------------
+
+  /** Locks the item's aisle at `store` (None unlocks it); either way a Skip there is forgotten,
+    * so an unlocked item is asked about again. The item's list comes back. Sending it again
+    * changes nothing. The store is matched whatever its capitals.
+    */
+  def setAisle(itemId: String, store: String, aisle: Option[Int]): Task[Either[Problem, String]] =
+    db.tx("set-aisle") { c =>
+      itemKey(c, itemId).map { (key, listId) =>
+        val at = canonicalStore(c, store)
+        val forget = c.prepareStatement("DELETE FROM aisle_skips WHERE store = ? AND key = ?")
+        forget.setString(1, at); forget.setString(2, key); forget.executeUpdate()
+        aisle match
+          case Some(n) =>
+            val s = c.prepareStatement(
+              "INSERT INTO aisle_locks (store, key, aisle) VALUES (?, ?, ?) ON CONFLICT (store, key) DO UPDATE SET aisle = excluded.aisle"
+            )
+            s.setString(1, at); s.setString(2, key); s.setInt(3, n); s.executeUpdate()
+          case None =>
+            val s = c.prepareStatement("DELETE FROM aisle_locks WHERE store = ? AND key = ?")
+            s.setString(1, at); s.setString(2, key); s.executeUpdate()
+        listId
+      }
+    }
+
+  /** Skip on the aisle prompt: this item isn't asked about again at this store (an aisle set
+    * later from its Sheet still locks). Sending it again changes nothing.
+    */
+  def skipAisle(itemId: String, store: String): Task[Either[Problem, String]] =
+    db.tx("skip-aisle") { c =>
+      itemKey(c, itemId).map { (key, listId) =>
+        val s = c.prepareStatement("INSERT INTO aisle_skips (store, key) VALUES (?, ?) ON CONFLICT DO NOTHING")
+        s.setString(1, canonicalStore(c, store)); s.setString(2, key); s.executeUpdate()
+        listId
+      }
+    }
+
+  private def itemKey(c: Connection, itemId: String): Either[Problem, (String, String)] =
+    val s = c.prepareStatement("SELECT key, list_id FROM items WHERE id = ?")
+    s.setString(1, itemId)
+    val rs = s.executeQuery()
+    if rs.next() then Right((rs.getString(1), rs.getString(2))) else Left(Problem.NotFound("item"))
+
+  private def canonicalStore(c: Connection, name: String): String =
+    val q = c.prepareStatement("SELECT name FROM stores WHERE lower(name) = lower(?)")
+    q.setString(1, name)
+    val rs = q.executeQuery()
+    if rs.next() then rs.getString(1) else name
 
   // ---- stores and suggestions -------------------------------------------------------------
 

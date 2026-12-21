@@ -27,7 +27,11 @@ object Api:
   /** A recipe (from Feasts) with amounts on a row, so the row's Sheet can offer to remove them. */
   final case class RecipeRef(id: String, title: String) derives JsonCodec
 
-  /** One row, ready to draw: `detail` is "3 cups · Lasagna · Ana", already joined. */
+  /** One row, ready to draw: `detail` is "3 cups · Lasagna · Ana", already joined. `aisle` is
+    * the aisle locked for it at the view's store; `askAisle` says to ask for one when it's
+    * checked off (a trip at a store, nothing locked or skipped there): the page asks
+    * only when the server says so.
+    */
   final case class Row(
     id: String,
     name: String,
@@ -39,14 +43,19 @@ object Api:
     section: String,
     checked: Boolean,
     recipes: List[RecipeRef] = Nil,
+    aisle: Option[Int] = None,
+    askAisle: Boolean = false,
   ) derives JsonCodec
 
   final case class SectionView(name: String, rows: List[Row]) derives JsonCodec
 
   final case class Trip(id: String, store: Option[String], startedBy: String, startedAt: String) derives JsonCodec
 
-  /** A whole list, sections in order, rows in order. `checked` counts the ticked rows. */
-  final case class ListView(list: ListSummary, sections: List[SectionView], trip: Option[Trip], checked: Int) derives JsonCodec
+  /** A whole list, groups in order, rows in order. `checked` counts the ticked rows. `store` is
+    * the store the order (and the rows' aisles) are for: the open trip's, else the list's last.
+    * During a trip at a store, rows with a locked aisle come under "Aisle 3" groups.
+    */
+  final case class ListView(list: ListSummary, sections: List[SectionView], trip: Option[Trip], checked: Int, store: Option[String] = None) derives JsonCodec
 
   /** One piece of what was typed ("2 cups flour"), with an id made on the phone. */
   final case class Piece(id: String, text: String) derives JsonCodec
@@ -59,6 +68,14 @@ object Api:
   final case class Rename(name: String) derives JsonCodec
 
   final case class StartTrip(id: String, store: String) derives JsonCodec
+
+  /** Locks an item's aisle at a store (None unlocks it). Sending it again changes nothing. */
+  final case class SetAisle(store: String, aisle: Option[Int]) derives JsonCodec
+
+  /** Skip on the aisle prompt: not asked again for this item at this store. */
+  final case class SkipAisle(store: String) derives JsonCodec
+
+  val MaxAisle = 999
   final case class StoreName(name: String) derives JsonCodec
 
   /** Done shopping, with the trip's id made on the phone (the open trip's, or a new one) so Undo

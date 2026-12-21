@@ -1,7 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Pwa, Router, Sheet, Text, Undo}
+import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Pwa, Router, Sheet, Text, Undo}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -85,13 +85,36 @@ object Main:
     outbox.post(s"/api/items/$id/${if on then "check" else "uncheck"}",
       optimistic = change(listId)(Local.checked(id, on)), reply = drawn(listId))
 
+  /** A check-off replaces any aisle question still showing, with a new one when the server says
+    * this row needs one (a trip at a store, nothing locked or skipped there).
+    */
   private def toggle(id: String): Unit =
     val listId = current.now()
     rowOf(id).foreach { row =>
       val checking = !row.checked
       setChecked(listId, id, checking)
-      if checking then Undo.offer(s"${row.name} checked off")(setChecked(listId, id, false))
+      if checking then
+        Undo.offer(s"${row.name} checked off")(setChecked(listId, id, false))
+        val trip = cacheOf(listId).now().flatMap(_.trip)
+        (trip, trip.flatMap(_.store)) match
+          case (Some(_), Some(store)) if row.askAisle =>
+            Ask(s"What aisle is ${row.name} on?", label = "Aisle", numeric = true, valid = a => aisleNumber(a).isDefined)(
+              answer = a => setAisle(listId, id, store, aisleNumber(a)),
+              onSkip = () => skipAisle(listId, id, store),
+            )
+          case _ => Ask.dismiss()
     }
+
+  private def aisleNumber(text: String): Option[Int] = text.trim.toIntOption.filter(n => n >= 1 && n <= MaxAisle)
+
+  /** Locks (or with None unlocks) the row's aisle at `store`; sending it twice is the same. */
+  private def setAisle(listId: String, id: String, store: String, aisle: Option[Int]): Unit =
+    outbox.put(s"/api/items/$id/aisle", SetAisle(store, aisle).toJson,
+      optimistic = change(listId)(Local.aisle(id, aisle)), reply = drawn(listId))
+
+  private def skipAisle(listId: String, id: String, store: String): Unit =
+    outbox.post(s"/api/items/$id/skip-aisle", SkipAisle(store).toJson,
+      optimistic = change(listId)(Local.skipped(id)), reply = drawn(listId))
 
   private def remove(id: String): Unit =
     val listId = current.now()
@@ -129,6 +152,7 @@ object Main:
   /** The trip's id is the open trip's, or one made here: Undo needs no answer from the server. */
   private def doneShopping(): Unit =
     val listId = current.now()
+    Ask.dismiss()
     cacheOf(listId).now().foreach { before =>
       val tripId = before.trip.fold(newId())(_.id)
       val count  = before.checked
@@ -171,6 +195,7 @@ object Main:
   private val editing     = Var(Option.empty[String])
   private val nameDraft   = Var("")
   private val noteDraft   = Var("")
+  private val aisleDraft  = Var("")
   private val pickerOpen  = Var(false)
   private val storesOpen  = Var(false)
   private val newList     = Var("")
@@ -252,6 +277,7 @@ object Main:
     rowOf(id).foreach { r =>
       nameDraft.set(r.name)
       noteDraft.set(r.note)
+      aisleDraft.set(r.aisle.fold("")(_.toString))
       editing.set(Some(id))
     }
 
@@ -279,6 +305,14 @@ object Main:
         div(
           Field("Name", input(typ := "text", maxLength := MaxText, controlled(value <-- nameDraft, onInput.mapToValue --> nameDraft))),
           Field("Note", input(typ := "text", maxLength := 500, placeholder := "Brand, size, which one…", controlled(value <-- noteDraft, onInput.mapToValue --> noteDraft))),
+          // The aisle locked at the list's store (the trip's, else the last one); clear it to unlock.
+          child.maybe <-- view.map(_.flatMap(_.store)).distinct.map(_.map(store =>
+            Field(s"Aisle at $store",
+              input(typ := "text", inputMode := "numeric", pattern := "[0-9]*", maxLength := 4, placeholder := "Not known yet",
+                controlled(value <-- aisleDraft, onInput.mapToValue --> aisleDraft)),
+              hint = "Items with an aisle are listed by aisle while you shop here.",
+            )
+          )),
           div(cls := tw"mt-4 mb-1 text-sm font-semibold", "Section"),
           div(
             cls := tw"flex flex-wrap gap-2",
@@ -303,6 +337,12 @@ object Main:
                 name = Option(nameDraft.now().trim).filter(n => n.nonEmpty && !r.exists(_.name == n)),
                 note = Option(noteDraft.now().trim).filter(n => !r.exists(_.note == n)),
               ))
+              val typed  = aisleDraft.now().trim
+              val wanted = if typed.isEmpty then None else aisleNumber(typed)
+              for
+                store <- cacheOf(current.now()).now().flatMap(_.store)
+                if (typed.isEmpty || wanted.isDefined) && r.exists(_.aisle != wanted)
+              do setAisle(current.now(), id, store, wanted)
               editing.set(None)
             }),
           ),

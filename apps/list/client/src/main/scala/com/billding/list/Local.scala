@@ -38,6 +38,13 @@ object Local:
   def undone(before: ListView)(v: ListView): ListView =
     before.sections.flatMap(_.rows).filter(_.checked).foldLeft(v)((acc, r) => put(r)(acc)).copy(trip = before.trip.orElse(v.trip))
 
+  /** An aisle locked (or unlocked) for a row; the server regroups it under "Aisle N". */
+  def aisle(id: String, aisle: Option[Int])(v: ListView): ListView =
+    rows(r => Some(if r.id == id then r.copy(aisle = aisle, askAisle = false) else r))(v)
+
+  /** Skip on the aisle prompt: not asked again at this store. */
+  def skipped(id: String)(v: ListView): ListView = rows(r => Some(if r.id == id then r.copy(askAisle = false) else r))(v)
+
   def tripAt(trip: Trip)(v: ListView): ListView = v.copy(trip = Some(v.trip.fold(trip)(_.copy(store = trip.store))))
 
   /** A recipe's rows that held only its amounts go; rows with other amounts wait for the server. */

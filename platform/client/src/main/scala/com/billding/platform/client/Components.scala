@@ -150,6 +150,84 @@ object Undo:
     current.set(Some(Offer(n, message, () => undo)))
     scalajs.js.timers.setTimeout(Seconds * 1000)(if current.now().exists(_.n == n) then current.set(None)): Unit
 
+/** A short question along the bottom of the page that doesn't block it: a line of text, one field
+  * and Save / Skip, while the page underneath keeps working (keep tapping, scrolling, typing). It
+  * stays until it's answered or skipped, or until a newer question (or [[dismiss]]) replaces it;
+  * a replaced question is neither answered nor skipped. The field isn't focused by itself, so the
+  * phone's keyboard comes up only when the person taps it. It sits just above an [[Undo]] bar
+  * when both show. An empty answer, or one `valid` turns down, isn't sent.
+  *
+  * {{{
+  * Ask("What aisle is milk on?", label = "Aisle", numeric = true)(answer = a => lock(a.toInt), skip = () => skipped())
+  * }}}
+  */
+object Ask:
+  private final case class Question(
+    n: Int, text: String, label: String, numeric: Boolean, save: String, skip: String,
+    valid: String => Boolean, onAnswer: String => Unit, onSkip: () => Unit,
+  )
+  private val current = Var(Option.empty[Question])
+  private var count   = 0
+
+  /** Whether a question is showing (a page can make room for it). */
+  val showing: Signal[Boolean] = current.signal.map(_.isDefined)
+
+  private lazy val host: Unit =
+    val holder = dom.document.createElement("div")
+    dom.document.body.appendChild(holder)
+    render(holder, div(
+      cls := "ask-host",
+      child.maybe <-- current.signal.distinctBy(_.map(_.n)).map(_.map(bar)),
+    )): Unit
+
+  private def bar(q: Question): HtmlElement =
+    val typed   = Var("")
+    val refused = Var(false)
+    def answer(): Unit =
+      val a = typed.now().trim
+      if a.isEmpty || !q.valid(a) then refused.set(true)
+      else
+        dom.document.activeElement match
+          case e: dom.html.Element => e.blur()
+          case _                   =>
+        close(q.n)
+        q.onAnswer(a)
+    form(
+      cls := "ask-bar", role := "group", aria.label := q.text,
+      onSubmit.preventDefault --> (_ => answer()),
+      span(cls := "ask-text", q.text),
+      div(
+        cls := "ask-controls",
+        input(
+          typ := "text", cls := "ask-input", aria.label := q.label, placeholder := q.label, autoComplete := "off",
+          maxLength := (if q.numeric then 4 else 200),
+          Option.when(q.numeric)(Seq(inputMode := "numeric", pattern := "[0-9]*")),
+          htmlAttr("enterkeyhint", com.raquo.laminar.codecs.StringAsIsCodec) := "done",
+          aria.invalid <-- refused.signal.map(_.toString),
+          controlled(value <-- typed, onInput.mapToValue --> { v => typed.set(v); refused.set(false) }),
+        ),
+        button(typ := "submit", cls := "button primary", q.save),
+        button(typ := "button", cls := "text-button ask-skip", q.skip, onClick --> (_ => { close(q.n); q.onSkip() })),
+      ),
+    )
+
+  private def close(n: Int): Unit = if current.now().exists(_.n == n) then current.set(None)
+
+  def apply(
+    question: String,
+    label: String = "Answer",
+    numeric: Boolean = false,
+    save: String = "Save",
+    skip: String = "Skip",
+    valid: String => Boolean = _ => true,
+  )(answer: String => Unit, onSkip: () => Unit = () => ()): Unit =
+    host
+    count += 1
+    current.set(Some(Question(count, question, label, numeric, save, skip, valid, answer, onSkip)))
+
+  /** Takes the question away (neither answered nor skipped). */
+  def dismiss(): Unit = current.set(None)
+
 /** Something fetched from the server: still coming, failed, or here. */
 object Loaded:
   type State[A] = Option[Either[String, A]]
