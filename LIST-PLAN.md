@@ -269,6 +269,7 @@ Experiments beyond this list (other redesigns, new integrations) go on their own
 
 - **Siri Shortcut:** on your iPhone, follow list.family.billdingsoftware.com/siri to build "Add to groceries" (Settings → Siri & Shortcuts → make your key), check "Hey Siri, add to groceries" and the share sheet, then share the Shortcut as an iCloud link (it holds no key; each person pastes their own) so it can go on the /siri page. The iOS menu names on that page were written without an iPhone to check them.
 - **Claude writes:** re-authorize the root MCP connection and tick "Add to family lists", then try "add what we need for tacos".
+- **Screen-on in the installed iPhone app:** Wake Lock works in Safari tabs but was reported broken in Home Screen apps (WebKit bug 254545); check on your phone while shopping.
 - **Real-phone checks:** the heads-up push (turn it on in List Settings on two phones, Start shopping on one), the Home Screen badge (iOS needs the app installed and notifications allowed), swipes, and the share target on Android.
 
 ## Status
@@ -290,3 +291,16 @@ Experiments beyond this list (other redesigns, new integrations) go on their own
 - 2026-12-21 — Phase 2 #6 shipped 90ead4b: grocery mode default (no picker, swipe right to check / left to remove with Undo — generic `Checklist` swipe option); per-person "Show all my lists" (UserDoc) → overview of list cards; list kinds drawn by the server: shopping (grocery behavior; old custom lists migrated to it), packing (Uncheck all), gifts ("Ana: scarf" groups by person), to-do (typed order, done fold). Fly deploy ✓. Real-finger swipes on iPhone not verified.
 - 2026-12-21 — Usage limit hit mid Phase 2 #1 (Siri); resumed after the 09:00 reset.
 - 2026-12-21 — Phase 2 #1 shipped 3dc691f: Siri/Shortcuts add via a per-person add-only key (SHA-256 stored, shown once, revocable) at `POST /shortcut/add` (List's only `publicPaths` route; unauthenticated → 401, checked in production), grant re-checked per use, 30/min; dictated "milk and eggs" splits; /siri setup page. Fly deploy ✓.
+- 2026-12-21 — Phase 2 #7 shipped 64c0907: store spots ("I'm at this store", stores only, never people), server picks the nearest saved store within ~300 m for a one-tap start, platform/client `WakeLock` during trips (setting, default on), `?shopping=<store>` preselects for an optional iOS arrival automation (documented on /siri). Testkit fix: e2e sign-in now reaches WebSockets, and an e2e confirms a Shortcut add shows live on an open page. Fly deploy ✓, V7 migrated.
+
+### Final report (2026-12-21)
+
+**Shipped (all deployed via Fly, each checked on its commit's Fly.io check run):**
+Phase 1 — M1 f7aa84e (Toggle, Checklist), M2 0e36974 + a023247 (scaffold, squants Quantities), M3 d669c93 (List core), M4 a59b9dc (Feasts handoff, Listonic removed), M5 842a032 (platform Outbox, offline), M6 bfecce5 (store order learning, aisle prompt), M7 5e54479 (share target), M8 3527f91 (platform/push, heads-up), M9 2571de6 (MCP tools + "Add to family lists" permission = Phase 2 #2).
+Phase 2 — #5 0127a7b (badge, shortcuts, view transitions, keyboard-aware bars), #6 90ead4b (grocery mode + swipe, all-lists mode with kinds), #1 3dc691f (Siri Shortcut key), #2 with M9, #7 64c0907 (store awareness, wake lock).
+
+**Verified:** each slice's tests rerun by the coordinator before commit (final: listServer 73, listE2e 10 at 390x844 incl. add → merge → check off → done shopping, offline, aisle prompt, share, swipe, shortcut, nearest store; feastsServer/E2e, helpServer/E2e, santaE2e, platformClient/Pwa/Push/Auth, host incl. the MCP taco chain). Screenshots in test-output/list/ (not committed). Production: list.family loads signed in at phone size (empty Groceries; no test data put in production); `/shortcut/add` without a key answers 401; every migration (V1–V7) applied on deploy.
+
+**Not verified (needs real phones / Bill):** see Needs Bill — push notifications and the Home Screen badge on phones, Siri + the Shortcut and its iOS menu names, the Android share sheet and shortcuts, finger swipes, keyboard behaviour, Wake Lock in the installed iPhone app, GPS accuracy in stores, the iOS arrival automation, and Claude adding through a re-authorized connection.
+
+**Left:** nothing from Phase 1 or Phase 2. Small known edges: the all-lists overview refreshes counts on navigation/visibility, not live; Done-shopping Undo can 404 if two phones started different trips at once; no list-exp-* experiments were made.
