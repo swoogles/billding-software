@@ -1,5 +1,7 @@
 package crestedbutte.pwa
 
+import com.billding.platform.client.Storage
+
 import com.raquo.laminar.api.L.*
 import crestedbutte.*
 import org.scalajs.dom
@@ -21,22 +23,15 @@ class Persistence():
   val storageProblem: Var[Option[String]] = Var(None)
 
   private def safelyWrite(key: String, value: String): Unit =
-    try
-      window.localStorage.setItem(key, value)
-    catch
-      case _: Exception => storageProblem.set(Some("Couldn't save on this device. Keep this page open and share your trip as text to keep a copy."))
+    if !Storage.set(key, value) then
+      storageProblem.set(Some("Couldn't save on this device. Keep this page open and share your trip as text to keep a copy."))
 
   private def readItem(key: String): String =
-    try window.localStorage.getItem(key)
-    catch
-      case _: Exception =>
-        storageProblem.set(Some("Device storage is unavailable. This trip cannot be restored after closing."))
-        null
+    if !Storage.available then storageProblem.set(Some("Device storage is unavailable. This trip cannot be restored after closing."))
+    Storage.get(key).orNull
 
   private def removeItem(key: String): Unit =
-    try window.localStorage.removeItem(key)
-    catch
-      case _: Exception => storageProblem.set(Some("Couldn't update saved data on this device."))
+    if !Storage.remove(key) then storageProblem.set(Some("Couldn't update saved data on this device."))
 
   def getDraft: Option[Draft] =
     Option(readItem("draft:v1")).flatMap { raw =>

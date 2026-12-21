@@ -1,5 +1,7 @@
 package com.billding.dance
 
+import com.billding.platform.client.Storage
+
 import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
@@ -97,10 +99,10 @@ object Main:
     // --- which pieces the page shows -------------------------------------------------------
     // The pieces you dance in, picked on the Pieces tab. Before you've picked any, every piece.
 
-    private def stored(key: String): Option[String] = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
+    private def stored(key: String): Option[String] = Storage.get(key)
 
     // Left over from the old per-device "Pieces to show" filter.
-    Try { dom.window.localStorage.removeItem("dance.showing"); dom.window.localStorage.removeItem("dance.hidden-pieces") }
+    Storage.remove("dance.showing"); Storage.remove("dance.hidden-pieces")
 
     private lazy val canEdit: Signal[Boolean] = videoList.signal.map(_.flatMap(_.toOption).exists(_.canEdit)).distinct
 
@@ -690,7 +692,7 @@ object Main:
       def play(): Unit = if !v.processing && v.version.nonEmpty then
         if list.recentIds(v.id) then
           openedVideos = openedVideos.intersect(list.recentIds) + v.id
-          Try(dom.window.localStorage.setItem(OpenedVideosKey, openedVideos.toJson))
+          Storage.setJson(OpenedVideosKey, openedVideos)
         state.set(State.Getting(0))
         VideoFiles.get(v, p => state.set(State.Getting(p))).onComplete {
           case scala.util.Success(blob) =>

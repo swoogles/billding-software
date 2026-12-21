@@ -1,5 +1,7 @@
 package com.billding.dance
 
+import com.billding.platform.client.Storage
+
 import com.billding.platform.client.{Button, History, Http, Nearest, Sheet, Strip, Text, Toast, Trackpad}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -26,7 +28,7 @@ object FormationEditor:
       turnStep = if turnSnap then math.toRadians(15) else 0)
 
   private val SettingsKey = "dance.trackpad"
-  private def loadSettings = Try(Option(dom.window.localStorage.getItem(SettingsKey))).toOption.flatten
+  private def loadSettings = Storage.get(SettingsKey)
     .flatMap(_.fromJson[Settings].toOption).getOrElse(Settings())
 
   private type Spots = Map[String, (Double, Double)]
@@ -446,7 +448,7 @@ object FormationEditor:
         })).fold[Modifier[HtmlElement]](emptyMod)(identity)
 
     def setSettings(f: Settings => Settings): Unit =
-      settings.update(f); Try(dom.window.localStorage.setItem(SettingsKey, settings.now().toJson)): Unit
+      settings.update(f); Storage.setJson(SettingsKey, settings.now())
 
     def mini(s: SectionSpots): SvgElement =
       S.svg(S.viewBox := s"${-stage.half_width - stage.wing} ${-stage.half_depth} ${2 * (stage.half_width + stage.wing)} ${2 * stage.half_depth}",

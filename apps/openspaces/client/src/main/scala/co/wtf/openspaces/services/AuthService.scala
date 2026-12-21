@@ -1,5 +1,6 @@
 package co.wtf.openspaces.services
 
+
 import com.raquo.laminar.api.L.EventStream
 import org.scalajs.dom
 import org.scalajs.dom.window

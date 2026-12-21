@@ -1,5 +1,7 @@
 package com.billding.dance
 
+import com.billding.platform.client.Storage
+
 import com.billding.platform.client.{ShareApp, Button, Field, Http, Sheet, SignIn, Text, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -28,8 +30,8 @@ private[dance] object Music:
     case Ready(version: String)
     case Failed(message: String)
 
-  private def stored(key: String): Option[String] = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
-  private def store(key: String, value: String): Unit = Try(dom.window.localStorage.setItem(key, value)): Unit
+  private def stored(key: String): Option[String] = Storage.get(key)
+  private def store(key: String, value: String): Unit = Storage.set(key, value): Unit
 
   /** A shared link names its piece (`/?piece=uprising#music`); otherwise the one used last. */
   val linked: Option[String] =

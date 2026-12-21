@@ -1,5 +1,7 @@
 package com.billding.dance
 
+import com.billding.platform.client.Storage
+
 import org.scalajs.dom
 import scala.util.Try
 
@@ -10,7 +12,7 @@ private[dance] object Playback:
   def key(v: Video): String = s"dance.playback.${v.id}.${v.version}"
 
   def resume(v: Video): Option[Int] =
-    Try(Option(dom.window.localStorage.getItem(key(v)))).toOption.flatten.flatMap(_.toIntOption).filter(_ >= Margin)
+    Storage.get(key(v)).flatMap(_.toIntOption).filter(_ >= Margin)
 
   def label(seconds: Int): String =
     val hours = if seconds >= 3600 then s"${seconds / 3600}:" else ""
@@ -23,11 +25,7 @@ private[dance] object Playback:
   /** Keep the place as it plays; forget it at the end. */
   def track(v: Video, player: dom.html.Video): Unit =
     var saved = 0.0
-    def save(at: Option[Int]): Unit = Try {
-      at match
-        case Some(s) => dom.window.localStorage.setItem(key(v), s.toString)
-        case None    => dom.window.localStorage.removeItem(key(v))
-    }: Unit
+    def save(at: Option[Int]): Unit = Storage.put(key(v), at.map(_.toString))
     def sample(): Unit = if player.duration > 0 then save(bookmark(player.currentTime, player.duration))
     player.addEventListener("timeupdate", (_: dom.Event) =>
       if math.abs(player.currentTime - saved) >= 2 then { saved = player.currentTime; sample() })

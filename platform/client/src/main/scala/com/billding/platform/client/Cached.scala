@@ -43,7 +43,7 @@ final class Cached[A: JsonCodec](key: String, path: String, loadFailed: String =
   /** Replaces what's shown and kept, e.g. after the page saved a change to the server. */
   def set(a: A): Unit =
     state.set(Some(a))
-    Try(dom.window.localStorage.setItem(key, a.toJson)): Unit
+    Storage.setJson(key, a)
 
   private def cached: Option[A] =
-    Try(Option(dom.window.localStorage.getItem(key)).flatMap(_.fromJson[A].toOption)).toOption.flatten
+    Storage.getJson[A](key)

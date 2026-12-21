@@ -1,5 +1,7 @@
 package com.billding.feasts
 
+import com.billding.platform.client.Storage
+
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
@@ -158,7 +160,7 @@ object CookText:
   private val Step = 0.15
 
   val chosen: Var[Option[Double]] =
-    Var(Try(Option(dom.window.localStorage.getItem(Key))).toOption.flatten.flatMap(_.toDoubleOption).map(clamp))
+    Var(Storage.get(Key).flatMap(_.toDoubleOption).map(clamp))
 
   /** What's showing now, fitted or picked, so the slider and A− / A+ start from there. */
   val shown: Var[Double] = Var(chosen.now().getOrElse(1.0))
@@ -167,7 +169,7 @@ object CookText:
 
   def pick(v: Option[Double]): Unit =
     chosen.set(v.map(clamp))
-    Try(v.fold(dom.window.localStorage.removeItem(Key))(x => dom.window.localStorage.setItem(Key, clamp(x).toString)))
+    Storage.put(Key, v.map(x => clamp(x).toString))
 
   /** Sizes the slide's text: the picked size, or the largest that fits without scrolling. A slide
     * too long to fit even at the smallest size scrolls, as it always did.

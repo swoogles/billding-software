@@ -1,5 +1,7 @@
 package com.billding.sayings
 
+import com.billding.platform.client.Storage
+
 import com.billding.platform.client.{AppBar, Dialog, Http, Page, Pwa}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -61,7 +63,7 @@ object Main:
   private def kidKey(f: String) = s"sayings.kid.$f"
 
   private val me        = Var(Option.empty[Me])
-  private val familyId  = Var(Option(dom.window.localStorage.getItem(FamilyKey)))
+  private val familyId  = Var(Storage.get(FamilyKey))
   private val family: Signal[Option[Family]] =
     me.signal.combineWith(familyId.signal).map((m, id) => m.flatMap(m => id.flatMap(i => m.families.find(_.id == i)).orElse(m.families.headOption)))
   private def current: Option[Family] =
@@ -77,7 +79,7 @@ object Main:
   private val files     = Var(List.empty[dom.File])
   private val saving    = Var(false)
   private val search    = Var("")
-  private val name      = Var(Option(dom.window.localStorage.getItem(NameKey)).getOrElse(""))
+  private val name      = Var(Storage.get(NameKey).getOrElse(""))
   private val kidChoice = Var(Option.empty[String])
   // Bumped to clear the file input after a save (its value can't be bound).
   private val fileInputKey = Var(0)
@@ -128,7 +130,7 @@ object Main:
 
   private def chooseFamily(id: String): Unit =
     familyId.set(Some(id))
-    dom.window.localStorage.setItem(FamilyKey, id)
+    Storage.set(FamilyKey, id)
     onFamilyChanged()
 
   private def onFamilyChanged(): Unit =
@@ -138,7 +140,7 @@ object Main:
     loadedFor = None
     current.foreach { f =>
       dom.document.title = titleOf(f)
-      kidChoice.set(Option(dom.window.localStorage.getItem(kidKey(f.id))).filter(k => f.kids.exists(_.id == k)))
+      kidChoice.set(Storage.get(kidKey(f.id)).filter(k => f.kids.exists(_.id == k)))
       loadRandom()
       if view.now() == View.All then loadAll()
     }
@@ -242,7 +244,7 @@ object Main:
 
   private def rename(): Unit =
     Option(dom.window.prompt("Your name, shown on what you write:", name.now())).map(_.trim).filter(_.nonEmpty).foreach { n =>
-      dom.window.localStorage.setItem(NameKey, n)
+      Storage.set(NameKey, n)
       name.set(n)
     }
 
@@ -411,7 +413,7 @@ object Main:
               role := "radio", k.name,
               onClick --> { _ =>
                 kidChoice.set(Some(k.id))
-                dom.window.localStorage.setItem(kidKey(f.id), k.id)
+                Storage.set(kidKey(f.id), k.id)
               },
             )
           ),
@@ -558,7 +560,7 @@ object Main:
               val ask = if m.me then s"Leave ${f.name}? You'll need a new invite to come back." else s"Remove ${m.email} from ${f.name}?"
               Dialog.confirm(ask, yes = if m.me then "Leave" else "Remove", danger = true):
                 act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/members/${js.URIUtils.encodeURIComponent(m.email)}"),
-                  () => if m.me then { familyId.set(None); dom.window.localStorage.removeItem(FamilyKey); goHome(); loadMe() })
+                  () => if m.me then { familyId.set(None); Storage.remove(FamilyKey); goHome(); loadMe() })
             }),
           )
         ))),

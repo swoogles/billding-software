@@ -48,8 +48,8 @@ final class UserDoc[A: JsonCodec](key: String, empty: A, path: String = "/api/me
       case Right(Some(a)) =>
         signedIn_.set(true)
         // Picked while signed out, on this device, and the account has nothing yet: keep it.
-        val madeSignedOut = Try(Option(dom.window.localStorage.getItem(SignedOutKey)).isDefined).getOrElse(false)
-        Try(dom.window.localStorage.removeItem(SignedOutKey))
+        val madeSignedOut = Storage.get(SignedOutKey).isDefined
+        Storage.remove(SignedOutKey)
         device.filter(d => madeSignedOut && a == empty && d != empty) match
           case Some(d) => update(_ => d)
           case None    => state.set(Some(a)); keep(a)
@@ -62,11 +62,11 @@ final class UserDoc[A: JsonCodec](key: String, empty: A, path: String = "/api/me
   def update(f: A => A): Unit =
     val next = f(now())
     state.set(Some(next)); keep(next)
-    if !signedIn_.now() then Try(dom.window.localStorage.setItem(SignedOutKey, "1"))
+    if !signedIn_.now() then Storage.set(SignedOutKey, "1")
     else
       Http.putIfSignedIn[A](path, next.toJson).foreach {
         case Right(Some(_)) => notice.clear()
-        case Right(None)    => signedIn_.set(false); Try(dom.window.localStorage.setItem(SignedOutKey, "1"))
+        case Right(None)    => signedIn_.set(false); Storage.set(SignedOutKey, "1")
         case Left(err)      => notice.fail(s"Not saved: $err (it's kept on this device)")
       }
 
@@ -74,6 +74,6 @@ final class UserDoc[A: JsonCodec](key: String, empty: A, path: String = "/api/me
   private def SignedOutKey = s"$key.signed-out"
 
   private def cached: Option[A] =
-    Try(Option(dom.window.localStorage.getItem(key)).flatMap(_.fromJson[A].toOption)).toOption.flatten
+    Storage.getJson[A](key)
 
-  private def keep(a: A): Unit = Try(dom.window.localStorage.setItem(key, a.toJson)): Unit
+  private def keep(a: A): Unit = Storage.setJson(key, a)

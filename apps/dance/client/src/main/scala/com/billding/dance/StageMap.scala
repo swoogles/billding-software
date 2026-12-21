@@ -1,5 +1,7 @@
 package com.billding.dance
 
+import com.billding.platform.client.Storage
+
 import com.billding.platform.client.{Button, Http, Text}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -15,8 +17,8 @@ import scala.util.Try
 object StageMap:
   private def planKey(piece: String) = s"dance.stage.$piece"
   private def meKey(piece: String)   = s"dance.stage.me.$piece"
-  private def stored(key: String) = Try(Option(dom.window.localStorage.getItem(key))).toOption.flatten
-  private def store(key: String, value: String) = Try(dom.window.localStorage.setItem(key, value)): Unit
+  private def stored(key: String) = Storage.get(key)
+  private def store(key: String, value: String) = Storage.set(key, value): Unit
 
   /** Group colours come from CSS (--group-0 to --group-4): deeper shades on light pages, brighter on dark. */
   def colour(group: Int): String = s"var(--group-${group % Groups.Max})"

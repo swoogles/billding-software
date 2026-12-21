@@ -1,5 +1,7 @@
 package co.wtf.openspaces
 
+import com.billding.platform.client.Storage
+
 import com.raquo.laminar.api.L.{*, given}
 import neotype.unwrap
 
@@ -35,12 +37,12 @@ object AppState:
 
   // Sound muted state - persisted to localStorage
   val soundMuted: Var[Boolean] = Var {
-    SafeStorage.contains("soundMuted", "true")
+    Storage.is("soundMuted", "true")
   }
 
   // Persist sound muted state to localStorage
   soundMuted.signal.foreach { muted =>
-    SafeStorage.setItem("soundMuted", muted.toString)
+    Storage.set("soundMuted", muted.toString)
   }(unsafeWindowOwner)
 
   // Topics currently showing celebration animation (cleared after animation ends)
@@ -58,19 +60,19 @@ object AppState:
 
   // Whether user has seen the swipe hint (persisted)
   val hasSeenSwipeHint: Var[Boolean] = Var {
-    SafeStorage.contains("hasSeenSwipeHint", "true")
+    Storage.is("hasSeenSwipeHint", "true")
   }
 
   // Whether to currently show the swipe hint UI
   val showSwipeHint: Var[Boolean] = Var {
-    !SafeStorage.contains("hasSeenSwipeHint", "true")
+    !Storage.is("hasSeenSwipeHint", "true")
   }
 
   /** Dismiss the swipe hint and remember it */
   def dismissSwipeHint(): Unit =
     showSwipeHint.set(false)
     hasSeenSwipeHint.set(true)
-    SafeStorage.setItem("hasSeenSwipeHint", "true")
+    Storage.set("hasSeenSwipeHint", "true")
 
   val activeDiscussion: Var[Option[Discussion]] =
     Var(None)
@@ -159,12 +161,12 @@ object AppState:
 
   // Admin mode toggle - when false, admins see the normal user view
   val adminModeEnabled: Var[Boolean] = Var(
-    SafeStorage.contains("adminModeEnabled", "true")
+    Storage.is("adminModeEnabled", "true")
   )
 
   // Persist admin mode preference
   adminModeEnabled.signal.foreach { enabled =>
-    SafeStorage.setItem("adminModeEnabled", enabled.toString)
+    Storage.set("adminModeEnabled", enabled.toString)
   }(unsafeWindowOwner)
 
   // Loading screen preview toggle (admin only)

@@ -1,5 +1,7 @@
 package com.billding.feasts
 
+import com.billding.platform.client.Storage
+
 import com.raquo.laminar.api.L.*
 import org.scalajs.dom
 import zio.json.*
@@ -16,7 +18,7 @@ object Cooking:
   private val Key = "ff-cooking"
 
   private def read(): List[Dish] =
-    Try(Option(dom.window.localStorage.getItem(Key))).toOption.flatten
+    Storage.get(Key)
       .flatMap(_.fromJson[List[Dish]].toOption)
       .getOrElse(Nil)
 
@@ -27,7 +29,7 @@ object Cooking:
 
   private def save(next: List[Dish]): Unit =
     now.set(next)
-    Try(dom.window.localStorage.setItem(Key, next.toJson))
+    Storage.setJson(Key, next)
 
   def start(id: String, title: String): Unit =
     val list = now.now()
