@@ -37,6 +37,9 @@ object OpenSpacesApp extends HostedApp {
     AppRead.native("list_lightning_talks", "Lightning talk proposals and assignments."),
     AppRead.native("list_hackathon_projects", "Projects and their members."),
   )
+  // The rest of OpenSpaces' MCP tools (proposing, voting, scheduling, find_topics, ...),
+  // reachable from the central MCP too. Each call runs on the app's own /mcp as the caller.
+  override lazy val agentTools = mcp.CentralTools(agentReads.map(_.name).toSet)
   // Attendees are developers: GitHub first (their avatar and name), Google as the fallback.
   override val preferredLogin = Some("github")
   // Its MCP server takes tokens from auth.<domain>, bound to OpenSpaces alone.

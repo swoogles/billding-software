@@ -76,7 +76,12 @@ object McpWriteSpec extends ZIOSpecDefault:
     },
     test("propose_topic adds a topic facilitated by the caller, and every open app hears of it") {
       for
-        heard   <- ZIO.serviceWithZIO[SessionService](_.serverUpdates.take(1).runHead).fork
+        // Other tests share this SessionService and broadcast too, so wait for this one's.
+        heard   <- ZIO.serviceWithZIO[SessionService](_.serverUpdates.filter {
+                     case WebSocketMessageFromServer.DiscussionActionConfirmedMessage(DiscussionActionConfirmed.AddResult(d)) =>
+                       d.topic.unwrap == "Testing with MCP"
+                     case _ => false
+                   }.take(1).runHead).fork
         _       <- ZIO.yieldNow.repeatN(20)
         json    <- call("propose_topic", Json.Obj("title" -> Json.Str("Testing with MCP")), "carol")
         message <- heard.join.timeout(5.seconds).map(_.flatten)
@@ -101,6 +106,33 @@ object McpWriteSpec extends ZIOSpecDefault:
         json <- call("vote_on_topic", Json.Obj("topicId" -> Json.Num(2), "interested" -> Json.Bool(true)), "carol")
         all  <- topics
       yield assertTrue(done(json), all(TopicId(2)).interestedParties.exists(_.voter == Person("carol")))
+    },
+    test("the central MCP offers the same tools, and a call with string arguments acts as the caller") {
+      val tools = OpenSpacesApp.agentTools.map(t => t.name -> t).toMap
+      def central(name: String, args: Map[String, String], user: String) =
+        ZIO.environmentWithZIO[OpenSpacesMcp.Env] { env =>
+          val routes = TestGate(OpenSpacesMcp.routes("https://openspaces.test").provideEnvironment(env))
+          val ctx = com.billding.platform.hosting.AppTool.Context("https://openspaces.test", req =>
+            ZIO.scoped(routes.runZIO(req.addHeader(Header.Authorization.Bearer(s"test_token_$user")))
+              .flatMap(_.body.asString)).mapError(_.toString))
+          tools(name).run(ctx, args).either
+        }
+      for
+        voted  <- central("vote_on_topic", Map("topicId" -> "2", "interested" -> "true"), "dave")
+        typo   <- central("vote_on_topic", Map("topicId" -> "two", "interested" -> "true"), "dave")
+        stolen <- central("rename_topic", Map("topicId" -> "2", "title" -> "Dave's takeover"), "dave")
+        all    <- topics
+      yield assertTrue(
+        Set("propose_topic", "vote_on_topic", "schedule_topic", "find_topics", "weather_forecast", "share_location").subsetOf(tools.keySet),
+        !tools.contains("set_chaos"), !tools.contains("live_ticket"), !tools.contains("list_topics"),
+        tools("propose_topic").writes, !tools("find_topics").writes,
+        tools("vote_on_topic").fields.find(_.name == "topicId").exists(f => !f.optional && f.example == "1"),
+        voted.exists(_.contains("\"done\":true")),
+        all(TopicId(2)).interestedParties.exists(_.voter == Person("dave")),
+        typo == Left("topicId must be a whole number."),
+        stolen.fold(_ => true, _.contains("\"done\":false")),
+        all(TopicId(2)).topic.unwrap != "Dave's takeover",
+      )
     },
     test("only the facilitator can rename a topic") {
       for
