@@ -16,7 +16,7 @@ import scala.util.Try
 /** `upstream` is what the site itself did (for the log, not the person). */
 final case class PageError(status: Int, message: String, upstream: String = "") extends Exception(message, null, false, false)
 
-/** A fetched recipe page, boiled down to what Claude needs to read. "structured" is the site's own
+/** A fetched recipe page, boiled down to what the LLM needs to read. "structured" is the site's own
   * schema.org recipe data (often there even when the page asks for a subscription); "text" is the
   * page's visible words.
   */
@@ -246,7 +246,7 @@ object RecipePage:
       .trim
       .take(MaxText)
 
-  /** Claude said the page didn't hold the whole recipe: say so in the person's terms. */
+  /** The LLM said the page didn't hold the whole recipe: say so in the person's terms. */
   def unavailableMessage(host: String, reason: String): String =
     if """(?i)sign|log ?in|subscri|paywall|member|account|join|regist|premium|paid""".r.findFirstIn(reason).isDefined then signIn(host)
     else s"Could not find the whole recipe on that $host page ($reason). $Screenshots"

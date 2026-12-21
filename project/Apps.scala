@@ -44,7 +44,7 @@ object Apps {
     * `resources/<app>/` (`app.css`), with the classes the client's `tw"…"` uses, checked against
     * that theme when the client compiles.
     *
-    * `serverDependsOn` names the platform pieces beyond the standard ones (platformClaude,
+    * `serverDependsOn` names the platform pieces beyond the standard ones (platformLlm,
     * platformMail), so which apps use them stays visible in build.sbt. `serverDependsOnApps` names
     * other apps whose servers this one calls in-process (Feasts calls List's Groceries), by app
     * name, so build.sbt needn't refer to an app defined further down.

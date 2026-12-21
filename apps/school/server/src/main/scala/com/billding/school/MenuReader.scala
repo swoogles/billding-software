@@ -1,47 +1,53 @@
 package com.billding.school
 
-import com.anthropic.models.messages.{Base64PdfSource, ContentBlockParam, DocumentBlockParam}
-import com.billding.platform.claude.{Claude, ClaudeError}
+import com.billding.platform.llm.{Llm, LlmError, Part, ReadWriter, SchemaOf}
 import zio.*
-import zio.json.*
-import zio.json.ast.Json
 
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.time.{DayOfWeek, LocalDate, YearMonth}
-import java.util.Base64
 import scala.util.Try
 
 /** A month's menu, read: its days, the note that applies to every day, and anything odd. */
 final case class ReadMenu(month: YearMonth, dailyNote: Option[String], days: List[LunchDay], warnings: List[String])
 
-/** Fetches a lunch menu PDF from the district's file host and has Claude read the calendar. */
-final class MenuReader(claude: Claude):
+/** One square of the menu's calendar, as the LLM reads it. */
+final case class MenuSquare(
+  day: Int,
+  items: List[String] = Nil,
+  vegetarian: Boolean = false,
+  allergens: List[String] = Nil,
+  noSchool: Boolean = false,
+  note: Option[String] = None,
+) derives SchemaOf, ReadWriter
+
+/** The LLM's reading of a month's menu, before it's checked against the calendar. */
+final case class MenuReply(month: String, dailyNote: Option[String] = None, days: List[MenuSquare] = Nil) derives SchemaOf, ReadWriter
+
+/** Fetches a lunch menu PDF from the district's file host and has the LLM read the calendar. */
+final class MenuReader(llm: Llm):
   import MenuReader.*
 
-  def fetch(link: String): IO[ClaudeError, (String, Array[Byte])] =
+  def fetch(link: String): IO[LlmError, (String, Array[Byte])] =
     for
-      uri   <- ZIO.fromEither(checkLink(link)).mapError(ClaudeError(400, _))
+      uri   <- ZIO.fromEither(checkLink(link)).mapError(LlmError(400, _))
       res   <- ZIO.attemptBlockingInterrupt(
                  http.send(
                    HttpRequest.newBuilder(uri).timeout(java.time.Duration.ofSeconds(20)).header("User-Agent", "BilldingSoftware-School/1").GET().build(),
                    HttpResponse.BodyHandlers.ofInputStream(),
                  )
-               ).mapError(_ => ClaudeError(502, "Could not download that menu. Check the link and try again."))
+               ).mapError(_ => LlmError(502, "Could not download that menu. Check the link and try again."))
       bytes <- ZIO.attemptBlocking { val in = res.body(); try in.readNBytes(MaxPdfBytes + 1) finally in.close() }
-                 .mapError(_ => ClaudeError(502, "The menu download was cut off. Try again."))
-      _     <- ZIO.fail(ClaudeError(422, s"The school's site answered ${res.statusCode()} for that link. It may have changed; copy it again from the menu page."))
+                 .mapError(_ => LlmError(502, "The menu download was cut off. Try again."))
+      _     <- ZIO.fail(LlmError(422, s"The school's site answered ${res.statusCode()} for that link. It may have changed; copy it again from the menu page."))
                  .unless(res.statusCode() == 200)
-      _     <- ZIO.fail(ClaudeError(422, "That file is too big to be a lunch menu.")).when(bytes.length > MaxPdfBytes)
-      _     <- ZIO.fail(ClaudeError(422, "That link isn't a PDF. Use the link to the CBCS menu itself.")).unless(bytes.startsWith("%PDF".getBytes))
+      _     <- ZIO.fail(LlmError(422, "That file is too big to be a lunch menu.")).when(bytes.length > MaxPdfBytes)
+      _     <- ZIO.fail(LlmError(422, "That link isn't a PDF. Use the link to the CBCS menu itself.")).unless(bytes.startsWith("%PDF".getBytes))
     yield (uri.toString, bytes)
 
-  def read(pdf: Array[Byte], by: String): IO[ClaudeError, ReadMenu] =
-    val document = ContentBlockParam.ofDocument(
-      DocumentBlockParam.builder().source(Base64PdfSource.builder().data(Base64.getEncoder.encodeToString(pdf)).build()).build()
-    )
-    claude.ask(List(document, Claude.text(Prompt)), "school-menu", s"lunch menu PDF (${pdf.length / 1024} KB)", by)
-      .flatMap(reply => ZIO.fromEither(parse(reply)).mapError(problem => ClaudeError(502, s"$problem Try again, or check the PDF is a lunch menu.")))
+  def read(pdf: Array[Byte], by: String): IO[LlmError, ReadMenu] =
+    llm.extract[MenuReply](List(Part.Pdf(pdf), Part.Text(Prompt)), "school-menu", s"lunch menu PDF (${pdf.length / 1024} KB)", by)
+      .flatMap(reply => ZIO.fromEither(check(reply)).mapError(problem => LlmError(502, s"$problem Try again, or check the PDF is a lunch menu.")))
 
 object MenuReader:
   /** The district's menus page (behind a bot check, so people open it, not the server). */
@@ -67,7 +73,7 @@ object MenuReader:
 
   val Prompt: String = """This PDF is a school's lunch menu for one month, laid out as a calendar: one square per weekday, with the day of the month in the square's corner and that day's lunch inside it.
 
-Reply with only a JSON code block, in exactly this shape:
+Reply with JSON in exactly this shape:
 
 {
   "month": "2026-12",
@@ -88,64 +94,41 @@ Rules:
 - "dailyNote" is what the menu says applies every day, if anything. Leave out notices about applications, contacts and equal opportunity.
 - Skip squares with no day number, pictures, and the legend."""
 
-  private def str(j: Option[Json]): String = j match
-    case Some(Json.Str(s)) => s.trim
-    case _                 => ""
-
-  private def strings(j: Option[Json]): List[String] = j match
-    case Some(Json.Arr(items)) => items.toList.collect { case Json.Str(s) if s.trim.nonEmpty => s.trim }
-    case _                     => Nil
-
-  private def bool(j: Option[Json]) = j.contains(Json.Bool(true))
-
-  /** Claude's reply, checked: every day is a real weekday of the stated month, each once. */
+  /** A reply as text (a JSON code block, say), read and checked. */
   def parse(reply: String): Either[String, ReadMenu] =
-    val start = reply.indexOf('{')
-    val end   = reply.lastIndexOf('}')
-    val json  = Option.when(start >= 0 && end > start)(reply.substring(start, end + 1)).flatMap(_.fromJson[Json].toOption)
-    json match
-      case Some(Json.Obj(top)) =>
-        val data = top.toMap
-        Try(YearMonth.parse(str(data.get("month")))).toOption match
-          case None => Left("Couldn't tell which month the menu is for.")
-          case Some(month) =>
-            val warnings = List.newBuilder[String]
-            val days = (data.get("days") match
-              case Some(Json.Arr(items)) => items.toList
-              case _                     => Nil
-            ).flatMap { raw =>
-              val f = raw match
-                case Json.Obj(fields) => fields.toMap
-                case _                => Map.empty[String, Json]
-              val n = f.get("day") match
-                case Some(Json.Num(v)) => Some(v.intValue)
-                case Some(Json.Str(s)) => s.trim.toIntOption
-                case _                 => None
-              n.flatMap(d => Try(month.atDay(d)).toOption) match
-                case None =>
-                  warnings += s"Skipped a square with day ${n.fold("?")(_.toString)}, which isn't in ${month}."
-                  None
-                case Some(date) if date.getDayOfWeek == DayOfWeek.SATURDAY || date.getDayOfWeek == DayOfWeek.SUNDAY =>
-                  warnings += s"Skipped $date, a weekend."
-                  None
-                case Some(date) =>
-                  val items    = strings(f.get("items"))
-                  val noSchool = bool(f.get("noSchool")) || items.isEmpty
-                  Some(LunchDay(
-                    date = date.toString,
-                    noSchool = noSchool,
-                    items = if noSchool then Nil else items,
-                    vegetarian = !noSchool && bool(f.get("vegetarian")),
-                    allergens = if noSchool then Nil else strings(f.get("allergens")).map(_.toLowerCase).distinct,
-                    note = Option(str(f.get("note"))).filter(_.nonEmpty),
-                  ))
-            }
-            val byDate = days.groupBy(_.date)
-            byDate.collect { case (d, twice) if twice.size > 1 => d }.toList.sorted.foreach(d => warnings += s"$d appeared twice; kept the first.")
-            val unique = days.distinctBy(_.date).sortBy(_.date)
-            val weekdays = (1 to month.lengthOfMonth).map(month.atDay).filterNot(d => d.getDayOfWeek == DayOfWeek.SATURDAY || d.getDayOfWeek == DayOfWeek.SUNDAY)
-            val missing  = weekdays.map(_.toString).filterNot(byDate.contains)
-            if missing.nonEmpty then warnings += s"Nothing was read for ${missing.mkString(", ")}."
-            if unique.forall(_.noSchool) then Left("No lunches were found on that menu.")
-            else Right(ReadMenu(month, Option(str(data.get("dailyNote"))).filter(_.nonEmpty), unique, warnings.result()))
-      case _ => Left("Claude's reply wasn't a menu.")
+    Llm.read[MenuReply](reply).left.map(_ => "The reply wasn't a menu.").flatMap(check)
+
+  /** The LLM's reading, checked: every day is a real weekday of the stated month, each once. */
+  def check(reply: MenuReply): Either[String, ReadMenu] =
+    Try(YearMonth.parse(reply.month.trim)).toOption match
+      case None => Left("Couldn't tell which month the menu is for.")
+      case Some(month) =>
+        val warnings = List.newBuilder[String]
+        val days = reply.days.flatMap { square =>
+          Try(month.atDay(square.day)).toOption match
+            case None =>
+              warnings += s"Skipped a square with day ${square.day}, which isn't in ${month}."
+              None
+            case Some(date) if date.getDayOfWeek == DayOfWeek.SATURDAY || date.getDayOfWeek == DayOfWeek.SUNDAY =>
+              warnings += s"Skipped $date, a weekend."
+              None
+            case Some(date) =>
+              val items    = square.items.map(_.trim).filter(_.nonEmpty)
+              val noSchool = square.noSchool || items.isEmpty
+              Some(LunchDay(
+                date = date.toString,
+                noSchool = noSchool,
+                items = if noSchool then Nil else items,
+                vegetarian = !noSchool && square.vegetarian,
+                allergens = if noSchool then Nil else square.allergens.map(_.trim.toLowerCase).filter(_.nonEmpty).distinct,
+                note = square.note.map(_.trim).filter(_.nonEmpty),
+              ))
+        }
+        val byDate = days.groupBy(_.date)
+        byDate.collect { case (d, twice) if twice.size > 1 => d }.toList.sorted.foreach(d => warnings += s"$d appeared twice; kept the first.")
+        val unique   = days.distinctBy(_.date).sortBy(_.date)
+        val weekdays = (1 to month.lengthOfMonth).map(month.atDay).filterNot(d => d.getDayOfWeek == DayOfWeek.SATURDAY || d.getDayOfWeek == DayOfWeek.SUNDAY)
+        val missing  = weekdays.map(_.toString).filterNot(byDate.contains)
+        if missing.nonEmpty then warnings += s"Nothing was read for ${missing.mkString(", ")}."
+        if unique.forall(_.noSchool) then Left("No lunches were found on that menu.")
+        else Right(ReadMenu(month, reply.dailyNote.map(_.trim).filter(_.nonEmpty), unique, warnings.result()))

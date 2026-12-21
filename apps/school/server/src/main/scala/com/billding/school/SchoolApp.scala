@@ -1,6 +1,6 @@
 package com.billding.school
 
-import com.billding.platform.claude.{Claude, ClaudeError, claude}
+import com.billding.platform.llm.{LlmError, Need, Tier, llm}
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
 import com.billding.platform.hosting.Requests.*
@@ -43,9 +43,9 @@ object SchoolApp extends HostedApp:
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
-      claude   <- context.claude("Reading lunch menus")
+      llm      <- context.llm("Reading lunch menus", Tier.Cheap, Set(Need.Pdfs))
       pool     <- context.database(Schema)
-    yield Api(MenuStore(pool), claude.map(MenuReader(_))).routes
+    yield Api(MenuStore(pool), llm.map(MenuReader(_))).routes
 
 final class Api(store: MenuStore, reader: Option[MenuReader]):
   import SchoolApp.web
@@ -62,7 +62,7 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
   private final case class AddMenu(url: String)
   private given JsonDecoder[AddMenu] = DeriveJsonDecoder.gen
 
-  /** A month's menu from its link: downloaded, read by Claude, checked, saved. */
+  /** A month's menu from its link: downloaded, read by the LLM, checked, saved. */
   private def addMenu(request: Request): Task[Response] =
     reader match
       case None => refuse(Status.ServiceUnavailable, "Reading menus is not set up on the server yet.")
@@ -74,7 +74,7 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
               fetched     <- r.fetch(url)
               (link, pdf)  = fetched
               menu        <- r.read(pdf, by)
-              _           <- store.save(menu, link, pdf, by).mapError(e => ClaudeError(500, "Read it, but couldn't save it. Try again."))
+              _           <- store.save(menu, link, pdf, by).mapError(e => LlmError(500, "Read it, but couldn't save it. Try again."))
               _           <- ZIO.logInfo(s"Lunch menu for ${menu.month} saved: ${menu.days.size} days, ${menu.warnings.size} warning(s)") @@
                                ZIOAspect.annotated("stage" -> "school-menu", "warnings" -> menu.warnings.mkString(" | "))
             yield MenuRead(menu.month.toString, menu.days.count(!_.noSchool), menu.days.count(_.noSchool), menu.warnings))

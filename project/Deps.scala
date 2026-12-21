@@ -34,7 +34,7 @@ object Deps {
     val flyway       = "10.21.0"
     val playwright   = "1.49.0"
     val angusMail    = "2.0.5"
-    val anthropic    = "3.17.0"
+    val llm4s        = "1.1.0"
     val jsoup        = "1.24.1"
     val pdfbox       = "3.0.8"
     val squants      = "1.8.3"
@@ -76,8 +76,11 @@ object Deps {
 
   val playwright = "com.microsoft.playwright" % "playwright" % V.playwright
 
-  /** The official Claude SDK, for reading recipes in Family Feasts. */
-  val anthropic = "com.anthropic" % "anthropic-java" % V.anthropic
+  /** llm4s: one client for every LLM vendor (platform/llm). Add a vendor's module to add the vendor. */
+  val llm4sCore      = "org.llm4s" %% "llm4s-core"              % V.llm4s
+  val llm4sAnthropic = "org.llm4s" %% "llm4s-anthropic"         % V.llm4s
+  /** Typed replies: `derives SchemaOf` on a case class becomes the JSON schema the model must answer in. */
+  val llm4sSchema    = "org.llm4s" %% "llm4s-schema-derivation" % V.llm4s
 
   /** Physical quantities with units (Embouteillage's speeds, distances and times). */
   val squants = "org.typelevel" %% "squants" % V.squants

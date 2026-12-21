@@ -19,10 +19,11 @@ lazy val platformDb = (project in file("platform/db"))
   .dependsOn(platformHosting)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.postgres, Deps.hikari, Deps.flyway, Deps.flywayPostgres))
 
-// Claude for any app: the official SDK, configured from ANTHROPIC_API_KEY, with logging.
-lazy val platformClaude = (project in file("platform/claude"))
+// An LLM for any app, by tier (cheap or smart) rather than by vendor: llm4s underneath, the
+// provider and models from the environment (LLM_PROVIDER, LLM_MODEL_*), with logging.
+lazy val platformLlm = (project in file("platform/llm"))
   .dependsOn(platformHosting)
-  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.anthropic))
+  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.llm4sCore, Deps.llm4sAnthropic, Deps.llm4sSchema))
 
 // Installable apps: each app's manifest, offline service worker and icons, from a few facts.
 lazy val platformPwa = (project in file("platform/pwa"))
@@ -81,13 +82,13 @@ lazy val sayings = Apps.fullStack("sayings")
 // recipe's groceries on List's Groceries in-process (listServer, by name: `list` is defined below
 // and depends on feasts.shared, so naming the lazy val here would be a cycle).
 lazy val feasts = Apps.fullStack("feasts",
-  serverDependsOn = Seq(platformClaude),
+  serverDependsOn = Seq(platformLlm),
   serverDependsOnApps = Seq("list"),
   serverSettings = Seq(libraryDependencies += Deps.jsoup),
 )
 
 // School: what's for lunch, which Claude reads from the district's monthly menu PDF.
-lazy val school = Apps.fullStack("school", serverDependsOn = Seq(platformClaude))
+lazy val school = Apps.fullStack("school", serverDependsOn = Seq(platformLlm))
 
 // cb-bus: the unofficial Crested Butte RTA bus schedule and trip planner, all in the browser from
 // a bundled timetable and usable offline; MCP reads the same timetable on the server.

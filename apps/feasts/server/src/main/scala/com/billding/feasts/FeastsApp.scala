@@ -1,6 +1,6 @@
 package com.billding.feasts
 
-import com.billding.platform.claude.{Claude, ClaudeError, claude}
+import com.billding.platform.llm.{LlmError, Need, Tier, llm}
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, SignedInUser}
 import com.billding.list.Groceries
@@ -41,14 +41,14 @@ object FeastsApp extends HostedApp:
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
-      reader   <- context.claude("Recipe import").map(_.map(ClaudeReader(_)))
+      reader   <- context.llm("Recipe import", Tier.Cheap, Set(Need.Images, Need.Pdfs)).map(_.map(RecipeReader(_)))
       pool     <- context.database(Schema)
     yield Api(RecipeStore(pool), reader, Groceries.running()).routes
 
 /** The pages (one client-side app) and the recipe API. `groceries` is List's Groceries, called
   * in-process (both apps run in one host), or None when List isn't running.
   */
-final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None, groceries: UIO[Option[Groceries]] = ZIO.none):
+final class Api(store: RecipeStore, reader: Option[RecipeReader] = None, groceries: UIO[Option[Groceries]] = ZIO.none):
   import FeastsApp.web
 
   /** What the phone sends to import: a link, or photos of the pages. */
@@ -56,11 +56,11 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None, groceri
   private given JsonDecoder[RecipePhoto]   = DeriveJsonDecoder.gen
   private given JsonDecoder[ImportRequest] = DeriveJsonDecoder.gen
 
-  /** Claude's reading of a recipe, as text the phone parses; or what went wrong, in plain words. */
+  /** The LLM's reading of a recipe, as text the phone parses; or what went wrong, in plain words. */
   private def importRecipe(request: Request): Task[Response] =
     reader match
       case None => ZIO.succeed(error(Status.ServiceUnavailable, "Recipe import is not set up on the server yet."))
-      case Some(claude) =>
+      case Some(reader) =>
         request.body.asString.map(_.fromJson[ImportRequest]).flatMap {
           case Right(ImportRequest(Some(url), _)) =>
             RecipePage.load(url)
@@ -68,13 +68,13 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None, groceri
                 ZIO.logWarning(s"Recipe link refused: ${e.message}") @@
                   ZIOAspect.annotated("stage" -> "feasts-import-page", "upstream" -> e.upstream, "link" -> url.take(300))
               )
-              .mapError(e => ClaudeError(e.status, e.message))
-              .flatMap(page => claude.readPage(page, who(request)))
+              .mapError(e => LlmError(e.status, e.message))
+              .flatMap(page => reader.readPage(page, who(request)))
               .fold(e => error(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
           case Right(ImportRequest(None, Some(photos))) =>
-            claude.readPhotos(photos, who(request))
+            reader.readPhotos(photos, who(request))
               .fold(e => error(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
-          case _ => ZIO.succeed(error(Status.BadRequest, s"Send a link, or between 1 and ${ClaudeReader.MaxPhotos} photos."))
+          case _ => ZIO.succeed(error(Status.BadRequest, s"Send a link, or between 1 and ${RecipeReader.MaxPhotos} photos."))
         }
 
   private val page = handler(web.page)
