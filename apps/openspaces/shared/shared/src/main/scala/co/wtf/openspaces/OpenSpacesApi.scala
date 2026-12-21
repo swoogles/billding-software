@@ -70,7 +70,6 @@ case class ConfirmedActionsResponse(
 object RandomActionApi {
   val ticketGet =
     Endpoint(RoutePattern.GET / "ticket")
-      .header[String]("Authorization")
       .out[Ticket]
 
   val versionGet =
@@ -105,17 +104,14 @@ object RandomActionApi {
 
   val runScheduling =
     Endpoint(RoutePattern.POST / "api" / "admin" / "schedule")
-      .header[String]("Authorization")
       .out[ScheduleResult]
 
   val clearSchedule =
     Endpoint(RoutePattern.POST / "api" / "admin" / "schedule" / "clear")
-      .header[String]("Authorization")
       .out[ClearScheduleResult]
 
   val reloadState =
     Endpoint(RoutePattern.POST / "api" / "admin" / "state" / "reload")
-      .header[String]("Authorization")
       .out[ReloadStateResult]
 
   val hackathonChaosGet =
@@ -134,7 +130,6 @@ object RandomActionApi {
   val authStatusGet =
     Endpoint(RoutePattern.GET / "api" / "auth" / "status")
       .query[String](HttpCodec.query[String]("username"))
-      .header[String]("Authorization")
       .out[AuthStatusResponse]
 
   val adminTopicsGet =
@@ -177,13 +172,9 @@ object RandomActionApi {
     )
 }
 
-/** @param accessToken ignored by the server, which takes identity from central sign-in (the app
-  *                    session cookie travels with every call). Kept until the endpoints drop
-  *                    their Authorization header.
-  */
+/** Identity comes from central sign-in: the app session cookie travels with every call. */
 case class RandomActionClient(
 executor: EndpointExecutor[Any, Unit, zio.Scope],
-accessToken: () => String = () => "",
 ) {
 
   import zio._
@@ -202,12 +193,8 @@ accessToken: () => String = () => "",
   def randomScheduleStatus: Future[ActiveStatus] =
     futureDumb(RandomActionApi.randomScheduleGet.apply(()))
   
-  def ticket(accessToken: String): Future[Ticket] =
-    futureDumb(
-      RandomActionApi.ticketGet.apply(
-        s"Bearer $accessToken",
-      )
-    )
+  def ticket: Future[Ticket] =
+    futureDumb(RandomActionApi.ticketGet.apply(()))
 
   private def futureDumb[P, I, E, O, A <: AuthType](
   invocation: Invocation[P, I, ZNothing, O, zio.http.endpoint.AuthType.None.type]
@@ -222,8 +209,6 @@ accessToken: () => String = () => "",
   }
   }
     
-  private def bearer: String = s"Bearer ${accessToken()}"
-
   def  randomScheduleActionToggle: Future[ActiveStatus] = {
     futureDumb(RandomActionApi.randomScheduleToggle.apply(()))
   }
@@ -235,13 +220,13 @@ accessToken: () => String = () => "",
     futureDumb(RandomActionApi.deleteAllRandomUsersRecords.apply(()))
 
   def runScheduling: Future[ScheduleResult] =
-    futureDumb(RandomActionApi.runScheduling.apply(bearer))
+    futureDumb(RandomActionApi.runScheduling.apply(()))
 
   def clearSchedule: Future[ClearScheduleResult] =
-    futureDumb(RandomActionApi.clearSchedule.apply(bearer))
+    futureDumb(RandomActionApi.clearSchedule.apply(()))
 
   def reloadState: Future[ReloadStateResult] =
-    futureDumb(RandomActionApi.reloadState.apply(bearer))
+    futureDumb(RandomActionApi.reloadState.apply(()))
 
   def hackathonChaosStatus: Future[ActiveStatus] =
     futureDumb(RandomActionApi.hackathonChaosGet.apply(()))
@@ -250,7 +235,7 @@ accessToken: () => String = () => "",
     futureDumb(RandomActionApi.hackathonChaosToggle.apply(()))
 
   def authStatus(username: String): Future[AuthStatusResponse] =
-    futureDumb(RandomActionApi.authStatusGet.apply((username, bearer)))
+    futureDumb(RandomActionApi.authStatusGet.apply(username))
 
   def adminTopics(adminUsername: String): Future[AdminTopicsResponse] =
     futureDumb(RandomActionApi.adminTopicsGet.apply(adminUsername))

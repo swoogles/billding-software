@@ -54,7 +54,7 @@ object AuthService:
     * load goes through central sign-in. At most once a minute, so a server error can't loop.
     */
   def fetchTicketAsync(randomActionClient: RandomActionClient): Future[Ticket] =
-    randomActionClient.ticket("").recoverWith { case error =>
+    randomActionClient.ticket.recoverWith { case error =>
       val now  = System.currentTimeMillis()
       val last = scala.util.Try(dom.window.sessionStorage.getItem("ticketReloadAt").toLong).getOrElse(0L)
       if now - last > 60 * 1000 then

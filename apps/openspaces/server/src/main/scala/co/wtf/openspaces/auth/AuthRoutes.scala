@@ -19,7 +19,7 @@ case class AuthRoutes(
 
   val routes: Routes[Any, Response] =
     Routes(
-      authStatusGet.implement { case (username, _) =>
+      authStatusGet.implement { username =>
         for
           userOpt <- userRepository.findByUsername(username).orDie
           // Only the verified caller counts: a username in the query proves nothing.
