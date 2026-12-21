@@ -298,9 +298,12 @@ object Main:
       ),
       Field("Bus from", stopPicker(s.busStops, c.busFrom, v => save(c.copy(busFrom = v)))),
       Field("Bus to", stopPicker(s.busStops, c.busTo, v => save(c.copy(busTo = v)))),
+      Field("And to", stopPicker(s.busStops, c.busAlsoTo, v => save(c.copy(busAlsoTo = v)), none = Some("Nowhere else")),
+        "The other way from the same stop, so both show side by side."),
     )
 
-  private def stopPicker(stops: List[String], current: String, set: String => Unit): HtmlElement =
+  private def stopPicker(stops: List[String], current: String, set: String => Unit, none: Option[String] = None): HtmlElement =
     select(onChange.mapToValue --> set,
-      (if stops.contains(current) then Nil else List(option(value := current, selected := true, current))) ++
+      none.toList.map(n => option(value := "", selected := current.isEmpty, n)) ++
+        (if stops.contains(current) || current.isEmpty then Nil else List(option(value := current, selected := true, current))) ++
         stops.map(st => option(value := st, selected := st == current, st)))

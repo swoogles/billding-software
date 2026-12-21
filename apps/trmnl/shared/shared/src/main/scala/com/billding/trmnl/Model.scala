@@ -6,7 +6,7 @@ import zio.json.*
 enum Screen(val id: String, val title: String, val blurb: String):
   case Glance    extends Screen("glance", "Family glance", "Lunch, the next bus, dance and groceries, on one screen")
   case Groceries extends Screen("groceries", "Groceries", "What's still to buy, from the List app")
-  case Bus       extends Screen("bus", "Next bus", "The next few buses between your two stops")
+  case Bus       extends Screen("bus", "Next bus", "The next few buses from your stop, each way")
   case Fun       extends Screen("fun", "Fun", "A saying from Sayings or a recipe from Feasts, taking turns")
   case Message   extends Screen("message", "Message", "Your quick message or photo")
 
@@ -34,8 +34,10 @@ final case class Message(text: String = "", photo: Boolean = false, by: String =
 final case class Lineup(
   playlist: List[Slot] = Lineup.DefaultPlaylist,
   refreshMinutes: Int = 15,
-  busFrom: String = "Four Way",
-  busTo: String = "Mountaineer Square",
+  busFrom: String = "Riverbend (Flag Stop)",
+  busTo: String = "Eleventh & Virginia",
+  /** A second destination from the same stop, usually the other direction; empty for none. */
+  busAlsoTo: String = "4-way (To Mountain)",
   pin: Option[Pin] = None,
   message: Option[Message] = None,
   button: String = Lineup.DefaultButton,
@@ -71,7 +73,7 @@ object Lineup:
     else if slots.exists(s => s.days.isEmpty || !s.days.subsetOf(Slot.EveryDay)) then Left("Each screen needs at least one day.")
     else if in.busFrom.trim.isEmpty || in.busTo.trim.isEmpty then Left("Pick both bus stops.")
     else if !ButtonChoices.exists(_._1 == in.button) then Left("Pick one of the offered button actions.")
-    else Right(in.copy(playlist = slots, busFrom = in.busFrom.trim, busTo = in.busTo.trim))
+    else Right(in.copy(playlist = slots, busFrom = in.busFrom.trim, busTo = in.busTo.trim, busAlsoTo = in.busAlsoTo.trim))
 
 /** A display, as the page shows it. `claimed` is false until someone in the family takes it. */
 final case class DeviceView(

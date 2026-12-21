@@ -192,7 +192,7 @@ object TrmnlSpec extends ZIOSpecDefault:
         checkPicture("glance", Draw.glance(Content.Glance(
           "Monday, December 21",
           Some(Content.Lunch("Today", List("Chicken tenders", "Mashed potatoes", "Green beans", "Apple slices"), false, None)),
-          Some(Content.Bus("Four Way", "Mountaineer Square", List("7:15 AM" -> 12, "7:45 AM" -> 42, "8:15 AM" -> 72))),
+          List(Content.Bus("Riverbend", "Eleventh & Virginia", List("7:15 AM" -> 12, "7:45 AM" -> 42)), Content.Bus("Riverbend", "4-way", List("10:59 AM" -> 3, "11:29 AM" -> 33))),
           Content.Dance(Some(("Uprising rehearsal", "Sun Dec 28, 5:30 PM", "Gunnison Arts Center")), Some("Move the Butte", 54L)),
           Some(Content.Groceries(List("Produce" -> List("Bananas", "Yellow onion (2)", "Spinach"), "Dairy" -> List("Milk (1 gal)", "Butter")))),
         )))
@@ -202,7 +202,7 @@ object TrmnlSpec extends ZIOSpecDefault:
         checkPicture("glance-calendar", Draw.glance(Content.Glance(
           "Monday, December 21",
           Some(Content.Lunch("Today", List("Chicken tenders", "Mashed potatoes", "Green beans", "Apple slices"), false, None)),
-          Some(Content.Bus("Four Way", "Mountaineer Square", List("7:15 AM" -> 12, "7:45 AM" -> 42, "8:15 AM" -> 72))),
+          List(Content.Bus("Riverbend", "Eleventh & Virginia", List("7:15 AM" -> 12, "7:45 AM" -> 42)), Content.Bus("Riverbend", "4-way", List("10:59 AM" -> 3, "11:29 AM" -> 33))),
           Content.Dance(Some(("Uprising rehearsal", "Sun Dec 28, 5:30 PM", "Gunnison Arts Center")), Some("Move the Butte", 54L)),
           Some(Content.Groceries(List("Produce" -> List("Bananas", "Yellow onion (2)", "Spinach"), "Dairy" -> List("Milk (1 gal)", "Butter")))),
           Some(cal),
@@ -210,22 +210,28 @@ object TrmnlSpec extends ZIOSpecDefault:
       },
       test("a busy calendar runs out of room gracefully") {
         val busy = Content.Calendar((0 until 5).toList.map(d => s"Day $d" -> (0 until 4).toList.map(i => s"${i + 8}a" -> s"Something with a fairly long name number $i")))
-        checkPicture("glance-calendar-busy", Draw.glance(Content.Glance("Monday, December 21", None, None, Content.Dance(None, None), None, Some(busy))))
+        checkPicture("glance-calendar-busy", Draw.glance(Content.Glance("Monday, December 21", None, Nil, Content.Dance(None, None), None, Some(busy))))
       },
       test("drawn for a TRMNL X: same layout, scaled up sharp, centred") {
         val img = Draw.sized(Some((1872, 1404)))(Draw.claim("A4PMEN", "trmnl.example.com"))
         checkPictureX("claim-x", img)
       },
       test("the glance with nothing to show") {
-        checkPicture("glance-empty", Draw.glance(Content.Glance("Saturday, July 4", None, None, Content.Dance(None, None), None)))
+        checkPicture("glance-empty", Draw.glance(Content.Glance("Saturday, July 4", None, Nil, Content.Dance(None, None), None)))
       },
       test("groceries, more than fit") {
         val sections = List("Produce", "Dairy", "Bakery", "Pantry", "Frozen", "Household").map(s => s -> (1 to 9).map(i => s"$s item number $i").toList)
         checkPicture("groceries", Draw.groceries(Some(Content.Groceries(sections)), "Monday, December 21"))
       },
       test("the next bus") {
-        checkPicture("bus", Draw.bus(Some(Content.Bus("Four Way", "Mountaineer Square",
+        checkPicture("bus", Draw.bus(List(Content.Bus("Four Way", "Mountaineer Square",
           List("7:15 AM" -> 12, "7:45 AM" -> 42, "8:15 AM" -> 72, "8:45 AM" -> 102, "9:15 AM" -> 132, "9:45 AM" -> 162))), "Monday, December 21"))
+      },
+      test("the next bus each way") {
+        checkPicture("bus-both", Draw.bus(List(
+          Content.Bus("Riverbend", "Eleventh & Virginia", List("12:05 PM" -> 7, "1:05 PM" -> 67, "2:05 PM" -> 127, "3:05 PM" -> 187)),
+          Content.Bus("Riverbend", "4-way", List("11:14 AM" -> 16, "12:14 PM" -> 76, "1:14 PM" -> 136, "2:14 PM" -> 196)),
+        ), "Monday, December 21"))
       },
       test("a saying and a recipe") {
         for
@@ -281,8 +287,14 @@ object TrmnlSpec extends ZIOSpecDefault:
     ),
     test("the bus screen reads cb-bus's timetable") {
       val s = Screens(null, Base)
-      val b = s.bus(Lineup(), at(21, 7))
-      assertTrue(b.exists(_.trips.nonEmpty), b.exists(_.trips.head._2 >= 0), s.clock(0) == "12:00 AM", s.clock(13 * 60 + 5) == "1:05 PM")
+      val both = s.bus(Lineup(), at(21, 7)) // Riverbend, south to Eleventh & Virginia and north to 4-way
+      val one = s.bus(Lineup(busAlsoTo = ""), at(21, 7))
+      assertTrue(
+        both.map(_.to) == List("Eleventh & Virginia", "4-way"), both.forall(_.from == "Riverbend"),
+        both.forall(b => b.trips.nonEmpty && b.trips.head._2 >= 0),
+        one.map(_.to) == List("Eleventh & Virginia"),
+        s.clock(0) == "12:00 AM", s.clock(13 * 60 + 5) == "1:05 PM",
+      )
     },
     test("a display sets up, shows its claim code, is claimed, then shows screens") {
       ZIO.scoped(TestDatabase.pool(TrmnlApp.Schema).flatMap(TrmnlApp.build(_, Base)).flatMap { r =>
@@ -337,6 +349,7 @@ object TrmnlSpec extends ZIOSpecDefault:
         val as = Some("ana@example.com")
         for
           bad     <- call(r, Method.PUT, "/api/config", as, Lineup(busFrom = "Nowhere").toJson)
+          badAlso <- call(r, Method.PUT, "/api/config", as, Lineup(busAlsoTo = "Nowhere").toJson)
           good    <- call(r, Method.PUT, "/api/config", as, Lineup(refreshMinutes = 30, playlist = List(Slot("fun"), Slot("glance"))).toJson)
           hour    <- call(r, Method.POST, "/api/show", as, ShowNow("groceries", "hour").toJson)
           cleared <- call(r, Method.DELETE, "/api/show", as)
@@ -352,7 +365,7 @@ object TrmnlSpec extends ZIOSpecDefault:
         yield
           def settings(c: Chunk[Byte]) = text(c).fromJson[Lineup].toOption.get
           assertTrue(
-            bad._1 == Status.BadRequest,
+            bad._1 == Status.BadRequest, badAlso._1 == Status.BadRequest,
             good._1 == Status.Ok, settings(good._2).refreshMinutes == 30,
             settings(hour._2).pin.exists(p => p.screen == "groceries" && p.until.isDefined),
             settings(cleared._2).pin.isEmpty,

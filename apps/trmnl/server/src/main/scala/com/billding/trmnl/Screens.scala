@@ -93,9 +93,12 @@ final class Screens(store: TrmnlStore, publicUrl: String):
       })
     }
 
-  def bus(config: Lineup, t: ZonedDateTime): Option[Content.Bus] =
-    CbBusTools.upcoming(config.busFrom, config.busTo, t, 6).toOption
-      .map(u => Content.Bus(u.from, u.to, u.trips.map(tr => clock(tr.departs) -> tr.inMinutes)))
+  /** The next buses from the household's stop to each destination it picked (one or both ways). */
+  def bus(config: Lineup, t: ZonedDateTime): List[Content.Bus] =
+    (config.busTo :: List(config.busAlsoTo).filter(_.nonEmpty)).distinct.flatMap { to =>
+      CbBusTools.upcoming(config.busFrom, to, t, 6).toOption
+        .map(u => Content.Bus(Content.Bus.short(u.from), Content.Bus.short(u.to), u.trips.map(tr => clock(tr.departs) -> tr.inMinutes)))
+    }
 
   def dance(t: ZonedDateTime): Content.Dance =
     val ahead = Butte.events.filter(e => OffsetDateTime.parse(e.start).toInstant.isAfter(t.toInstant)).sortBy(e => OffsetDateTime.parse(e.start).toInstant)

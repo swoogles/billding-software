@@ -182,7 +182,8 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
       now  <- store.config
       // The page sends the rotation and choices; the pin and message are changed by their own routes.
       c    <- ZIO.fromEither(Lineup.check(in.copy(pin = now.pin, message = now.message))).catchAll(refuse(Status.BadRequest, _))
-      _    <- refuse(Status.BadRequest, "Those aren't stops on the bus timetable.").when(CbBusTools.upcoming(c.busFrom, c.busTo, java.time.ZonedDateTime.now(Zone), 1).isLeft)
+      _    <- refuse(Status.BadRequest, "Those aren't stops on the bus timetable.").when(
+                (c.busTo :: List(c.busAlsoTo).filter(_.nonEmpty)).exists(to => CbBusTools.upcoming(c.busFrom, to, java.time.ZonedDateTime.now(Zone), 1).isLeft))
       _    <- store.saveConfig(c, by)
     yield ok(c)
 

@@ -10,6 +10,9 @@ import scala.util.Try
 object Content:
   final case class Lunch(day: String, items: List[String], noSchool: Boolean, note: Option[String])
   final case class Bus(from: String, to: String, trips: List[(String, Int)])
+  object Bus:
+    /** A stop's name for the screen, without the timetable's notes: "4-way (To Mountain)" is "4-way". */
+    def short(stop: String): String = stop.replaceAll("\\s*\\([^)]*\\)", "").trim
   final case class Dance(next: Option[(String, String, String)], show: Option[(String, Long)])
   final case class Groceries(sections: List[(String, List[String])]):
     def count: Int = sections.map(_._2.size).sum
@@ -20,7 +23,7 @@ object Content:
   /** The coming days that have something on them: each day's label, then (time, title) per event. */
   final case class Calendar(days: List[(String, List[(String, String)])])
   /** `calendar` is None when no calendar is connected (the glance keeps its four squares). */
-  final case class Glance(date: String, lunch: Option[Lunch], bus: Option[Bus], dance: Dance, groceries: Option[Groceries], calendar: Option[Calendar] = None)
+  final case class Glance(date: String, lunch: Option[Lunch], bus: List[Bus], dance: Dance, groceries: Option[Groceries], calendar: Option[Calendar] = None)
 
 /** Draws screens for the TRMNL OG: 800x480, black and white (1-bit PNG works on every firmware and
   * stays far under the device's 90 KB limit). Text is Liberation Sans, which ships inside PDFBox,
@@ -144,10 +147,11 @@ object Draw:
     right(g, side, Width - Margin, 37)
     g.setColor(Color.BLACK)
 
-  private def label(g: Graphics2D, s: String, x: Int, y: Int): Int =
+  private def label(g: Graphics2D, s: String, x: Int, y: Int, width: Int = Width): Int =
     g.setFont(font(17, bold = true))
-    str(g, s.toUpperCase(java.util.Locale.ROOT), x, y + 15)
-    g.fillRect(x, y + 21, g.getFontMetrics.stringWidth(s.toUpperCase(java.util.Locale.ROOT)), 2)
+    val shown = clipped(g, s.toUpperCase(java.util.Locale.ROOT), width)
+    str(g, shown, x, y + 15)
+    g.fillRect(x, y + 21, g.getFontMetrics.stringWidth(shown), 2)
     y + 30
 
   private def done(img: BufferedImage, g: Graphics2D): BufferedImage = { g.dispose(); img }
@@ -221,14 +225,40 @@ object Draw:
       case Some(l) if l.noSchool => text(g, l.note.fold("No school")(n => s"No school: $n"), x, y, w, 26, bold = true, bottom = bottom)
       case Some(l)               => text(g, l.items.mkString(", "), x, y, w, if w < 300 then 20 else 24, bottom = bottom)
 
-  private def busCell(g: Graphics2D, bus: Option[Content.Bus], x: Int, top: Int, w: Int, bottom: Int): Unit =
-    val y = label(g, bus.fold("Next bus")(b => if w < 300 then "Next bus" else s"Bus to ${b.to}"), x, top)
-    bus.flatMap(_.trips.headOption) match
-      case None => text(g, "No buses found.", x, y, w, 22, bottom = bottom)
-      case Some((time, in)) =>
-        g.setFont(font(if w < 300 then 40 else 44, bold = true)); str(g, time, x, y + 42)
-        val rest = bus.toList.flatMap(_.trips.drop(1).take(2).map(_._1))
-        text(g, (s"in ${minutes(in)}" :: Option.when(rest.nonEmpty)("then " + rest.mkString(", ")).toList).mkString(" · "), x, y + 52, w, 20, bottom = bottom)
+  private def busCell(g: Graphics2D, buses: List[Content.Bus], x: Int, top: Int, w: Int, bottom: Int): Unit =
+    buses match
+      case Nil =>
+        val y = label(g, "Next bus", x, top)
+        text(g, "No buses found.", x, y, w, 22, bottom = bottom)
+      case List(bus) =>
+        val y = label(g, if w < 300 then "Next bus" else s"Bus to ${bus.to}", x, top)
+        bus.trips match
+          case Nil => text(g, "No buses found.", x, y, w, 22, bottom = bottom)
+          case (time, in) :: rest =>
+            g.setFont(font(if w < 300 then 40 else 44, bold = true)); str(g, time, x, y + 42)
+            text(g, soon(in, rest.take(2)), x, y + 52, w, 20, bottom = bottom)
+      case several =>
+        // Each way gets its share: where to, the next time big, then how soon and the one after.
+        val y0 = label(g, s"Buses from ${several.head.from}", x, top, w)
+        val each = (bottom - y0) / several.size
+        several.zipWithIndex.foreach { (bus, i) =>
+          val y = y0 + i * each
+          g.setFont(font(16, bold = true)); str(g, clipped(g, s"To ${bus.to}", w), x, y + 14)
+          bus.trips match
+            case Nil => text(g, "None today.", x, y + 20, w, 18, maxLines = 1)
+            case (time, in) :: rest =>
+              g.setFont(font(30, bold = true)); str(g, time, x, y + 47)
+              text(g, soon(in, rest.take(1)), x, y + 53, w, 17, maxLines = 1)
+        }
+
+  private def soon(in: Int, rest: List[(String, Int)]): String =
+    (s"in ${minutes(in)}" :: Option.when(rest.nonEmpty)("then " + rest.map(_._1).mkString(", ")).toList).mkString(" · ")
+
+  /** One line cut to fit `width` with "…", at the pen's font. */
+  private def clipped(g: Graphics2D, s: String, width: Int): String =
+    val fm = g.getFontMetrics
+    if fm.stringWidth(s) <= width then s
+    else Iterator.iterate(s)(_.dropRight(1).trim).find(t => fm.stringWidth(t + "…") <= width || t.isEmpty).get + "…"
 
   private def danceCell(g: Graphics2D, dance: Content.Dance, x: Int, top: Int, w: Int, bottom: Int): Unit =
     val y = label(g, "Move the Butte", x, top)
@@ -283,12 +313,12 @@ object Draw:
           g.setFont(font(18, bold = true)); right(g, s"+${x.count - shown} more", Width - Margin, Height - 10)
     done(img, g)
 
-  def bus(c: Option[Content.Bus], date: String): BufferedImage =
+  def bus(buses: List[Content.Bus], date: String): BufferedImage =
     val (img, g) = canvas()
     bar(g, "Next bus", date)
-    c match
-      case None => text(g, "Pick two stops on the TRMNL page.", Margin, BarHeight + 30, Width - 2 * Margin, 30)
-      case Some(b) =>
+    buses match
+      case Nil => text(g, "Pick your stop on the TRMNL page.", Margin, BarHeight + 30, Width - 2 * Margin, 30)
+      case List(b) =>
         val y = text(g, s"${b.from}  →  ${b.to}", Margin, BarHeight + 20, Width - 2 * Margin, 30, bold = true, maxLines = 2)
         b.trips match
           case Nil => text(g, "No direct buses between those stops.", Margin, y + 20, Width - 2 * Margin, 28)
@@ -301,6 +331,29 @@ object Draw:
               g.setFont(font(30, bold = true)); str(g, t, x, y + 82 + i * 46)
               g.setFont(font(20)); str(g, minutes(m), x + 150, y + 82 + i * 46)
             }
+      case several =>
+        // Side by side, one column each way, from the same stop.
+        val cols = several.take(2)
+        val colW = (Width - Margin * 3) / 2
+        val top = BarHeight + 18
+        g.fillRect(Width / 2 - 1, top + 34, 2, Height - top - 52)
+        g.setFont(font(20)); str(g, clipped(g, s"From ${cols.head.from}", Width - 2 * Margin), Margin, top + 18)
+        cols.zipWithIndex.foreach { (b, i) =>
+          val x = Margin + i * (colW + Margin)
+          val y = top + 40
+          g.setFont(font(28, bold = true)); str(g, clipped(g, s"To ${b.to}", colW), x, y + 26)
+          b.trips match
+            case Nil => text(g, "No buses today.", x, y + 44, colW, 26)
+            case (time, in) :: rest =>
+              val size = Iterator.iterate(84f)(_ - 4).find(sz => g.getFontMetrics(font(sz, bold = true)).stringWidth(time) <= colW - 4 || sz <= 40).get
+              g.setFont(font(size, bold = true)); str(g, time, x, y + 44 + size.toInt)
+              g.setFont(font(26)); str(g, s"in ${minutes(in)}", x + 2, y + 84 + size.toInt)
+              rest.take(3).zipWithIndex.foreach { case ((t, m), j) =>
+                val ly = y + 134 + size.toInt + j * 34
+                g.setFont(font(24, bold = true)); str(g, t, x + 2, ly)
+                g.setFont(font(18)); str(g, minutes(m), x + 136, ly)
+              }
+        }
     done(img, g)
 
   def fun(c: Content.Fun, date: String): BufferedImage =
