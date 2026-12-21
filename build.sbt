@@ -109,6 +109,15 @@ lazy val dance = Apps.fullStack("dance")
 // Help: private check-ins, with PDF highlights.
 lazy val help = Apps.fullStack("help", serverSettings = Seq(libraryDependencies += Deps.pdfbox))
 
+// List: the family's shopping lists, Groceries from Feasts and everything else by hand. Its server
+// reads ingredient lines with Feasts' parser (feastsShared) and adds up quantities with squants;
+// Feasts' server will depend on listServer for Groceries, so the direction is
+// feastsShared <- listServer <- feastsServer.
+lazy val list = Apps.fullStack("list",
+  serverDependsOn = Seq(feasts.shared.get.jvm),
+  serverSettings = Seq(libraryDependencies += Deps.squants),
+)
+
 // ---------------------------------------------------------------------------------------------
 // The host (host/): the one deployable, serving every app at its own subdomain
 // ---------------------------------------------------------------------------------------------

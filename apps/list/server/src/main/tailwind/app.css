@@ -1,0 +1,14 @@
+/* List: the shared look (/platform.css) with this app's accent, compiled by tailwind4s into
+   list/app.css. Prefer tw"…" classes in the Scala code; rules of its own go below. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+:root { --accent: #2f8f5b; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) { --accent: #9bdeb9; }
+}
+
+.row { display: flex; gap: 0.5rem; }
+.row input { flex: 1; }
+.list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
