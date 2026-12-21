@@ -1,14 +1,13 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Button, Cached, Checklist, Field, Http, LiveUpdates, Pwa, Router, Sheet, Text, Undo}
+import com.billding.platform.client.{AppBar, Button, Cached, Checklist, Field, Http, LiveUpdates, Outbox, Pwa, Router, Sheet, Text, Undo}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.collection.mutable
-import scala.concurrent.ExecutionContext.Implicits.global
 
 /** List's page. It opens on Groceries and draws whatever the server sends (sections, rows, amounts
   * and detail lines are all the server's); the page only sends what was typed or tapped.
@@ -24,18 +23,30 @@ object Main:
     (_, to) => opened(to),
   )
 
+  private val failed = Var(Option.empty[String])
+
   private val lists       = Cached[List[ListSummary]]("list.lists", "/api/lists", "Could not load your lists.")
   private val suggestions = Cached[List[String]]("list.suggestions", "/api/suggestions")
   private val stores      = Cached[List[String]]("list.stores", "/api/stores")
 
+  /** Every write waits here until the server has it: with no signal it's drawn at once and sent
+    * when the signal comes back. A write the server refuses is said at the top.
+    */
+  private val outbox = Outbox("list", rejected = r => failed.set(Some(r.error)))
+  outbox.keep(lists, suggestions, stores)
+
   private val views = mutable.Map.empty[String, Cached[ListView]]
   private def cacheOf(id: String): Cached[ListView] =
-    views.getOrElseUpdate(id, { val c = Cached[ListView](s"list.view.$id", s"/api/lists/$id", "Could not load this list."); c.start(); c })
+    views.getOrElseUpdate(id, {
+      val c = Cached[ListView](s"list.view.$id", s"/api/lists/$id", "Could not load this list.")
+      outbox.keep(c)
+      c.start()
+      c
+    })
 
   private val current = Var(GroceriesId)
   private val view: Signal[Option[ListView]] = current.signal.flatMapSwitch(id => cacheOf(id).signal)
   private val problem: Signal[Option[String]] = current.signal.flatMapSwitch(id => cacheOf(id).problem.signal)
-  private val failed = Var(Option.empty[String])
 
   private var live = Option.empty[LiveUpdates[Changed]]
 
@@ -50,85 +61,109 @@ object Main:
   /** An id made here (crypto.randomUUID, in every browser that runs this page). */
   private def newId(): String = scalajs.js.Dynamic.global.crypto.randomUUID().asInstanceOf[String]
 
-  /** After a write: draw the server's answer, or say what went wrong. */
-  private def shown(listId: String)(result: Either[String, ListView]): Unit = result match
-    case Right(v) => cacheOf(listId).set(v); failed.set(None)
-    case Left(e)  => failed.set(Some(e)); cacheOf(listId).refresh()
+  /** The server's answer to a write (the list as it now is), drawn when nothing else waits. */
+  private def drawn(listId: String): String => Unit = text =>
+    Http.read[ListView](text).foreach { v => cacheOf(listId).set(v); failed.set(None) }
+
+  /** Changes the drawn copy of a list at once, before the server answers (or while offline). */
+  private def change(listId: String)(f: ListView => ListView): Unit = cacheOf(listId).update(f)
 
   private def rowOf(id: String): Option[Row] = cacheOf(current.now()).now().flatMap(_.sections.flatMap(_.rows).find(_.id == id))
 
-  /** Changes the drawn copy at once, before the server answers. */
-  private def locally(f: Row => Option[Row]): Unit =
-    val c = cacheOf(current.now())
-    c.now().foreach(v => c.set(v.copy(sections = v.sections.map(s => s.copy(rows = s.rows.flatMap(f))).filter(_.rows.nonEmpty))))
-
-  // ---- writes ------------------------------------------------------------------------------
+  // ---- writes: all through the Outbox, drawn here first ------------------------------------
 
   private def add(text: String): Unit =
     val pieces = text.split("[,\n]").toList.map(_.trim).filter(_.nonEmpty).map(t => Piece(newId(), t.take(MaxText)))
     if pieces.nonEmpty then
       val listId = current.now()
-      Http.post[ListView](s"/api/lists/$listId/items", AddItems(pieces).toJson).foreach { r =>
-        shown(listId)(r)
-        suggestions.refresh()
-      }
+      outbox.post(s"/api/lists/$listId/items", AddItems(pieces).toJson,
+        optimistic = change(listId)(Local.added(pieces)),
+        reply = text => { drawn(listId)(text); suggestions.refresh() },
+      )
+
+  private def setChecked(listId: String, id: String, on: Boolean): Unit =
+    outbox.post(s"/api/items/$id/${if on then "check" else "uncheck"}",
+      optimistic = change(listId)(Local.checked(id, on)), reply = drawn(listId))
 
   private def toggle(id: String): Unit =
     val listId = current.now()
     rowOf(id).foreach { row =>
       val checking = !row.checked
-      locally(r => Some(if r.id == id then r.copy(checked = checking) else r))
-      Http.post[ListView](s"/api/items/$id/${if checking then "check" else "uncheck"}", "").foreach(shown(listId))
-      if checking then Undo.offer(s"${row.name} checked off")(
-        Http.post[ListView](s"/api/items/$id/uncheck", "").foreach(shown(listId))
-      )
+      setChecked(listId, id, checking)
+      if checking then Undo.offer(s"${row.name} checked off")(setChecked(listId, id, false))
     }
 
   private def remove(id: String): Unit =
     val listId = current.now()
     rowOf(id).foreach { row =>
-      locally(r => Option.when(r.id != id)(r))
-      Http.delete[ListView](s"/api/items/$id").foreach(shown(listId))
-      Undo.offer(s"${row.name} removed")(Http.post[ListView](s"/api/items/$id/restore", "").foreach(shown(listId)))
+      outbox.delete(s"/api/items/$id", optimistic = change(listId)(Local.removed(id)), reply = drawn(listId))
+      Undo.offer(s"${row.name} removed")(
+        outbox.post(s"/api/items/$id/restore", optimistic = change(listId)(Local.put(row)), reply = drawn(listId))
+      )
     }
 
-  /** Takes one recipe's amounts off Groceries (a row keeps what else is on it), with Undo. */
+  /** Takes one recipe's amounts off Groceries (a row keeps what else is on it), with Undo. The
+    * removal's id is made here, so Undo works before the server has answered.
+    */
   private def removeRecipe(recipe: RecipeRef): Unit =
-    Http.delete[RecipeRemoved](s"/api/recipes/${Router.encode(recipe.id)}").foreach {
-      case Right(r) =>
-        cacheOf(GroceriesId).set(r.view)
-        failed.set(None)
-        r.removal.foreach(id =>
-          Undo.offer(s"${recipe.title}'s items removed")(
-            Http.post[ListView](s"/api/removals/${Router.encode(id)}/undo", "").foreach(shown(GroceriesId))
-          )
-        )
-      case Left(e) => failed.set(Some(e))
-    }
+    val removal = newId()
+    outbox.delete(s"/api/recipes/${Router.encode(recipe.id)}?removal=$removal",
+      optimistic = change(GroceriesId)(Local.recipeRemoved(recipe.id)),
+      reply = text => Http.read[RecipeRemoved](text).foreach { r => cacheOf(GroceriesId).set(r.view); failed.set(None) },
+    )
+    Undo.offer(s"${recipe.title}'s items removed")(outbox.post(s"/api/removals/$removal/undo", reply = drawn(GroceriesId)))
 
   private def edit(id: String, change: ItemEdit): Unit =
     val listId = current.now()
-    Http.put[ListView](s"/api/items/$id", change.toJson).foreach(shown(listId))
+    outbox.put(s"/api/items/$id", change.toJson, optimistic = this.change(listId)(Local.edited(id, change)), reply = drawn(listId))
 
   private def startTrip(store: String): Unit =
     val listId = current.now()
     storesOpen.set(false)
-    Http.post[ListView](s"/api/lists/$listId/trip", StartTrip(newId(), store).toJson).foreach { r =>
-      shown(listId)(r)
-      stores.refresh()
-    }
+    val trip = Trip(newId(), Some(store), "", new scalajs.js.Date().toISOString())
+    outbox.post(s"/api/lists/$listId/trip", StartTrip(trip.id, store).toJson,
+      optimistic = { change(listId)(Local.tripAt(trip)); stores.update(all => if all.contains(store) then all else all :+ store) },
+      reply = text => { drawn(listId)(text); stores.refresh() },
+    )
 
+  /** The trip's id is the open trip's, or one made here: Undo needs no answer from the server. */
   private def doneShopping(): Unit =
     val listId = current.now()
-    Http.post[Done](s"/api/lists/$listId/done", "").foreach {
-      case Right(d) =>
-        cacheOf(listId).set(d.view)
-        suggestions.refresh()
-        Undo.offer(s"${d.count} ${if d.count == 1 then "item" else "items"} put away")(
-          Http.post[ListView](s"/api/trips/${d.tripId}/undo", "").foreach(shown(listId))
-        )
-      case Left(e) => failed.set(Some(e))
+    cacheOf(listId).now().foreach { before =>
+      val tripId = before.trip.fold(newId())(_.id)
+      val count  = before.checked
+      outbox.post(s"/api/lists/$listId/done", DoneShopping(Some(tripId)).toJson,
+        optimistic = change(listId)(Local.done),
+        reply = text => Http.read[Done](text).foreach { d => cacheOf(listId).set(d.view); failed.set(None); suggestions.refresh() },
+      )
+      Undo.offer(s"$count ${if count == 1 then "item" else "items"} put away")(
+        outbox.post(s"/api/trips/$tripId/undo", optimistic = change(listId)(Local.undone(before)), reply = drawn(listId))
+      )
     }
+
+  private def createList(name: String): Unit =
+    val id = newId()
+    outbox.post("/api/lists", NewList(id, name).toJson,
+      optimistic = {
+        cacheOf(id).set(ListView(ListSummary(id, name, groceries = false, archived = false, open = 0), Nil, None, 0))
+        lists.update(_ :+ ListSummary(id, name, groceries = false, archived = false, open = 0))
+      },
+      reply = text => { drawn(id)(text); lists.refresh() },
+    )
+    pickerOpen.set(false)
+    router.go(id)
+
+  private def renameList(id: String, name: String): Unit =
+    outbox.put(s"/api/lists/$id", Rename(name).toJson,
+      optimistic = { change(id)(Local.renamed(name)); lists.update(_.map(l => if l.id == id then l.copy(name = name) else l)) },
+      reply = text => { drawn(id)(text); lists.refresh() },
+    )
+
+  private def setArchived(id: String, on: Boolean): Unit =
+    outbox.post(s"/api/lists/$id/${if on then "archive" else "unarchive"}",
+      optimistic = { change(id)(Local.archived(on)); lists.update(_.map(l => if l.id == id then l.copy(archived = on) else l)) },
+      reply = text => { drawn(id)(text); lists.refresh() },
+    )
 
   // ---- the page ----------------------------------------------------------------------------
 
@@ -148,6 +183,7 @@ object Main:
     suggestions.start()
     stores.start()
     opened(router.now())
+    outbox.start()
     val root = Option(dom.document.getElementById("root")).getOrElse(dom.document.body)
     root.innerHTML = ""
     render(root, page)
@@ -158,6 +194,7 @@ object Main:
       mainTag(
         cls := "list-main",
         header,
+        outbox.chip(cls := tw"mt-2"),
         child.maybe <-- failed.signal.map(_.map(e => Text.error(e))),
         // Redrawn only when there's something (or nothing) to show; the list itself updates row by row.
         child <-- view.map(_.isDefined).combineWith(problem).distinct.map {
@@ -295,13 +332,7 @@ object Main:
         cls := tw"mt-4 flex gap-2",
         onSubmit.preventDefault --> { _ =>
           val name = newList.now().trim
-          if name.nonEmpty then
-            val id = newId()
-            Http.post[ListView]("/api/lists", NewList(id, name).toJson).foreach { r =>
-              shown(id)(r)
-              if r.isRight then { lists.refresh(); pickerOpen.set(false); router.go(id) }
-            }
-            newList.set("")
+          if name.nonEmpty then { createList(name); newList.set("") }
         },
         input(typ := "text", cls := tw"flex-1", aria.label := "New list", placeholder := "New list: packing, gifts…", maxLength := 60,
           controlled(value <-- newList, onInput.mapToValue --> newList)),
@@ -314,24 +345,18 @@ object Main:
           form(
             cls := tw"flex items-end gap-2",
             onSubmit.preventDefault --> { _ =>
-              Http.put[ListView](s"/api/lists/${l.id}", Rename(renameDraft.now()).toJson).foreach { r => shown(l.id)(r); lists.refresh() }
+              val name = renameDraft.now().trim
+              if name.nonEmpty then renameList(l.id, name)
             },
             div(cls := tw"flex-1", Field(s"Rename ${l.name}", input(typ := "text", maxLength := 60, controlled(value <-- renameDraft, onInput.mapToValue --> renameDraft)))),
             button(typ := "submit", cls := "button", "Save"),
           ),
           if l.archived then
-            Button("Bring it back", cls := tw"mt-3", onClick --> (_ =>
-              Http.post[ListView](s"/api/lists/${l.id}/unarchive", "").foreach { r => shown(l.id)(r); lists.refresh() }
-            ))
+            Button("Bring it back", cls := tw"mt-3", onClick --> (_ => setArchived(l.id, false)))
           else
             Button.quiet("Archive this list", cls := tw"mt-3", onClick --> { _ =>
-              Http.post[ListView](s"/api/lists/${l.id}/archive", "").foreach { r =>
-                shown(l.id)(r)
-                lists.refresh()
-                Undo.offer(s"${l.name} archived")(
-                  Http.post[ListView](s"/api/lists/${l.id}/unarchive", "").foreach { r => shown(l.id)(r); lists.refresh(); router.go(l.id) }
-                )
-              }
+              setArchived(l.id, true)
+              Undo.offer(s"${l.name} archived")({ setArchived(l.id, false); router.go(l.id) })
               pickerOpen.set(false)
               router.go(GroceriesId)
             }),

@@ -82,4 +82,52 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield result
       }
     } @@ withDb,
+    test("with no signal: adding and checking off show at once, wait in the Outbox, and save when it's back") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val context = Chromium.phone(browser, Some("ana@example.com"))
+              val page    = context.newPage()
+              page.setDefaultTimeout(8000)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              val field = page.getByLabel("Add items")
+              field.fill("bread")
+              field.press("Enter")
+              def row(name: String) = page.locator(".checklist-row", new Page.LocatorOptions().setHasText(name))
+              row("bread").waitFor()
+              page.waitForTimeout(500) // the server's answer is drawn
+
+              context.setOffline(true)
+              field.fill("olive oil")
+              field.press("Enter")
+              row("olive oil").waitFor()
+              row("bread").locator("input").click()
+              page.locator(".checklist-row--checked", new Page.LocatorOptions().setHasText("bread")).waitFor()
+              page.getByText("Offline · 2 waiting").waitFor()
+              page.waitForTimeout(300)
+              shot(page, "m5-offline.png")
+
+              context.setOffline(false)
+              page.getByText("Offline · 2 waiting").waitFor(
+                new com.microsoft.playwright.Locator.WaitForOptions().setState(com.microsoft.playwright.options.WaitForSelectorState.DETACHED)
+              )
+              page.waitForTimeout(500)
+              // A fresh phone (nothing kept on it) sees what the server has.
+              val other = Chromium.phone(browser, Some("bill@example.com")).newPage()
+              other.setDefaultTimeout(8000)
+              other.navigate(base)
+              other.locator(".checklist-row", new Page.LocatorOptions().setHasText("olive oil")).waitFor()
+              other.locator(".checklist-row--checked", new Page.LocatorOptions().setHasText("bread")).waitFor()
+              val waiting = page.evaluate("localStorage.getItem('list.outbox')")
+              assertTrue(waiting == null)
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
   ) @@ TestAspect.withLiveClock

@@ -173,6 +173,25 @@ object ListSpec extends ZIOSpecDefault:
           yield assertTrue(done.exists(_.count == 1), rows(back).head.checked, back.trip.isEmpty)
         })
       } @@ withDb,
+      test("replayed writes (the phone's Outbox) change nothing more: adding, Done shopping, removing a recipe") {
+        ZIO.scoped(app.flatMap { r =>
+          for
+            v1      <- add(r, "o1" -> "tea", "o2" -> "jam")()
+            twice   <- add(r, "o1" -> "tea", "o2" -> "jam")()
+            _       <- call(r, Method.POST, "/api/items/o1/check", ana)
+            done    <- call(r, Method.POST, s"/api/lists/$G/done", ana, DoneShopping(Some("phone-trip")).toJson).map(_._2.fromJson[Done])
+            replay  <- call(r, Method.POST, s"/api/lists/$G/done", ana, DoneShopping(Some("phone-trip")).toJson).map(_._2.fromJson[Done])
+            undone  <- call(r, Method.POST, "/api/trips/phone-trip/undo", ana).map(b => view(b._2))
+            removed <- call(r, Method.DELETE, "/api/recipes/nothing-here?removal=rm1", ana).map(_._2.fromJson[RecipeRemoved])
+          yield assertTrue(
+            rows(twice._2).map(_.name).sorted == List("jam", "tea"),
+            done.exists(d => d.tripId == "phone-trip" && d.count == 1),
+            replay.exists(d => d.tripId == "phone-trip" && d.count == 0),
+            rows(undone).find(_.name == "tea").exists(_.checked),
+            removed.exists(_.removal.isEmpty),
+          )
+        })
+      } @@ withDb,
       test("Groceries can't be deleted, renamed or archived; other lists can") {
         ZIO.scoped(app.flatMap { r =>
           for
@@ -201,13 +220,15 @@ object ListSpec extends ZIOSpecDefault:
             _       <- s.addRecipe("lasagna", "Lasagna", List("2 cups flour", "1 onion").map(Entry.parse), "ana@example.com")
             withIt  <- s.view(G, "bill@example.com").map(_.toList.flatMap(rows))
             status  <- s.recipeStatus("lasagna")
-            _       <- s.removeRecipe("lasagna")
+            removal <- s.removeRecipe("lasagna", Some("rm-lasagna"))
             without <- s.view(G, "bill@example.com").map(_.toList.flatMap(rows))
+            replay  <- s.removeRecipe("lasagna", Some("rm-lasagna"))
           yield assertTrue(
             withIt.map(r => r.name -> r.amountText).toSet == Set("flour" -> "3 cups", "onion" -> "1"),
             withIt.find(_.name == "flour").exists(_.detail == "3 cups · Lasagna"),
             status == 2,
             without.map(r => r.name -> r.amountText) == List("flour" -> "1 cup"),
+            removal.contains("rm-lasagna"), replay.contains("rm-lasagna"),
           )
         })
       } @@ withDb,

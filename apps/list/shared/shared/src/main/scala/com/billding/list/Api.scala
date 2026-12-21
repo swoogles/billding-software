@@ -61,6 +61,11 @@ object Api:
   final case class StartTrip(id: String, store: String) derives JsonCodec
   final case class StoreName(name: String) derives JsonCodec
 
+  /** Done shopping, with the trip's id made on the phone (the open trip's, or a new one) so Undo
+    * works before the server has answered.
+    */
+  final case class DoneShopping(tripId: Option[String] = None) derives JsonCodec
+
   /** What Done shopping did, so the page can offer Undo. */
   final case class Done(tripId: String, count: Int, view: ListView) derives JsonCodec
 

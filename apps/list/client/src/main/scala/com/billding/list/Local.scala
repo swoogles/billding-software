@@ -1,0 +1,53 @@
+package com.billding.list
+
+import com.billding.list.Api.*
+
+/** What a write does to the drawn list before the server answers (the Outbox may hold it for a
+  * while with no signal). Rough on purpose: the server's view replaces it as soon as it comes, with
+  * its own parsing, merging and sections.
+  */
+object Local:
+  /** Applies `f` to every row; empty sections go and the checked count follows. */
+  def rows(f: Row => Option[Row])(v: ListView): ListView = settle(v.copy(sections = v.sections.map(s => s.copy(rows = s.rows.flatMap(f)))))
+
+  /** New pieces, as typed, under Other until the server says where they go. */
+  def added(pieces: List[Piece])(v: ListView): ListView =
+    pieces.foldLeft(v)((acc, p) => put(Row(p.id, p.text, "", "", Nil, "", "", "Other", checked = false))(acc))
+
+  def checked(id: String, on: Boolean)(v: ListView): ListView = rows(r => Some(if r.id == id then r.copy(checked = on) else r))(v)
+
+  def removed(id: String)(v: ListView): ListView = rows(r => Option.when(r.id != id)(r))(v)
+
+  /** A row back (Undo), at the end of its section, unless it's already there. */
+  def put(row: Row)(v: ListView): ListView =
+    if v.sections.exists(_.rows.exists(_.id == row.id)) then v
+    else if v.sections.exists(_.name == row.section) then
+      settle(v.copy(sections = v.sections.map(s => if s.name == row.section then s.copy(rows = s.rows :+ row) else s)))
+    else settle(v.copy(sections = v.sections :+ SectionView(row.section, List(row))))
+
+  def edited(id: String, change: ItemEdit)(v: ListView): ListView =
+    v.sections.flatMap(_.rows).find(_.id == id).fold(v) { r =>
+      val next = r.copy(name = change.name.getOrElse(r.name), note = change.note.getOrElse(r.note), section = change.section.getOrElse(r.section))
+      if next.section == r.section then rows(x => Some(if x.id == id then next else x))(v) else put(next)(removed(id)(v))
+    }
+
+  /** Done shopping: checked rows go, and the trip ends. */
+  def done(v: ListView): ListView = rows(r => Option.when(!r.checked)(r))(v).copy(trip = None)
+
+  /** Undo for Done shopping: what was checked comes back, and the trip with it. */
+  def undone(before: ListView)(v: ListView): ListView =
+    before.sections.flatMap(_.rows).filter(_.checked).foldLeft(v)((acc, r) => put(r)(acc)).copy(trip = before.trip.orElse(v.trip))
+
+  def tripAt(trip: Trip)(v: ListView): ListView = v.copy(trip = Some(v.trip.fold(trip)(_.copy(store = trip.store))))
+
+  /** A recipe's rows that held only its amounts go; rows with other amounts wait for the server. */
+  def recipeRemoved(recipeId: String)(v: ListView): ListView =
+    rows(r => Option.unless(r.recipes.map(_.id) == List(recipeId) && r.sources.size <= 1 && !r.checked)(r))(v)
+
+  def renamed(name: String)(v: ListView): ListView = v.copy(list = v.list.copy(name = name))
+
+  def archived(on: Boolean)(v: ListView): ListView = v.copy(list = v.list.copy(archived = on))
+
+  private def settle(v: ListView): ListView =
+    val kept = v.sections.filter(_.rows.nonEmpty)
+    v.copy(sections = kept, checked = kept.flatMap(_.rows).count(_.checked), list = v.list.copy(open = kept.flatMap(_.rows).count(!_.checked)))

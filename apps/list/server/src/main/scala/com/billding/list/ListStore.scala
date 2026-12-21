@@ -302,17 +302,25 @@ final class ListStore(ds: DataSource):
 
   /** Done shopping: every checked item goes into history with the trip's store and the time, in
     * the order it was checked (check events, for learning store order). With no trip started,
-    * one is made for the record. The trip's id comes back for Undo.
+    * one is made for the record, with `givenId` (made on the phone) when there is one. The trip's
+    * id comes back for Undo; sending it again for a trip that's done changes nothing.
     */
-  def done(listId: String, by: String): Task[Either[Problem, (String, Int)]] =
+  def done(listId: String, by: String, givenId: Option[String] = None): Task[Either[Problem, (String, Int)]] =
     db.tx("done") { c =>
+      lazy val finished = givenId.exists { id =>
+        val q = c.prepareStatement("SELECT 1 FROM trips WHERE id = ? AND list_id = ? AND done_at IS NOT NULL")
+        q.setString(1, id); q.setString(2, listId)
+        q.executeQuery().next()
+      }
       findList(c, listId) match
         case None => Left(Problem.NotFound("list"))
+        // Sent again (the phone's Outbox replaying it): that trip is already done.
+        case Some(_) if openTrip(c, listId).isEmpty && finished => Right((givenId.get, 0))
         case Some(_) =>
           val (tripId, store) = openTrip(c, listId) match
             case Some(t) => (t.id, t.store)
             case None =>
-              val id = java.util.UUID.randomUUID().toString
+              val id = givenId.getOrElse(java.util.UUID.randomUUID().toString)
               val s  = c.prepareStatement("INSERT INTO trips (id, list_id, store, started_by) VALUES (?, ?, NULL, ?)")
               s.setString(1, id); s.setString(2, listId); s.setString(3, by)
               s.executeUpdate()
@@ -433,28 +441,33 @@ final class ListStore(ds: DataSource):
   /** Takes one recipe's amounts off Groceries; an unchecked row left with nothing goes too. Kept
     * for Undo: the removal's id, or None when the recipe had nothing (still open) on the list.
     */
-  def removeRecipe(recipeId: String): Task[Option[String]] =
+  def removeRecipe(recipeId: String, givenId: Option[String] = None): Task[Option[String]] =
     db.tx("remove-recipe") { c =>
       lock(c, GroceriesId)
-      val removal = java.util.UUID.randomUUID().toString
-      val r = c.prepareStatement("INSERT INTO removals (id, recipe_id) VALUES (?, ?)")
-      r.setString(1, removal); r.setString(2, recipeId)
-      r.executeUpdate()
-      val keep = c.prepareStatement(
-        s"""INSERT INTO removed_parts (removal_id, $PartColumns)
-           |SELECT ?, ${PartColumns.split(", ").map("p." + _).mkString(", ")} FROM parts p JOIN items i ON i.id = p.item_id
-           |WHERE p.recipe_id = ? AND $OpenItem""".stripMargin
-      )
-      keep.setString(1, removal); keep.setString(2, recipeId)
-      if keep.executeUpdate() == 0 then
-        val undo = c.prepareStatement("DELETE FROM removals WHERE id = ?")
-        undo.setString(1, removal); undo.executeUpdate()
-        None
+      val removal = givenId.getOrElse(java.util.UUID.randomUUID().toString)
+      val seen    = c.prepareStatement("SELECT 1 FROM removals WHERE id = ?")
+      seen.setString(1, removal)
+      // Sent again (the phone's Outbox replaying it): already done.
+      if seen.executeQuery().next() then Some(removal)
       else
-        val gone = dropEmpty(c, deleteRecipeParts(c, recipeId))
-        val note = c.prepareStatement("INSERT INTO removed_items (removal_id, item_id) VALUES (?, ?)")
-        gone.foreach { id => note.setString(1, removal); note.setString(2, id); note.executeUpdate() }
-        Some(removal)
+        val r = c.prepareStatement("INSERT INTO removals (id, recipe_id) VALUES (?, ?)")
+        r.setString(1, removal); r.setString(2, recipeId)
+        r.executeUpdate()
+        val keep = c.prepareStatement(
+          s"""INSERT INTO removed_parts (removal_id, $PartColumns)
+             |SELECT ?, ${PartColumns.split(", ").map("p." + _).mkString(", ")} FROM parts p JOIN items i ON i.id = p.item_id
+             |WHERE p.recipe_id = ? AND $OpenItem""".stripMargin
+        )
+        keep.setString(1, removal); keep.setString(2, recipeId)
+        if keep.executeUpdate() == 0 then
+          val undo = c.prepareStatement("DELETE FROM removals WHERE id = ?")
+          undo.setString(1, removal); undo.executeUpdate()
+          None
+        else
+          val gone = dropEmpty(c, deleteRecipeParts(c, recipeId))
+          val note = c.prepareStatement("INSERT INTO removed_items (removal_id, item_id) VALUES (?, ?)")
+          gone.foreach { id => note.setString(1, removal); note.setString(2, id); note.executeUpdate() }
+          Some(removal)
     }
 
   /** Undo for [[removeRecipe]]: the recipe's amounts as they were before it, and its rows back.

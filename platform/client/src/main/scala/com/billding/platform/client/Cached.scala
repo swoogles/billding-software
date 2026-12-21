@@ -33,12 +33,25 @@ final class Cached[A: JsonCodec](key: String, path: String, loadFailed: String =
     refresh()
     dom.window.addEventListener("online", (_: dom.Event) => refresh())
 
-  /** Fetches the server's copy now. */
+  /** Fetches the server's copy now (or, while an [[Outbox]] that keeps this holds writes, once
+    * they've gone: the server's copy wouldn't have them yet).
+    */
   def refresh(): Unit =
-    Http.get[A](path).foreach {
-      case Right(a) => set(a); problem.set(None)
-      case Left(_)  => if state.now().isEmpty then problem.set(Some(loadFailed))
-    }
+    if !held() then
+      Http.get[A](path).foreach {
+        case Right(a) => if !held() then { set(a); problem.set(None) }
+        case Left(_)  => if state.now().isEmpty then problem.set(Some(loadFailed))
+      }
+
+  /** Changes what's shown and kept, e.g. a write the [[Outbox]] hasn't sent yet. Nothing happens
+    * before there's a copy.
+    */
+  def update(f: A => A): Unit = state.now().foreach(a => set(f(a)))
+
+  private var held: () => Boolean = () => false
+
+  /** For [[Outbox.keep]]: refreshes wait while `busy` says so. */
+  private[client] def holdWhile(busy: () => Boolean): Unit = held = busy
 
   /** Replaces what's shown and kept, e.g. after the page saved a change to the server. */
   def set(a: A): Unit =

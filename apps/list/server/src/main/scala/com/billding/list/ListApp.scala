@@ -64,8 +64,8 @@ final class Groceries(store: ListStore, live: LiveUpdates[String, Changed]):
     store.addRecipe(recipeId, title, items.map(_.entry), by) *> changed
 
   /** The removal's id for [[restore]], or None when the recipe had nothing on the list. */
-  def removeRecipe(recipeId: String): Task[Option[String]] =
-    store.removeRecipe(recipeId).tap(r => changed.when(r.isDefined))
+  def removeRecipe(recipeId: String, removalId: Option[String] = None): Task[Option[String]] =
+    store.removeRecipe(recipeId, removalId).tap(r => changed.when(r.isDefined))
 
   /** Undo for [[removeRecipe]]: the recipe's id, or None if that removal isn't one (or was undone). */
   def restore(removalId: String): Task[Option[String]] =
@@ -224,7 +224,11 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
     }),
     Method.POST / "api" / "lists" / string("id") / "done" -> handler((id: String, r: Request) => as("list-done", r) { me =>
       for
-        result         <- store.done(id, me).flatMap(done)
+        text           <- r.body.asString.orElse(refuse(Status.BadRequest, "That request couldn't be read."))
+        chosen         <- if text.isBlank then ZIO.none
+                          else ZIO.fromEither(text.fromJson[DoneShopping]).orElse(refuse(Status.BadRequest, "That request didn't make sense."))
+                            .flatMap(d => ZIO.foreach(d.tripId)(checkId(_, "trip")))
+        result         <- store.done(id, me, chosen).flatMap(done)
         (tripId, count) = result
         _              <- tell(id, "items")
         _              <- ZIO.logInfo(s"Done shopping: $count items") @@ ZIOAspect.annotated("stage", "list-done")
@@ -243,7 +247,8 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
     Method.DELETE / "api" / "recipes" / string("id") -> handler((id: String, r: Request) => as("list-remove-recipe", r) { me =>
       for
         recipe  <- checkId(id, "recipe")
-        removal <- groceries.removeRecipe(recipe)
+        chosen  <- ZIO.foreach(r.url.queryParam("removal"))(checkId(_, "removal"))
+        removal <- groceries.removeRecipe(recipe, chosen)
         v       <- store.view(GroceriesId, me).someOrElseZIO(refuse(Status.NotFound, "No such list."))
       yield ok(RecipeRemoved(removal, v))
     }),
