@@ -92,6 +92,20 @@ object Main:
       Undo.offer(s"${row.name} removed")(Http.post[ListView](s"/api/items/$id/restore", "").foreach(shown(listId)))
     }
 
+  /** Takes one recipe's amounts off Groceries (a row keeps what else is on it), with Undo. */
+  private def removeRecipe(recipe: RecipeRef): Unit =
+    Http.delete[RecipeRemoved](s"/api/recipes/${Router.encode(recipe.id)}").foreach {
+      case Right(r) =>
+        cacheOf(GroceriesId).set(r.view)
+        failed.set(None)
+        r.removal.foreach(id =>
+          Undo.offer(s"${recipe.title}'s items removed")(
+            Http.post[ListView](s"/api/removals/${Router.encode(id)}/undo", "").foreach(shown(GroceriesId))
+          )
+        )
+      case Left(e) => failed.set(Some(e))
+    }
+
   private def edit(id: String, change: ItemEdit): Unit =
     val listId = current.now()
     Http.put[ListView](s"/api/items/$id", change.toJson).foreach(shown(listId))
@@ -240,6 +254,9 @@ object Main:
             ),
           ),
           child.maybe <-- row.map(_.filter(_.sources.nonEmpty).map(r => Text.hint(s"From ${r.sources.mkString(", ")}"))),
+          children <-- row.map(_.toList.flatMap(_.recipes)).distinct.map(_.map(recipe =>
+            div(Button.quiet(s"Remove ${recipe.title}'s items", onClick --> (_ => { editing.set(None); removeRecipe(recipe) })))
+          )),
           div(
             cls := tw"mt-6 flex items-center justify-between gap-2",
             Button.quiet("Remove", onClick --> (_ => { editing.set(None); remove(id) })),

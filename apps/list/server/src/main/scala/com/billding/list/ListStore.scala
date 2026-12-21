@@ -92,7 +92,7 @@ final class ListStore(ds: DataSource):
   // ---- the list view ----------------------------------------------------------------------
 
   private final case class ItemRow(id: String, name: String, section: String, note: String, addedBy: String, checked: Boolean, created: Timestamp)
-  private final case class PartRow(itemId: String, source: String, addedBy: Option[String], recipeTitle: Option[String], amount: Option[Double], unit: Option[String])
+  private final case class PartRow(itemId: String, source: String, addedBy: Option[String], recipeId: Option[String], recipeTitle: Option[String], amount: Option[Double], unit: Option[String])
 
   /** The list ready to draw for `me`: sections in the fixed order, rows by name within each. */
   def view(listId: String, me: String): Task[Option[ListView]] =
@@ -108,12 +108,12 @@ final class ListStore(ds: DataSource):
       ItemRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getBoolean(6), rs.getTimestamp(7))
     )
     val p = c.prepareStatement(
-      """SELECT p.item_id, p.source, p.added_by, p.recipe_title, p.amount, p.unit FROM parts p JOIN items i ON i.id = p.item_id
+      """SELECT p.item_id, p.source, p.added_by, p.recipe_id, p.recipe_title, p.amount, p.unit FROM parts p JOIN items i ON i.id = p.item_id
         |WHERE i.list_id = ? AND i.deleted_at IS NULL AND i.bought_trip IS NULL ORDER BY p.added_at, p.id""".stripMargin
     )
     p.setString(1, list.id)
     val parts = rows(p.executeQuery())(rs =>
-      PartRow(rs.getString(1), rs.getString(2), Option(rs.getString(3)), Option(rs.getString(4)), Option(rs.getObject(5)).map(_.asInstanceOf[Number].doubleValue), Option(rs.getString(6)))
+      PartRow(rs.getString(1), rs.getString(2), Option(rs.getString(3)), Option(rs.getString(4)), Option(rs.getString(5)), Option(rs.getObject(6)).map(_.asInstanceOf[Number].doubleValue), Option(rs.getString(7)))
     ).groupBy(_.itemId)
     val byName  = Ordering.by[ItemRow, (String, Long)](i => (i.name.toLowerCase, i.created.getTime))
     val drawn   = items.sorted(using byName).map(i => row(i, parts.getOrElse(i.id, Nil), me))
@@ -130,10 +130,11 @@ final class ListStore(ds: DataSource):
   private def row(i: ItemRow, parts: List[PartRow], me: String): Row =
     val amount  = Quantities.total(parts.map(p => Quantities.Part(p.amount, p.unit)))
     val sources = parts.flatMap(_.recipeTitle).distinct
+    val recipes = parts.flatMap(p => p.recipeId.zip(p.recipeTitle)).distinctBy(_._1).map(RecipeRef(_, _))
     val adders  = (i.addedBy :: parts.filter(_.source == "manual").flatMap(_.addedBy)).distinct
     val others  = adders.filterNot(_.equalsIgnoreCase(me)).map(People.firstName)
     val detail  = (amount :: sources ++ others).filter(_.nonEmpty).mkString(" · ")
-    Row(i.id, i.name, amount, detail, sources, People.firstName(i.addedBy), i.note, i.section, i.checked)
+    Row(i.id, i.name, amount, detail, sources, People.firstName(i.addedBy), i.note, i.section, i.checked, recipes)
 
   private def openTrip(c: Connection, listId: String): Option[Trip] =
     val s = c.prepareStatement("SELECT id, store, started_by, started_at FROM trips WHERE list_id = ? AND done_at IS NULL")
@@ -403,17 +404,17 @@ final class ListStore(ds: DataSource):
       rows(s.executeQuery())(_.getString(1))
     }
 
-  // ---- Feasts (milestone 4 builds on these) -----------------------------------------------
+  // ---- Feasts: a recipe's groceries ----------------------------------------------------------
 
   /** A recipe's ingredients onto Groceries. Adding the same recipe again replaces its parts, so a
-    * double tap is harmless. Checked items are never touched: a match only merges into an
-    * unchecked one.
+    * double tap is harmless, and a row the recipe already had keeps its id, section and note.
+    * Checked items are never touched: a match only merges into an unchecked one.
     */
-  def addRecipe(recipeId: String, title: String, lines: List[String], by: String): Task[Unit] =
+  def addRecipe(recipeId: String, title: String, entries: List[Entry], by: String): Task[Unit] =
     db.tx("add-recipe") { c =>
       lock(c, GroceriesId)
-      removeRecipeParts(c, recipeId)
-      lines.map(Entry.parse).filter(_.key.nonEmpty).foreach { e =>
+      val before = deleteRecipeParts(c, recipeId)
+      entries.filter(_.key.nonEmpty).foreach { e =>
         val partId = java.util.UUID.randomUUID().toString
         val itemId = openItem(c, GroceriesId, e.key).getOrElse {
           val s = c.prepareStatement("INSERT INTO items (id, list_id, name, key, section, added_by) VALUES (?, ?, ?, ?, ?, ?)")
@@ -424,20 +425,83 @@ final class ListStore(ds: DataSource):
         }
         insertPart(c, partId, itemId, "recipe", Some(by), Some(recipeId), Some(title), e)
       }
+      // Rows the recipe had before and no longer needs go, unless something else is on them.
+      dropEmpty(c, before)
+      ()
     }
 
-  /** Takes one recipe's amounts off Groceries; an unchecked item left with nothing goes too. */
-  def removeRecipe(recipeId: String): Task[Unit] = db.tx("remove-recipe")(c => removeRecipeParts(c, recipeId))
+  /** Takes one recipe's amounts off Groceries; an unchecked row left with nothing goes too. Kept
+    * for Undo: the removal's id, or None when the recipe had nothing (still open) on the list.
+    */
+  def removeRecipe(recipeId: String): Task[Option[String]] =
+    db.tx("remove-recipe") { c =>
+      lock(c, GroceriesId)
+      val removal = java.util.UUID.randomUUID().toString
+      val r = c.prepareStatement("INSERT INTO removals (id, recipe_id) VALUES (?, ?)")
+      r.setString(1, removal); r.setString(2, recipeId)
+      r.executeUpdate()
+      val keep = c.prepareStatement(
+        s"""INSERT INTO removed_parts (removal_id, $PartColumns)
+           |SELECT ?, ${PartColumns.split(", ").map("p." + _).mkString(", ")} FROM parts p JOIN items i ON i.id = p.item_id
+           |WHERE p.recipe_id = ? AND $OpenItem""".stripMargin
+      )
+      keep.setString(1, removal); keep.setString(2, recipeId)
+      if keep.executeUpdate() == 0 then
+        val undo = c.prepareStatement("DELETE FROM removals WHERE id = ?")
+        undo.setString(1, removal); undo.executeUpdate()
+        None
+      else
+        val gone = dropEmpty(c, deleteRecipeParts(c, recipeId))
+        val note = c.prepareStatement("INSERT INTO removed_items (removal_id, item_id) VALUES (?, ?)")
+        gone.foreach { id => note.setString(1, removal); note.setString(2, id); note.executeUpdate() }
+        Some(removal)
+    }
 
-  private def removeRecipeParts(c: Connection, recipeId: String): Unit =
+  /** Undo for [[removeRecipe]]: the recipe's amounts as they were before it, and its rows back.
+    * Whatever the recipe has on the list now is replaced, as re-adding would.
+    */
+  def restore(removalId: String): Task[Either[Problem, String]] =
+    db.tx("restore-recipe") { c =>
+      lock(c, GroceriesId)
+      val find = c.prepareStatement("SELECT recipe_id FROM removals WHERE id = ? AND undone_at IS NULL FOR UPDATE")
+      find.setString(1, removalId)
+      val rs = find.executeQuery()
+      if !rs.next() then Left(Problem.NotFound("removal"))
+      else
+        val recipeId = rs.getString(1)
+        val now      = deleteRecipeParts(c, recipeId)
+        val back     = c.prepareStatement(
+          "UPDATE items SET deleted_at = NULL WHERE bought_trip IS NULL AND id IN (SELECT item_id FROM removed_items WHERE removal_id = ?)"
+        )
+        back.setString(1, removalId); back.executeUpdate()
+        val parts = c.prepareStatement(
+          s"""INSERT INTO parts ($PartColumns) SELECT $PartColumns FROM removed_parts WHERE removal_id = ?
+             |ON CONFLICT (id) DO NOTHING""".stripMargin
+        )
+        parts.setString(1, removalId); parts.executeUpdate()
+        dropEmpty(c, now)
+        val done = c.prepareStatement("UPDATE removals SET undone_at = now() WHERE id = ?")
+        done.setString(1, removalId); done.executeUpdate()
+        Right(recipeId)
+    }
+
+  private val PartColumns = "id, item_id, source, added_by, recipe_id, recipe_title, amount, unit, added_at"
+  private val OpenItem    = "NOT i.checked AND i.deleted_at IS NULL AND i.bought_trip IS NULL"
+
+  /** Deletes the recipe's parts on open (unchecked, not bought or removed) rows; the rows touched. */
+  private def deleteRecipeParts(c: Connection, recipeId: String): List[String] =
     val s = c.prepareStatement(
-      """DELETE FROM parts p USING items i WHERE p.item_id = i.id AND p.recipe_id = ?
-        |AND NOT i.checked AND i.deleted_at IS NULL AND i.bought_trip IS NULL RETURNING i.id""".stripMargin
+      s"""DELETE FROM parts p USING items i WHERE p.item_id = i.id AND p.recipe_id = ? AND $OpenItem RETURNING i.id""".stripMargin
     )
     s.setString(1, recipeId)
-    val touched = rows(s.executeQuery())(_.getString(1)).distinct
-    val empty   = c.prepareStatement("UPDATE items SET deleted_at = now() WHERE id = ? AND NOT EXISTS (SELECT 1 FROM parts WHERE item_id = ?)")
-    touched.foreach { id => empty.setString(1, id); empty.setString(2, id); empty.executeUpdate() }
+    rows(s.executeQuery())(_.getString(1)).distinct
+
+  /** Of these rows, the ones with no parts left are removed; those ids. */
+  private def dropEmpty(c: Connection, itemIds: List[String]): List[String] =
+    val empty = c.prepareStatement(
+      "UPDATE items SET deleted_at = now() WHERE id = ? AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM parts WHERE item_id = ?)"
+    )
+    itemIds.filter { id => empty.setString(1, id); empty.setString(2, id); empty.executeUpdate() == 1 }
 
   /** How many open Groceries items have this recipe's amounts in them. */
   def recipeStatus(recipeId: String): Task[Int] =

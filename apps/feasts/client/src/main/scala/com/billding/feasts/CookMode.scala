@@ -90,7 +90,6 @@ object CookMode:
               onMountCallback(_ => fit()),
               h1(recipe.title),
               ul(cls := "plain", recipe.ingredients.map(i => li(cls := (if i.onList then "" else "off-list"), Ingredients.format(i)))),
-              Main.listonicButton(recipe.ingredients),
             )
           case n if n <= recipe.steps.size =>
             val step = recipe.steps(n - 1)

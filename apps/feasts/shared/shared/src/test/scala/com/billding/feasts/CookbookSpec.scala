@@ -26,7 +26,7 @@ object CookbookSpec extends ZIOSpecDefault:
         Ingredient("b", "salt", onList = false),
         Ingredient("c", "onion, yellow", Some(1)),
       )
-      assertTrue(Ingredients.toListonicItems(items) == "ground beef 2 lbs, onion yellow 1")
+      assertTrue(items.filter(_.onList).map(Ingredients.forGroceries) == List("ground beef 2 lbs", "onion yellow 1"))
     },
     test("search matches the start of words in titles and ingredients, titles first") {
       val list = List(

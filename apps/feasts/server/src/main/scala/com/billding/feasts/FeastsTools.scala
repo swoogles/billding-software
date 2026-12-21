@@ -11,7 +11,7 @@ import zio.json.*
 
 object FeastsTools:
   private final case class Grocery(name: String, amount: Option[Double], unit: Option[String]) derives JsonEncoder
-  private final case class Groceries(title: String, ingredients: List[Grocery], items: String, url: String) derives JsonEncoder
+  private final case class Prepared(title: String, ingredients: List[Grocery], url: String) derives JsonEncoder
 
   private val recipes = URL.root / "api" / "recipes"
 
@@ -29,17 +29,16 @@ object FeastsTools:
         case None => Map("reviewUrl" -> s"${ctx.base}/recipes/new?review=${URLEncoder.encode(url, UTF_8)}",
           "next" -> "Confirm paid extraction in Feasts, then review and save.").toJson
     },
-    AppTool("prepare_groceries", "Prepare checked ingredients without modifying a list. If asked to add them and Listonic MCP is connected, find the existing shared Grocery list with get_lists, check get_list for duplicates and use add_items. Ask if the list is ambiguous. Otherwise offer the link to the Listonic button.",
+    AppTool("prepare_groceries", "Prepare a recipe's checked ingredients without modifying any list. The family's Groceries list lives in the List app; to put them there, offer the recipe link, whose Add to Groceries button adds them.",
       List(Field("id", "Recipe ID from list_recipes.", "recipe-123"))) { (ctx, args) =>
       val id = args("id")
       for
         _ <- ZIO.fail("Choose a valid recipe ID.").unless(id.matches("[a-zA-Z0-9_-]{1,100}"))
         recipe <- ctx.json[Recipe](Request.get(recipes / id))
-        items = Ingredients.toListonicItems(recipe.ingredients)
-        _ <- ZIO.fail("No ingredients marked for groceries.").when(items.isEmpty)
         selected = recipe.ingredients.collect {
-          case i if i.onList && Ingredients.forListonic(i).nonEmpty => Grocery(i.name, i.amount, i.unit)
+          case i if i.onList && Ingredients.forGroceries(i).nonEmpty => Grocery(i.name, i.amount, i.unit)
         }
-      yield Groceries(recipe.title, selected, items, s"${ctx.base}/recipes/$id#groceries").toJson
+        _ <- ZIO.fail("No ingredients marked for groceries.").when(selected.isEmpty)
+      yield Prepared(recipe.title, selected, s"${ctx.base}/recipes/$id#groceries").toJson
     },
   )

@@ -95,16 +95,13 @@ object Ingredients:
     i.prep.filter(_.nonEmpty).fold(line)(p => s"$line, $p")
 
   /** "ground beef 2 lbs": name first, because in a store you look for the thing before the
-    * amount. Commas are stripped: Listonic splits its item list on them.
+    * amount. Commas are stripped, so a line never reads as two items.
     */
-  def forListonic(i: Ingredient): String =
+  def forGroceries(i: Ingredient): String =
     val name = i.name.replaceAll("[,<>]", " ").replaceAll("\\s+", " ").trim
     if name.isEmpty then ""
     else if i.amount.isEmpty then name
     else (name + " " + (List(Amounts.format(i.amount)) ++ i.unit.map(Units.format(_, i.amount))).mkString(" ")).trim
-
-  def toListonicItems(ingredients: List[Ingredient]): String =
-    ingredients.filter(_.onList).map(forListonic).filter(_.nonEmpty).mkString(", ")
 
   private val Pantry     = """(?i).*\b(salt|pepper|water|oil|olive oil)\b.*""".r
   private val AmountWord = """^[\d/½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞.]+$""".r

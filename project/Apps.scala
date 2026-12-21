@@ -45,11 +45,14 @@ object Apps {
     * that theme when the client compiles.
     *
     * `serverDependsOn` names the platform pieces beyond the standard ones (platformClaude,
-    * platformMail), so which apps use them stays visible in build.sbt.
+    * platformMail), so which apps use them stays visible in build.sbt. `serverDependsOnApps` names
+    * other apps whose servers this one calls in-process (Feasts calls List's Groceries), by app
+    * name, so build.sbt needn't refer to an app defined further down.
     */
   def fullStack(
       app: String,
       serverDependsOn: Seq[Project] = Nil,
+      serverDependsOnApps: Seq[String] = Nil,
       serverSettings: Seq[Setting[?]] = Nil,
       clientSettings: Seq[Setting[?]] = Nil,
       sharedSettings: Seq[Setting[?]] = Nil,
@@ -64,7 +67,8 @@ object Apps {
         // A classic script, not an ES module, so a sandboxed view can load it without CORS.
         .settings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)))
     )
-    val serverProject = serverDependsOn.foldLeft(server(app, clientProject, sharedProject.toSeq*))((p, dep) => p.dependsOn(ClasspathDependency(LocalProject(dep.id), None)))
+    val serverProject = (serverDependsOn.map(_.id) ++ serverDependsOnApps.map(a => s"${a}Server"))
+      .foldLeft(server(app, clientProject, sharedProject.toSeq*))((p, dep) => p.dependsOn(ClasspathDependency(LocalProject(dep), None)))
       .settings(view.toSeq.map(v => serve(v, s"$app/agentview.js"))*)
       .settings(serverSettings*)
     val e2eProject = Option.when(has("e2e"))(e2e(app, serverProject))

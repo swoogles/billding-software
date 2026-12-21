@@ -37,6 +37,14 @@ final case class Recipe(
     */
   def groceriesFirst: Recipe = copy(ingredients = ingredients.filter(_.onList) ++ ingredients.filterNot(_.onList))
 
+/** A recipe's place on the List app's Groceries: how many rows carry its amounts (0: none), and
+  * after a removal, its id for Undo.
+  */
+final case class GroceryStatus(items: Int, removal: Option[String] = None) derives JsonCodec
+
+/** The ingredients (by id) to put on Groceries: the ones left on in the recipe page's toggles. */
+final case class AddGroceries(ingredients: List[String]) derives JsonCodec
+
 /** What the form sends: a recipe without its id and who/when, which the server sets. */
 final case class RecipeDraft(
   title: String,

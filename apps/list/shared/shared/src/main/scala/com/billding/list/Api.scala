@@ -24,6 +24,9 @@ object Api:
   /** A list as the picker shows it. `open` counts what's still to get. */
   final case class ListSummary(id: String, name: String, groceries: Boolean, archived: Boolean, open: Int) derives JsonCodec
 
+  /** A recipe (from Feasts) with amounts on a row, so the row's Sheet can offer to remove them. */
+  final case class RecipeRef(id: String, title: String) derives JsonCodec
+
   /** One row, ready to draw: `detail` is "3 cups · Lasagna · Ana", already joined. */
   final case class Row(
     id: String,
@@ -35,6 +38,7 @@ object Api:
     note: String,
     section: String,
     checked: Boolean,
+    recipes: List[RecipeRef] = Nil,
   ) derives JsonCodec
 
   final case class SectionView(name: String, rows: List[Row]) derives JsonCodec
@@ -59,6 +63,9 @@ object Api:
 
   /** What Done shopping did, so the page can offer Undo. */
   final case class Done(tripId: String, count: Int, view: ListView) derives JsonCodec
+
+  /** What removing a recipe's items did: `removal` (for Undo) is None when nothing was there. */
+  final case class RecipeRemoved(removal: Option[String], view: ListView) derives JsonCodec
 
   /** Pushed to open pages: which list changed, and what about it ("items", "trip", "lists",
     * "everything"). The page fetches the list again.

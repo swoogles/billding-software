@@ -197,8 +197,8 @@ object ListSpec extends ZIOSpecDefault:
           val s = ListStore(ds)
           for
             _       <- s.add(G, List(Piece("r1", "1 cup flour")), "bill@example.com")
-            _       <- s.addRecipe("lasagna", "Lasagna", List("2 cups flour", "1 onion"), "ana@example.com")
-            _       <- s.addRecipe("lasagna", "Lasagna", List("2 cups flour", "1 onion"), "ana@example.com")
+            _       <- s.addRecipe("lasagna", "Lasagna", List("2 cups flour", "1 onion").map(Entry.parse), "ana@example.com")
+            _       <- s.addRecipe("lasagna", "Lasagna", List("2 cups flour", "1 onion").map(Entry.parse), "ana@example.com")
             withIt  <- s.view(G, "bill@example.com").map(_.toList.flatMap(rows))
             status  <- s.recipeStatus("lasagna")
             _       <- s.removeRecipe("lasagna")

@@ -71,9 +71,12 @@ lazy val distributeddiscussion = Apps.fullStack("distributeddiscussion",
 // Sayings: the family's notebook of things our daughter says.
 lazy val sayings = Apps.fullStack("sayings")
 
-// Family Feasts: the family's recipes and grocery list; Claude reads recipes from links and photos.
+// Family Feasts: the family's recipes; Claude reads recipes from links and photos. Its server puts a
+// recipe's groceries on List's Groceries in-process (listServer, by name: `list` is defined below
+// and depends on feasts.shared, so naming the lazy val here would be a cycle).
 lazy val feasts = Apps.fullStack("feasts",
   serverDependsOn = Seq(platformClaude),
+  serverDependsOnApps = Seq("list"),
   serverSettings = Seq(libraryDependencies += Deps.jsoup),
 )
 
@@ -111,7 +114,7 @@ lazy val help = Apps.fullStack("help", serverSettings = Seq(libraryDependencies 
 
 // List: the family's shopping lists, Groceries from Feasts and everything else by hand. Its server
 // reads ingredient lines with Feasts' parser (feastsShared) and adds up quantities with squants;
-// Feasts' server will depend on listServer for Groceries, so the direction is
+// Feasts' server depends on listServer for Groceries, so the direction is
 // feastsShared <- listServer <- feastsServer. No .get: the Dockerfile loads the build once
 // with no apps/ folder (its dependency step), where feasts.shared is None.
 lazy val list = Apps.fullStack("list",

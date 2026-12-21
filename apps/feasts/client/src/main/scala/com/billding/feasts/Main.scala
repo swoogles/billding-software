@@ -335,9 +335,9 @@ object Main:
                   r.sourceUrl.fold(emptyNode)(u => span(" · ", a(href := u, target := "_blank", rel := "noreferrer", cls := "inline-tap", "source"))),
                 ),
                 tagLinks(r.tags, wrapper = "p"),
-                listonicButton(r.ingredients),
                 h2("Ingredients"),
                 ul(cls := "plain", r.ingredients.map(i => li(cls := (if i.onList then "" else "off-list"), Ingredients.format(i)))),
+                GroceriesPanel(r),
                 if r.steps.nonEmpty then div(h2("Steps"), ol(cls := "steps", r.steps.map(s => li(s.text)))) else emptyNode,
                 r.notes.filter(_.nonEmpty).fold(emptyNode)(n => div(h2("Notes"), p(cls := "notes", n))),
                 p(
@@ -349,52 +349,3 @@ object Main:
               )
       },
     )
-
-  // ---- Listonic ----
-
-  /** Not a list name: Listonic shows it in its sheet, and there's no way to hide "create a new
-    * list", so the field points at the real one instead.
-    */
-  private val ListNameHint = "Pick the shared Grocery list below"
-
-  /** Listonic's script (loaded in index.html) turns a .listonic-button div into its own button.
-    * It may arrive after the page, so each button waits for it, then is set up by hand.
-    */
-  private[feasts] def listonicButton(ingredients: List[Ingredient]): HtmlElement =
-    val items = Ingredients.toListonicItems(ingredients)
-    if items.isEmpty then div()
-    else
-      val ready = Var(!js.isUndefined(dom.window.asInstanceOf[js.Dynamic].ListonicButton))
-      div(
-        cls := "listonic-wrap",
-        onMountCallback { ctx =>
-          if dom.window.location.hash == "#groceries" then
-            dom.window.requestAnimationFrame(_ => ctx.thisNode.ref.scrollIntoView(false))
-        },
-        div(
-          cls := "listonic-button",
-          dataAttr("items") := items,
-          dataAttr("name") := ListNameHint,
-          dataAttr("style") := """{"buttonText":"Add to grocery list"}""",
-          onMountCallback { ctx =>
-            val el = ctx.thisNode.ref
-            def init(): Boolean =
-              val lb = dom.window.asInstanceOf[js.Dynamic].ListonicButton
-              if js.isUndefined(lb) then false
-              else
-                el.innerHTML = ""
-                el.removeAttribute("data-initialized")
-                lb.initButton(el)
-                ready.set(true)
-                true
-            if !init() then
-              var tries = 0
-              lazy val timer: Int = dom.window.setInterval(() => {
-                tries += 1
-                if init() || tries > 66 then dom.window.clearInterval(timer)
-              }, 150)
-              timer
-          },
-        ),
-        child.maybe <-- ready.signal.map(r => Option.unless(r)(p(cls := "muted small", "Loading the grocery button…"))),
-      )

@@ -660,28 +660,66 @@ textarea {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-/* Listonic ------------------------------------------------------------- */
+/* Groceries (the List app) -------------------------------------------- */
 
-.listonic-wrap {
-  margin: 1.25rem 0 0.5rem;
+.groceries {
+  margin: 1.5rem 0 0.5rem;
+  scroll-margin-top: 4rem;
+}
+
+.groceries-toggles {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  margin-bottom: 1rem;
+}
+
+/* platform/client's Toggle (class "toggle"), drawn by platform.css. Feasts' own .toggle (the
+   editor's on-list checkbox) and its rule for every input would otherwise restyle it. */
+.groceries-toggles .toggle {
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: var(--tap);
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  color: inherit;
+  flex: initial;
+}
+
+.groceries-toggles .toggle input.switch {
+  width: 3rem;
+  height: 1.75rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+.groceries-add {
+  width: 100%;
   min-height: 48px;
+}
+
+.groceries-on {
+  margin: 0.25rem 0;
+  font-size: 1.05rem;
+}
+
+.groceries-on a {
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.groceries-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
 }
 
 .small {
   font-size: 0.85rem;
-}
-
-/* Listonic renders its own button at 32px tall, which is too small for the
-   app's most-used control. The .listonic-button div is itself the tap
-   target, so it can be grown directly. */
-.listonic-wrap .listonic-button {
-  min-height: 48px;
-  width: 100%;
-  padding: 0 1.1rem;
-  border-radius: 999px;
-  box-sizing: border-box;
-  justify-content: center;
-  font-size: 1rem;
 }
 
 /* Install and update banners ------------------------------------------ */

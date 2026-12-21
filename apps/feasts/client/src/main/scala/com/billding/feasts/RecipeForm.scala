@@ -82,8 +82,8 @@ object RecipeForm:
         child <-- ingredients.signal.map { list =>
           val onList = list.filter(i => i.onList && i.name.trim.nonEmpty)
           if onList.nonEmpty then
-            div(cls := "preview", strong("Grocery list gets"), ul(onList.map(i => li(Ingredients.forListonic(i)))))
-          else if list.nonEmpty then p(cls := "preview", "Nothing is checked, so there will be no grocery button.")
+            div(cls := "preview", strong("Goes to Groceries"), ul(onList.map(i => li(Ingredients.forGroceries(i)))))
+          else if list.nonEmpty then p(cls := "preview", "Nothing is checked, so nothing goes to Groceries.")
           else emptyNode
         },
         field("Steps", Some("blank line between steps"), textArea(controlled(value <-- stepsText, onInput.mapToValue --> stepsText), rows := 7)),

@@ -3,20 +3,22 @@ package com.billding.feasts
 import com.billding.platform.claude.{Claude, ClaudeError, claude}
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, SignedInUser}
-import com.billding.platform.hosting.Requests.{error, handle}
+import com.billding.list.Groceries
+import com.billding.platform.hosting.Refused
+import com.billding.platform.hosting.Requests.{body, error, handle, me, refuse}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
 import zio.json.*
 
-/** Family Feasts: the family's recipes, and the grocery list that goes with them, at
-  * feasts.family.<domain>. Moved from its own Firebase app; the family group gets in.
+/** Family Feasts: the family's recipes, at feasts.family.<domain>; a recipe's groceries go onto
+  * the List app's Groceries. Moved from its own Firebase app; the family group gets in.
   */
 object FeastsApp extends HostedApp:
   val name      = "feasts"
   val subdomain = "feasts.family"
   override val title       = "Family Feasts"
-  override val description = "Our recipes, and the grocery list that goes with them"
+  override val description = "Our recipes, with their groceries one tap from the List app's Groceries"
   val access    = Access.Members(Set("family"))
   override val agentTools = FeastsTools.all
   override val agentReads = List(
@@ -41,10 +43,12 @@ object FeastsApp extends HostedApp:
     for
       reader   <- context.claude("Recipe import").map(_.map(ClaudeReader(_)))
       pool     <- context.database(Schema)
-    yield Api(RecipeStore(pool), reader).routes
+    yield Api(RecipeStore(pool), reader, Groceries.running()).routes
 
-/** The pages (one client-side app) and the recipe API. */
-final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
+/** The pages (one client-side app) and the recipe API. `groceries` is List's Groceries, called
+  * in-process (both apps run in one host), or None when List isn't running.
+  */
+final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None, groceries: UIO[Option[Groceries]] = ZIO.none):
   import FeastsApp.web
 
   /** What the phone sends to import: a link, or photos of the pages. */
@@ -104,6 +108,37 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
         }
     }
 
+  // ---- Groceries (the List app) ----
+
+  private val RecipeId = "[a-zA-Z0-9_-]{1,100}"
+
+  private def list: IO[Refused, Groceries] =
+    groceries.someOrElseZIO(
+      ZIO.logWarning("List isn't running, so Groceries can't be reached") @@ ZIOAspect.annotated("stage", "feasts-groceries-list") *>
+        refuse(Status.ServiceUnavailable, "Groceries isn't reachable right now. Try again in a minute.")
+    )
+
+  private def recipe(id: String): IO[Throwable, Recipe] =
+    refuse(Status.NotFound, "No such recipe.").unless(id.matches(RecipeId)) *>
+      store.find(id).someOrElseZIO(refuse(Status.NotFound, "No such recipe."))
+
+  private def status(g: Groceries, id: String, removal: Option[String] = None): Task[Response] =
+    g.recipeStatus(id).map(n => Response.json(GroceryStatus(n, removal).toJson))
+
+  /** The chosen ingredients onto Groceries, as this recipe's (replacing what it had there). */
+  private def addGroceries(id: String, request: Request): Task[Response] =
+    for
+      who    <- me(request)
+      in     <- body[AddGroceries](request)
+      r      <- recipe(id)
+      chosen  = r.ingredients.filter(i => in.ingredients.contains(i.id) && Ingredients.forGroceries(i).nonEmpty)
+      _      <- refuse(Status.BadRequest, "Pick at least one ingredient.").when(chosen.isEmpty)
+      g      <- list
+      _      <- g.addRecipe(r.id, r.title, chosen.map(i => Groceries.Item(i.name.replaceAll("[,<>]", " "), i.amount, i.unit)), who)
+      _      <- ZIO.logInfo(s"Added ${chosen.size} ingredients to Groceries") @@ ZIOAspect.annotated("stage", "feasts-groceries-add")
+      reply  <- status(g, r.id)
+    yield reply
+
   val routes: Routes[Any, Response] = Routes(
     // Client-side routes all load the same page.
     Method.GET / ""                                -> page,
@@ -121,6 +156,35 @@ final class Api(store: RecipeStore, reader: Option[ClaudeReader] = None):
     Method.PUT / "api" / "recipes" / string("id")  -> handler((id: String, r: Request) => handle("feasts-update")(update(id, r))),
     Method.DELETE / "api" / "recipes" / string("id") -> handler((id: String, _: Request) =>
       handle("feasts-delete")(store.delete(id).as(Response.status(Status.NoContent)))
+    ),
+    Method.GET / "api" / "recipes" / string("id") / "groceries" -> handler((id: String, _: Request) =>
+      handle("feasts-groceries-status")(
+        refuse(Status.NotFound, "No such recipe.").unless(id.matches(RecipeId)) *> list.flatMap(status(_, id))
+      )
+    ),
+    Method.POST / "api" / "recipes" / string("id") / "groceries" -> handler((id: String, r: Request) =>
+      handle("feasts-groceries-add")(addGroceries(id, r))
+    ),
+    // At once, with Undo: the answer carries the removal's id for the undo route below.
+    Method.DELETE / "api" / "recipes" / string("id") / "groceries" -> handler((id: String, _: Request) =>
+      handle("feasts-groceries-remove")(
+        for
+          _       <- refuse(Status.NotFound, "No such recipe.").unless(id.matches(RecipeId))
+          g       <- list
+          removal <- g.removeRecipe(id)
+          reply   <- status(g, id, removal)
+        yield reply
+      )
+    ),
+    Method.POST / "api" / "groceries" / "undo" / string("removal") -> handler((removal: String, _: Request) =>
+      handle("feasts-groceries-undo")(
+        for
+          _      <- refuse(Status.NotFound, "That can't be undone any more.").unless(removal.matches(RecipeId))
+          g      <- list
+          back   <- g.restore(removal).someOrElseZIO(refuse(Status.NotFound, "That can't be undone any more."))
+          reply  <- status(g, back)
+        yield reply
+      )
     ),
     Method.GET / "api" / "recipes" / string("id")  -> handler((id: String, _: Request) =>
       handle("feasts-get")(store.find(id).map(_.fold(error(Status.NotFound, "No such recipe."))(r => Response.json(r.toJson))))

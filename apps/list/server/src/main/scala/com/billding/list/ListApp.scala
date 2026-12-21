@@ -47,27 +47,62 @@ object ListApp extends HostedApp:
       store <- ZIO.succeed(ListStore(pool))
       _     <- store.ensureGroceries
       live  <- LiveUpdates.make[String, Changed]
+      _     <- Groceries.started(Groceries(store, live))
     yield ListApi(store, live).routes
 
 /** What Feasts' server calls in-process (both run in one host) to put a recipe's groceries on the
-  * list, take them off again, and ask whether they're there. Milestone 4 wires Feasts to it.
+  * list, take them off again (with Undo), and ask whether they're there. Every change tells open
+  * List pages through List's own [[LiveUpdates]], which is why Feasts gets this object from List
+  * ([[Groceries.running]]) rather than opening the `list` schema itself: a second pool would come
+  * with a second, deaf set of watchers.
   */
 final class Groceries(store: ListStore, live: LiveUpdates[String, Changed]):
   private def changed = live.publish(ListApi.key(GroceriesId), Changed(GroceriesId, "items"))
 
-  def addRecipe(recipeId: String, title: String, lines: List[String], by: String): Task[Unit] =
-    store.addRecipe(recipeId, title, lines, by) *> changed
+  /** Replaces whatever this recipe had on Groceries with `items`. */
+  def addRecipe(recipeId: String, title: String, items: List[Groceries.Item], by: String): Task[Unit] =
+    store.addRecipe(recipeId, title, items.map(_.entry), by) *> changed
 
-  def removeRecipe(recipeId: String): Task[Unit] = store.removeRecipe(recipeId) *> changed
+  /** The removal's id for [[restore]], or None when the recipe had nothing on the list. */
+  def removeRecipe(recipeId: String): Task[Option[String]] =
+    store.removeRecipe(recipeId).tap(r => changed.when(r.isDefined))
+
+  /** Undo for [[removeRecipe]]: the recipe's id, or None if that removal isn't one (or was undone). */
+  def restore(removalId: String): Task[Option[String]] =
+    store.restore(removalId).flatMap {
+      case Right(recipeId) => changed.as(Some(recipeId))
+      case Left(_)         => ZIO.none
+    }
 
   /** How many Groceries items carry this recipe's amounts (0: none on the list). */
   def recipeStatus(recipeId: String): Task[Int] = store.recipeStatus(recipeId)
+
+object Groceries:
+  /** One ingredient as Feasts has it: "yellow onion", 1, None. */
+  final case class Item(name: String, amount: Option[Double] = None, unit: Option[String] = None):
+    def entry: Entry =
+      val clean = name.replaceAll("\\s+", " ").trim
+      Entry(clean, Entry.key(clean), amount, unit)
+
+  private val current = java.util.concurrent.atomic.AtomicReference(Option.empty[Groceries])
+
+  /** Called when List's routes start: this is the one Feasts reaches. The newest start wins. */
+  private[list] def started(g: Groceries): UIO[Unit] = ZIO.succeed(current.set(Some(g)))
+
+  /** List's Groceries. The host starts apps side by side, so right after a deploy Feasts may ask
+    * before List is up: it waits up to `patience` for it, then None (List didn't start).
+    */
+  def running(patience: Duration = 15.seconds): UIO[Option[Groceries]] =
+    ZIO.succeed(current.get).repeat(Schedule.spaced(100.millis) && Schedule.recurUntil[Option[Groceries]](_.isDefined))
+      .map(_._2).timeout(patience).map(_.flatten)
 
 /** The list API. Every change answers with the list as it now is (so the phone can draw it at
   * once) and tells the other open pages through [[LiveUpdates]].
   */
 final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
   import ListApp.web
+
+  private val groceries = Groceries(store, live)
 
   private val IdPattern = "[A-Za-z0-9_-]{1,64}"
 
@@ -201,6 +236,23 @@ final class ListApi(store: ListStore, live: LiveUpdates[String, Changed]):
         listId <- store.undoDone(id).flatMap(done)
         _      <- tell(listId, "items")
         v      <- viewFor(listId, me)
+      yield v
+    }),
+
+    // A recipe's items (from Feasts), from an item's Sheet: removed at once, with Undo.
+    Method.DELETE / "api" / "recipes" / string("id") -> handler((id: String, r: Request) => as("list-remove-recipe", r) { me =>
+      for
+        recipe  <- checkId(id, "recipe")
+        removal <- groceries.removeRecipe(recipe)
+        v       <- store.view(GroceriesId, me).someOrElseZIO(refuse(Status.NotFound, "No such list."))
+      yield ok(RecipeRemoved(removal, v))
+    }),
+    Method.POST / "api" / "removals" / string("id") / "undo" -> handler((id: String, r: Request) => as("list-undo-recipe", r) { me =>
+      for
+        removal <- checkId(id, "removal")
+        back    <- groceries.restore(removal)
+        _       <- refuse(Status.NotFound, "That can't be undone any more.").when(back.isEmpty)
+        v       <- viewFor(GroceriesId, me)
       yield v
     }),
 
