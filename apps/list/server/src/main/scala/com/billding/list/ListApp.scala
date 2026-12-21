@@ -472,6 +472,36 @@ final class ListApi(
         all  <- store.stores
       yield ok(all)
     }),
+    // Store awareness: where stores are (never where people are), and which one a phone is at.
+    Method.GET / "api" / "stores" / "located" -> handler((r: Request) => as("list-stores-located", r)(_ => store.located.map(ok(_)))),
+    Method.POST / "api" / "stores" / "nearest" -> handler((r: Request) => as("list-store-nearest", r) { _ =>
+      for
+        in    <- body[Here](r)
+        _     <- refuse(Status.BadRequest, "That isn't a place.").unless(Places.valid(in.lat, in.lng, in.accuracy))
+        spots <- store.spots
+        found  = Places.nearest(spots, in.lat, in.lng, in.accuracy)
+      yield ok(NearestStore(found.map(_._1.store), found.map(f => math.round(f._2).toInt)))
+    }),
+    Method.PUT / "api" / "stores" / "place" -> handler((r: Request) => as("list-store-place", r) { me =>
+      for
+        in   <- body[StorePlace](r)
+        name <- text(in.store, "store name", 60)
+        _    <- refuse(Status.BadRequest, "That isn't a place.").unless(Places.valid(in.lat, in.lng, in.accuracy))
+        _    <- refuse(Status.BadRequest, s"Your location is too rough to save (±${math.round(in.accuracy)} m). Try again by the door.")
+                  .when(in.accuracy > Places.MaxSaveAccuracy)
+        _    <- store.locate(name, in.lat, in.lng, in.accuracy, me)
+        _    <- ZIO.logInfo("Store location saved") @@ ZIOAspect.annotated("stage" -> "list-store-place", "app" -> "list")
+        all  <- store.located
+      yield ok(all)
+    }),
+    // ?name=<store>: forgets where it is (the store stays).
+    Method.DELETE / "api" / "stores" / "place" -> handler((r: Request) => as("list-store-unplace", r) { _ =>
+      for
+        name <- ZIO.fromOption(r.url.queryParam("name")).orElse(refuse(Status.BadRequest, "Which store?"))
+        _    <- store.unlocate(name.trim)
+        all <- store.located
+      yield ok(all)
+    }),
     Method.GET / "api" / "suggestions" -> handler((r: Request) => as("list-suggestions", r)(_ => store.suggestions().map(ok(_)))),
   ) ++ web.routes
 

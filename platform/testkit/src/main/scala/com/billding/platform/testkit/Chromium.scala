@@ -43,7 +43,14 @@ object Chromium:
   /** A phone-sized window, signed in as `email` the way the gate forwards it (or signed out). */
   def phone(browser: Browser, email: Option[String] = None, admin: Boolean = false): BrowserContext =
     val headers = email.map(SignedInUser.HeaderName -> _).toMap ++ Option.when(admin)(SignedInUser.AdminHeader -> "true")
-    browser.newContext(new Browser.NewContextOptions().setViewportSize(390, 844).setExtraHTTPHeaders(headers.asJava))
+    val context = browser.newContext(new Browser.NewContextOptions().setViewportSize(390, 844).setExtraHTTPHeaders(headers.asJava))
+    // Chromium doesn't send extra headers on a WebSocket's handshake, so live updates would be
+    // refused as signed out: the same claims go in a cookie, which LocalServer turns back into them.
+    val cookies = headers.toList.map((name, value) =>
+      new com.microsoft.playwright.options.Cookie(LocalServer.ClaimCookie + name, java.net.URLEncoder.encode(value, "UTF-8")).setDomain("127.0.0.1").setPath("/")
+    )
+    if cookies.nonEmpty then context.addCookies(cookies.asJava)
+    context
 
   /** A screenshot in the e2e project's `screenshots/`. */
   def shot(page: Page, name: String, fullPage: Boolean = true): Unit =

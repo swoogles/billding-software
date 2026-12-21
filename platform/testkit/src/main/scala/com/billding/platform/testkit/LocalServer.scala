@@ -9,12 +9,28 @@ object LocalServer:
   def serve(routes: Routes[Any, Response]): ZIO[Scope, Throwable, String] =
     for
       bound <- Promise.make[Throwable, Int]
-      _     <- (Server.install(routes).flatMap(bound.succeed) *> ZIO.never)
+      _     <- (Server.install(claimed(routes)).flatMap(bound.succeed) *> ZIO.never)
                  .provide(Server.defaultWith(_.binding("127.0.0.1", 0)))
                  .tapError(bound.fail(_))
                  .forkScoped
       port  <- bound.await
     yield s"http://127.0.0.1:$port"
+
+  /** Cookies [[Chromium.phone]] sets for each gate header it signs in with (`billding-test-claim-X-Billding-Email`):
+    * Chromium leaves extra headers off a WebSocket's handshake, so a live-update socket would
+    * otherwise arrive signed out. Test servers only; the real gate strips and sets these headers.
+    */
+  val ClaimCookie = "billding-test-claim-"
+
+  /** `routes`, with any claim cookie turned back into its header when the header isn't there. */
+  private def claimed(routes: Routes[Any, Response]): Routes[Any, Response] =
+    routes.transform(_.contramap[Request] { request =>
+      request.cookies.toList.foldLeft(request) { (r, c) =>
+        val header = c.name.drop(ClaimCookie.length)
+        if c.name.startsWith(ClaimCookie) && !r.headers.contains(header) then r.addHeader(header, java.net.URLDecoder.decode(c.content, "UTF-8"))
+        else r
+      }
+    })
 
   /** Routes that need their own address (an app's `context.publicUrl`, URLs it hands out): the
     * port is bound first, then `build` gets the base URL, and its routes answer from then on.

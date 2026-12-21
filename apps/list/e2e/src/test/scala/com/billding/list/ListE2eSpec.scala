@@ -505,4 +505,137 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield result
       }
     } @@ withDb,
+    test("an add from outside the page (a Shortcut, Feasts, Claude) shows up live, without a reload") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page   = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              val frames = new java.util.concurrent.CopyOnWriteArrayList[String]()
+              page.onWebSocket(ws => ws.onFrameReceived(f => frames.add(Option(f.text()).getOrElse(""))))
+              page.setDefaultTimeout(8000)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              page.waitForCondition(() => !frames.isEmpty, new Page.WaitForConditionOptions().setTimeout(8000))
+              page.locator(".settings-open").click()
+              val sheet = page.locator(".sheet--open")
+              sheet.getByText("Make a Shortcut key").click()
+              val key = sheet.locator(".shortcut-key-text").textContent().trim
+              page.keyboard().press("Escape")
+              val client = java.net.http.HttpClient.newHttpClient()
+              val req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(s"$base/shortcut/add"))
+                .header("Authorization", s"Bearer $key").header("Content-Type", "application/json")
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString("""{"text":"pickles"}""")).build()
+              val status = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString()).statusCode
+              // No reload: the live message brings it.
+              page.locator(".checklist-name", new Page.LocatorOptions().setHasText("pickles")).waitFor()
+              assertTrue(status == 200)
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
+    test("store awareness: I'm at this store, the nearest one picked when location is allowed, ?shopping=<store>, screen kept on") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val context = Chromium.phone(browser, Some("ana@example.com"))
+              context.grantPermissions(java.util.List.of("geolocation"))
+              def at(lat: Double, lng: Double) = context.setGeolocation(new com.microsoft.playwright.options.Geolocation(lat, lng).setAccuracy(15))
+              val (clarksLat, clarksLng) = (39.7392, -104.9903)
+              at(clarksLat, clarksLng)
+              val page = context.newPage()
+              page.setDefaultTimeout(8000)
+              // Headless Chromium has no screen to keep on: count the locks the page holds.
+              page.addInitScript(
+                "window.__wake = 0; Object.defineProperty(navigator, 'wakeLock', { value: { request: () => {" +
+                  " window.__wake++; const s = { released: false, release() { if (!s.released) { s.released = true; window.__wake-- } return Promise.resolve() } };" +
+                  " return Promise.resolve(s) } } });"
+              )
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              val field = page.getByLabel("Add items")
+              field.fill("milk"); field.press("Enter")
+              def row(name: String) = page.locator(".checklist-row", new Page.LocatorOptions().setHasText(name))
+              row("milk").waitFor()
+              val sheet = page.locator(".sheet--open")
+              def atClarks = page.getByText("At Clark's Market")
+
+              // First time at Clark's: nothing saved, so nothing is picked.
+              page.getByText("Start shopping").click()
+              sheet.getByText("Where are you shopping?").waitFor()
+              page.waitForTimeout(800)
+              val pickedFirst = page.locator(".store-nearby").count()
+              page.getByLabel("Another store").fill("Clark's Market")
+              page.getByText("Go", new Page.GetByTextOptions().setExact(true)).click()
+              atClarks.waitFor()
+              page.waitForFunction("window.__wake === 1")
+              // While shopping: I'm at this store saves where Clark's is.
+              atClarks.click()
+              sheet.getByText("I'm at this store").click()
+              page.getByText("Saved where Clark's Market is").waitFor()
+              sheet.getByText("Update this store's spot").waitFor()
+              page.waitForTimeout(400)
+              shot(page, "p7-1-im-here.png")
+              page.keyboard().press("Escape")
+              row("milk").locator("input").click()
+              page.getByText("Done shopping (1)").click()
+              page.getByText("1 item put away").waitFor()
+              page.waitForFunction("window.__wake === 0")
+              field.fill("bread"); field.press("Enter")
+              row("bread").waitFor()
+
+              // Across town: nothing within reach, so the picker is as it always was.
+              at(39.80, -105.10)
+              page.getByText("Start shopping").click()
+              sheet.getByText("Where are you shopping?").waitFor()
+              page.waitForTimeout(1500)
+              val pickedFar = page.locator(".store-nearby").count()
+              shot(page, "p7-2-elsewhere.png")
+              page.keyboard().press("Escape")
+              page.waitForTimeout(400)
+
+              // In Clark's car park (~30 m off): Clark's is ready, one tap to start.
+              at(clarksLat + 0.00025, clarksLng + 0.0001)
+              page.getByText("Start shopping").click()
+              val near = page.locator(".store-nearby", new Page.LocatorOptions().setHasText("Clark's Market"))
+              near.waitFor()
+              val why = near.locator(".hint").textContent()
+              page.waitForTimeout(400)
+              shot(page, "p7-3-nearest.png")
+              near.getByLabel("Start at Clark's Market").click()
+              atClarks.waitFor()
+              page.waitForFunction("window.__wake === 1")
+              row("bread").locator("input").click()
+              page.getByText("Done shopping (1)").click()
+              page.getByText("1 item put away").waitFor()
+              page.waitForTimeout(1000)
+              val breadLeft = row("bread").count()
+
+              // An arrival automation's link: that store, ready to confirm; nothing started.
+              page.navigate(s"$base/?shopping=clark's%20market")
+              val named = page.locator(".store-nearby", new Page.LocatorOptions().setHasText("Clark's Market"))
+              named.waitFor()
+              val namedWhy = named.locator(".hint").textContent()
+              val path     = page.evaluate("location.pathname + location.search").toString
+              val started  = atClarks.count()
+              page.waitForTimeout(400)
+              shot(page, "p7-4-arrival-link.png")
+              assertTrue(
+                pickedFirst == 0, pickedFar == 0, breadLeft == 0,
+                why.matches("About \\d+ m away"),
+                namedWhy == "From your arrival Shortcut", path == "/", started == 0,
+              )
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
   ) @@ TestAspect.withLiveClock

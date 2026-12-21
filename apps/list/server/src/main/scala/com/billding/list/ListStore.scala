@@ -599,6 +599,34 @@ final class ListStore(ds: DataSource):
   def stores: Task[List[String]] =
     db("stores")(c => rows(c.createStatement().executeQuery("SELECT name FROM stores ORDER BY lower(name)"))(_.getString(1)))
 
+  /** The stores whose spot is saved ("I'm at this store"), by name. */
+  def located: Task[List[String]] =
+    db("stores-located")(c => rows(c.createStatement().executeQuery("SELECT name FROM stores WHERE lat IS NOT NULL ORDER BY lower(name)"))(_.getString(1)))
+
+  def spots: Task[List[Places.Spot]] =
+    db("store-spots")(c => rows(c.createStatement().executeQuery("SELECT name, lat, lng, accuracy_m FROM stores WHERE lat IS NOT NULL"))(r =>
+      Places.Spot(r.getString(1), r.getDouble(2), r.getDouble(3), r.getDouble(4))
+    ))
+
+  /** Saves (or replaces) where a store is, adding the store if it's new; its stored spelling. */
+  def locate(name: String, lat: Double, lng: Double, accuracy: Double, by: String): Task[String] =
+    addStore(name, by).flatMap(saved =>
+      db("locate-store") { c =>
+        val s = c.prepareStatement("UPDATE stores SET lat = ?, lng = ?, accuracy_m = ?, located_at = now() WHERE name = ?")
+        s.setDouble(1, lat); s.setDouble(2, lng); s.setDouble(3, accuracy); s.setString(4, saved)
+        s.executeUpdate()
+        saved
+      }
+    )
+
+  /** Forgets where a store is (the store stays). */
+  def unlocate(name: String): Task[Unit] =
+    db("unlocate-store") { c =>
+      val s = c.prepareStatement("UPDATE stores SET lat = NULL, lng = NULL, accuracy_m = NULL, located_at = NULL WHERE lower(name) = lower(?)")
+      s.setString(1, name)
+      s.executeUpdate(): Unit
+    }
+
   /** Adds a store (once, whatever its capitals); the stored spelling comes back. */
   def addStore(name: String, by: String): Task[String] =
     db("add-store") { c =>

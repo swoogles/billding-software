@@ -137,9 +137,10 @@ object Api:
   final case class ItemIds(ids: List[String]) derives JsonCodec
 
   /** Each person's settings (platform/db UserDocs at /api/me, kept on the phone too).
-    * `allLists` false is grocery mode: the app opens straight to Groceries.
+    * `allLists` false is grocery mode: the app opens straight to Groceries. `keepAwake` keeps
+    * the screen on while a trip is open (Screen Wake Lock, where the browser has it).
     */
-  final case class Prefs(allLists: Boolean = false) derives JsonCodec
+  final case class Prefs(allLists: Boolean = false, keepAwake: Boolean = true) derives JsonCodec
 
   final case class StartTrip(id: String, store: String) derives JsonCodec
 
@@ -167,6 +168,25 @@ object Api:
 
   val MaxAisle = 999
   final case class StoreName(name: String) derives JsonCodec
+
+  /** Store awareness (web only): one foreground location reading from the phone, in degrees and
+    * metres. Sent to find the nearest saved store (POST /api/stores/nearest), and with a store's
+    * name to save where that store is ("I'm at this store", PUT /api/stores/place). The server
+    * keeps only stores' spots, never where anyone was.
+    */
+  final case class Here(lat: Double, lng: Double, accuracy: Double) derives JsonCodec
+  final case class StorePlace(store: String, lat: Double, lng: Double, accuracy: Double) derives JsonCodec
+
+  /** The saved store the phone looks to be at, and roughly how far its saved spot is; none when
+    * no saved store is within reach.
+    */
+  final case class NearestStore(store: Option[String], metres: Option[Int] = None) derives JsonCodec
+
+  /** `?shopping=<store name>` (an arrival automation, or the icon's "Start shopping" with `1`):
+    * the store it names, if any.
+    */
+  def shoppingAt(param: Option[String]): Option[String] =
+    param.map(_.replaceAll("\\s+", " ").trim).filter(n => n.nonEmpty && n != "1" && n.length <= 60)
 
   /** Done shopping, with the trip's id made on the phone (the open trip's, or a new one) so Undo
     * works before the server has answered.

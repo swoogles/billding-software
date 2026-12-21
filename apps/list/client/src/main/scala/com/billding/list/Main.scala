@@ -1,7 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Dialog, Field, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo, UserDoc}
+import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Dialog, Field, Geolocation, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -40,6 +40,7 @@ object Main:
   /** Each person's settings, on this phone too so the right screen shows at once. */
   private val prefs = UserDoc[Prefs]("list.prefs", Prefs())
   private val allLists: Signal[Boolean] = prefs.signal.map(_.getOrElse(Prefs()).allLists).distinct
+  private val keepAwake: Signal[Boolean] = prefs.signal.map(_.getOrElse(Prefs()).keepAwake).distinct
 
   /** The page a list opens at: Groceries is `/` in grocery mode. */
   private def pageOf(listId: String): Page =
@@ -61,12 +62,14 @@ object Main:
   private val lists       = Cached[List[ListSummary]]("list.lists", "/api/lists", "Could not load your lists.")
   private val suggestions = Cached[List[String]]("list.suggestions", "/api/suggestions")
   private val stores      = Cached[List[String]]("list.stores", "/api/stores")
+  /** The stores whose spot is saved, for "I'm at this store" and the nearest-store pick. */
+  private val located     = Cached[List[String]]("list.located", "/api/stores/located")
 
   /** Every write waits here until the server has it: with no signal it's drawn at once and sent
     * when the signal comes back. A write the server refuses is said at the top.
     */
   private val outbox = Outbox("list", rejected = r => failed.set(Some(r.error)))
-  outbox.keep(lists, suggestions, stores)
+  outbox.keep(lists, suggestions, stores, located)
 
   private val views = mutable.Map.empty[String, Cached[ListView]]
   private def cacheOf(id: String): Cached[ListView] =
@@ -191,6 +194,7 @@ object Main:
   private def startTrip(store: String): Unit =
     val listId = current.now()
     storesOpen.set(false)
+    nearby.set(None)
     val trip = Trip(newId(), Some(store), "", new scalajs.js.Date().toISOString())
     outbox.post(s"/api/lists/$listId/trip", StartTrip(trip.id, store).toJson,
       optimistic = { change(listId)(Local.tripAt(trip)); stores.update(all => if all.contains(store) then all else all :+ store) },
@@ -284,6 +288,7 @@ object Main:
     lists.start()
     suggestions.start()
     stores.start()
+    located.start()
     opened(router.now())
     outbox.start()
     loadHeadsUp()
@@ -292,7 +297,10 @@ object Main:
     showBadge()
     // The Home Screen icon's shortcuts (WebApp.shortcuts): /?add=1 and /?shopping=1, both on Groceries.
     focusAdd = Router.param("add").isDefined
-    if Router.param("shopping").isDefined then { stores.refresh(); storesOpen.set(true) }
+    // `?shopping=1` (the icon's shortcut) or `?shopping=<store>` (an arrival automation): the
+    // picker comes up, with the named or nearest store ready to confirm; nothing starts by itself,
+    // so an automation firing in the car park doesn't tell the family anything.
+    Router.param("shopping").foreach(p => openStores(Api.shoppingAt(Some(p))))
     if focusAdd || Router.param("shopping").isDefined then
       if prefs.now().allLists then router.go(Page.Open(GroceriesId), replace = true)
       else dom.window.history.replaceState(null, "", "/")
@@ -472,6 +480,16 @@ object Main:
       },
     ),
     Settings.section(
+      "Shopping",
+      Settings.toggle(
+        "Keep screen on while shopping",
+        keepAwake,
+        on => prefs.update(_.copy(keepAwake = on)),
+        hint = "While a trip is open, so the list is still there between aisles.",
+      ),
+      Option.when(!WakeLock.supported)(Text.hint("This browser can't keep the screen on.")),
+    ),
+    Settings.section(
       "Notifications",
       Settings.toggle(
         "Heads-up when someone starts shopping",
@@ -544,12 +562,24 @@ object Main:
         step("Delete “Dictate Text”, and set the text field to Shortcut Input instead."),
       ),
       Text.hint("Now sharing text (a note, part of a recipe) to “Add to groceries” adds it, one item per line, and Siri asks “What do you want to add?” when you say it with nothing shared."),
+      h2("Optional: open List when you arrive at a store"),
+      Text.muted("Web apps can't notice you arriving on their own (no background location), but an iPhone automation can open List for you. Nothing is sent until you tap Start."),
+      ol(
+        cls := "siri-steps",
+        step("In Shortcuts, tap Automation, then + (New Automation), and pick “Arrive”."),
+        step("Choose the store's location, and “Run Immediately” (or “Run After Confirmation”)."),
+        step("Add “Open URLs” with this address, the store's name as List knows it at the end:",
+          copyRow("Copy", s"${dom.window.location.origin}/?shopping=Clark's%20Market")),
+      ),
+      Text.hint("List opens with that store ready: one tap on Start begins the trip (and the heads-up to the family). In List itself, “📍 I'm at this store” while shopping saves where a store is, so Start shopping picks the nearest one whenever you allow location."),
       h2("Turning it off"),
       Text.hint("“Turn off key” in Settings stops the Shortcut at once. Losing List access stops it too."),
     )
 
   private def listScreen: HtmlElement =
     div(
+      // The screen stays on while a trip is open (Settings: Keep screen on while shopping).
+      WakeLock.whileTrue(view.map(_.exists(_.trip.isDefined)).combineWith(keepAwake).map(_ && _).distinct),
       mainTag(
         cls := "list-main",
         header,
@@ -590,8 +620,8 @@ object Main:
             v.trip match
               case Some(t) =>
                 button(typ := "button", cls := "chip", cls := tw"shrink-0", aria.pressed := "true", aria.label := "Change store",
-                  s"At ${t.store.getOrElse("the store")}", onClick --> (_ => { stores.refresh(); storesOpen.set(true) }))
-              case None    => Button("Start shopping", cls := tw"shrink-0", onClick --> (_ => { stores.refresh(); storesOpen.set(true) }))
+                  s"At ${t.store.getOrElse("the store")}", onClick --> (_ => openStores(None)))
+              case None    => Button("Start shopping", cls := tw"shrink-0", onClick --> (_ => openStores(None)))
           )),
           child.maybe <-- view.map(_.filterNot(_.list.groceries).map(_.list.name)).distinct.map(_.map(name =>
             button(typ := "button", cls := "list-more", aria.label := s"About $name", "⋯",
@@ -852,15 +882,101 @@ object Main:
       )),
     )
 
-  /** Where you're shopping: a saved store, or a new one (saved for next time). */
+  // ---- store awareness: the nearest saved store, and "I'm at this store" -------------------
+
+  /** The store ready to confirm in the picker (the nearest saved one, or the one a link named). */
+  private val nearby      = Var(Option.empty[String])
+  /** Why it's there: "About 40 m away", "From your arrival Shortcut". */
+  private val nearbyWhy   = Var("")
+  /** Location may be asked for (not refused, not given yet): "Use my location" shows. */
+  private val mayLocate   = Var(false)
+  private val locating    = Var(false)
+
+  /** Opens the store picker. A store named by a link is ready to confirm; otherwise, with no trip
+    * open and location already allowed (never asked for here), one reading picks the nearest
+    * saved store. No location, no saved stores: the picker as it always was.
+    */
+  private def openStores(named: Option[String]): Unit =
+    stores.refresh(); located.refresh()
+    nearby.set(None); mayLocate.set(false)
+    storesOpen.set(true)
+    named match
+      case Some(n) =>
+        nearby.set(Some(stores.now().getOrElse(Nil).find(_.equalsIgnoreCase(n)).getOrElse(n)))
+        nearbyWhy.set("From your arrival Shortcut")
+      case None if cacheOf(current.now()).now().exists(_.trip.isEmpty) && Geolocation.available =>
+        Geolocation.permission.foreach {
+          case "granted" => findNearest()
+          case "denied"  => ()
+          case _         => mayLocate.set(true) // "prompt", or a browser that won't say
+        }
+      case None => ()
+
+  /** One foreground reading, sent to the server to name the nearest saved store within reach. */
+  private def findNearest(): Unit =
+    locating.set(true); mayLocate.set(false)
+    Geolocation.here(highAccuracy = true, timeoutMs = 10000, maxAgeMs = 0) // fresh: a car moves 300 m in seconds
+      .flatMap(f => Http.post[NearestStore]("/api/stores/nearest", Here(f.latitude, f.longitude, f.accuracy).toJson))
+      .onComplete { result =>
+        locating.set(false)
+        result match
+          case scala.util.Success(Right(NearestStore(Some(name), metres))) if storesOpen.now() && nearby.now().isEmpty =>
+            nearby.set(Some(name))
+            nearbyWhy.set(metres.fold("Nearest saved store")(m => s"About ${math.max(m, 10)} m away"))
+          case scala.util.Success(Right(_)) => ()
+          case scala.util.Success(Left(e))  => dom.console.info(s"list-nearest: $e")
+          case scala.util.Failure(e: Geolocation.Unavailable) => mayLocate.set(!e.denied)
+          case scala.util.Failure(e) => dom.console.info(s"list-nearest: ${e.getMessage}")
+      }
+
+  /** "I'm at this store": saves the store's spot (only the store's; nothing about who or when). */
+  private def saveHere(store: String): Unit =
+    locating.set(true)
+    Geolocation.here(highAccuracy = true, timeoutMs = 15000, maxAgeMs = 0)
+      .flatMap(f => Http.put[List[String]]("/api/stores/place", StorePlace(store, f.latitude, f.longitude, f.accuracy).toJson))
+      .onComplete { result =>
+        locating.set(false)
+        result match
+          case scala.util.Success(Right(all)) => located.set(all); toast.show(s"Saved where $store is")
+          case scala.util.Success(Left(e))    => toast.show(e)
+          case scala.util.Failure(e)          => toast.show(Option(e.getMessage).getOrElse("Your location isn't available right now."))
+      }
+
+  private def forgetPlace(store: String): Unit =
+    Http.delete[List[String]](s"/api/stores/place?name=${scalajs.js.URIUtils.encodeURIComponent(store)}").foreach {
+      case Right(all) => located.set(all); toast.show(s"Forgot where $store is")
+      case Left(e)    => toast.show(e)
+    }
+
+  /** Where you're shopping: the nearest (or named) store ready to confirm, every saved store, or
+    * a new one (saved for next time). During a trip, "I'm at <store>" saves where it is.
+    */
   private def storeSheet: HtmlElement =
+    val tripStore = view.map(_.flatMap(_.trip).flatMap(_.store)).distinct
     Sheet(
       "Where are you shopping?",
       storesOpen.signal,
       () => storesOpen.set(false),
+      child.maybe <-- nearby.signal.combineWith(tripStore).map { (n, at) =>
+        n.filterNot(name => at.exists(_.equalsIgnoreCase(name))).map(name =>
+          div(
+            cls := "store-nearby",
+            div(cls := tw"min-w-0", strong(name), Text.hint(child.text <-- nearbyWhy.signal)),
+            Button.primary("Start here", aria.label := s"Start at $name", cls := tw"shrink-0", onClick --> (_ => startTrip(name))),
+          )
+        )
+      },
       div(
         cls := tw"flex flex-wrap gap-2",
-        children <-- stores.signal.map(_.getOrElse(Nil).map(s => button(typ := "button", cls := "chip", s, onClick --> (_ => startTrip(s))))),
+        children <-- stores.signal.combineWith(located.signal, nearby.signal).map { (all, placed, near) =>
+          val pinned = placed.getOrElse(Nil).map(_.toLowerCase).toSet
+          all.getOrElse(Nil).map(s => button(
+            typ := "button", cls := "chip",
+            aria.pressed := near.exists(_.equalsIgnoreCase(s)).toString,
+            if pinned(s.toLowerCase) then s"📍 $s" else s,
+            onClick --> (_ => startTrip(s)),
+          ))
+        },
       ),
       form(
         cls := tw"mt-4 flex gap-2",
@@ -872,6 +988,30 @@ object Main:
           controlled(value <-- newStore, onInput.mapToValue --> newStore)),
         button(typ := "submit", cls := "button", "Go"),
       ),
+      // Where stores are: saved by hand, once, while there; used only to pick the nearest.
+      child.maybe <-- Val(Geolocation.available).combineWith(tripStore, located.signal, mayLocate.signal, locating.signal).map {
+        case (false, _, _, _, _) => None
+        case (true, at, placed, may, busy) =>
+          val saved = at.exists(a => placed.getOrElse(Nil).exists(_.equalsIgnoreCase(a)))
+          val parts: List[HtmlElement] =
+            (if busy then List(Text.muted("Finding where you are…")) else Nil) ++
+            at.filterNot(_ => busy).map(a => div(
+              cls := tw"flex flex-wrap items-center gap-2",
+              Button(if saved then "📍 Update this store's spot" else "📍 I'm at this store", onClick --> (_ => saveHere(a))),
+              Option.when(saved)(Button.quiet("Forget", onClick --> (_ => forgetPlace(a)))),
+            )).toList ++
+            Option.when(at.isEmpty && may && !busy && placed.exists(_.nonEmpty))(
+              Button.quiet("📍 Use my location", onClick --> (_ => findNearest()))
+            ).toList
+          Option.when(parts.nonEmpty)(div(
+            cls := tw"mt-5 flex flex-col gap-2",
+            parts,
+            Text.hint(
+              if at.isDefined && !saved then s"Saves where ${at.get} is, so Start shopping picks it next time you're here. Only stores' locations are kept, never yours."
+              else "Only stores' locations are kept, never yours."
+            ),
+          ))
+      },
     )
 
   // ---- shared into List (Android's share sheet: GET /share?title&text&url) ------------------

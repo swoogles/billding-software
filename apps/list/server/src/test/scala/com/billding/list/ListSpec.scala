@@ -596,4 +596,64 @@ object ListSpec extends ZIOSpecDefault:
         })
       } @@ withDb,
     ),
+    suite("store awareness")(
+      // Clark's Market's door, and points so far off it (1e-5 degrees of latitude is ~1.11 m).
+      test("distance is great-circle metres") {
+        val oneDegree = Places.metres(40.0, -105.0, 41.0, -105.0)
+        val across    = Places.metres(39.7392, -104.9903, 39.7392 + 0.0027, -104.9903) // ~300 m north
+        assertTrue(math.abs(oneDegree - 111195) < 50, math.abs(across - 300) < 2, Places.metres(1, 2, 1, 2) == 0.0)
+      },
+      test("the nearest store within reach wins; reach grows with accuracy, up to a point") {
+        val clarks = Places.Spot("Clark's Market", 39.7392, -104.9903, 10)
+        val costco = Places.Spot("Costco", 39.7392 + 0.0018, -104.9903, 10) // ~200 m north
+        val spots  = List(clarks, costco)
+        def at(dLat: Double, accuracy: Double) = Places.nearest(spots, 39.7392 + dLat, -104.9903, accuracy).map(_._1.store)
+        assertTrue(
+          at(0.0002, 15).contains("Clark's Market"),  // ~22 m from Clark's
+          at(0.0016, 15).contains("Costco"),          // closer to Costco
+          at(-0.0030, 20).isEmpty,                    // ~334 m south of Clark's: outside 300 + 20 + 10
+          at(-0.0030, 100).contains("Clark's Market"), // a rougher fix reaches it
+          at(-0.0060, 900).isEmpty,                   // ~667 m: slack stops at 200 m each
+          at(0, 2000).isEmpty,                        // a cell-tower guess says nothing
+          Places.nearest(Nil, 39.7, -104.9, 5).isEmpty,
+          Places.nearest(spots, 91, 0, 5).isEmpty, !Places.valid(0, 0, -1), !Places.valid(Double.NaN, 0, 1),
+        )
+      },
+      test("I'm at this store saves the store's spot (V7); nearest finds it, or nothing elsewhere") {
+        ZIO.scoped(app.flatMap { r =>
+          val door = StorePlace("Clark's Market", 39.7392, -104.9903, 12)
+          for
+            before <- call(r, Method.POST, "/api/stores/nearest", ana, Here(39.7392, -104.9903, 10).toJson)
+            saved  <- call(r, Method.PUT, "/api/stores/place", ana, door.toJson)
+            _      <- call(r, Method.PUT, "/api/stores/place", bill, StorePlace("costco", 39.80, -105.10, 30).toJson)
+            rough  <- call(r, Method.PUT, "/api/stores/place", ana, StorePlace("Safeway", 39.7, -104.9, 900).toJson)
+            bad    <- call(r, Method.POST, "/api/stores/nearest", ana, Here(120, 0, 10).toJson)
+            near   <- call(r, Method.POST, "/api/stores/nearest", ana, Here(39.7394, -104.9901, 25).toJson)
+            far    <- call(r, Method.POST, "/api/stores/nearest", ana, Here(39.76, -104.95, 25).toJson)
+            stores <- call(r, Method.GET, "/api/stores", ana)
+            _      <- call(r, Method.DELETE, "/api/stores/place?name=clark%27s%20market", ana)
+            after  <- call(r, Method.POST, "/api/stores/nearest", ana, Here(39.7394, -104.9901, 25).toJson)
+            signed <- call(r, Method.POST, "/api/stores/nearest", None, Here(39.7394, -104.9901, 25).toJson)
+          yield
+            val n = near._2.fromJson[NearestStore].toOption.get
+            assertTrue(
+              before._2.fromJson[NearestStore] == Right(NearestStore(None)),
+              saved._2.fromJson[List[String]] == Right(List("Clark's Market")),
+              rough._1 == Status.BadRequest, bad._1 == Status.BadRequest,
+              n.store.contains("Clark's Market"), n.metres.exists(m => m > 20 && m < 35),
+              far._2.fromJson[NearestStore] == Right(NearestStore(None)),
+              stores._2.fromJson[List[String]] == Right(List("Clark's Market", "costco")),
+              after._2.fromJson[NearestStore] == Right(NearestStore(None)),
+              signed._1 == Status.Unauthorized,
+            )
+        })
+      } @@ withDb,
+      test("?shopping=<store> names a store; 1 and blanks don't") {
+        assertTrue(
+          Api.shoppingAt(Some("Clark's%20Market".replace("%20", " "))).contains("Clark's Market"),
+          Api.shoppingAt(Some("  Costco ")).contains("Costco"),
+          Api.shoppingAt(Some("1")).isEmpty, Api.shoppingAt(Some(" ")).isEmpty, Api.shoppingAt(None).isEmpty,
+        )
+      },
+    ),
   )
