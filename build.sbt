@@ -112,9 +112,10 @@ lazy val help = Apps.fullStack("help", serverSettings = Seq(libraryDependencies 
 // List: the family's shopping lists, Groceries from Feasts and everything else by hand. Its server
 // reads ingredient lines with Feasts' parser (feastsShared) and adds up quantities with squants;
 // Feasts' server will depend on listServer for Groceries, so the direction is
-// feastsShared <- listServer <- feastsServer.
+// feastsShared <- listServer <- feastsServer. No .get: the Dockerfile loads the build once
+// with no apps/ folder (its dependency step), where feasts.shared is None.
 lazy val list = Apps.fullStack("list",
-  serverDependsOn = Seq(feasts.shared.get.jvm),
+  serverDependsOn = feasts.shared.map(_.jvm).toSeq,
   serverSettings = Seq(libraryDependencies += Deps.squants),
 )
 
