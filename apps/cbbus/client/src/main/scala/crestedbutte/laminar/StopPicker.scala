@@ -6,6 +6,8 @@ import crestedbutte.*
 import org.scalajs.dom
 import scala.scalajs.js
 import crestedbutte.pwa.Persistence
+import com.billding.platform.client.{Geolocation, Pwa}
+import scala.concurrent.ExecutionContext.Implicits.global
 
 object StopPicker {
   def region(stop: Location): String = stop match {
@@ -39,26 +41,21 @@ object StopPicker {
 
     def findStop(): Unit = {
       automatic = false
-      val gps = dom.window.navigator.geolocation
-      if (gps == null) notice.set("Location unavailable. Choose a stop below.")
+      if (!Geolocation.available) notice.set("Location unavailable. Choose a stop below.")
       else {
         finding.set(true)
         notice.set("Finding the nearest stop…")
-        gps.getCurrentPosition(
-          position => {
+        Geolocation.here().onComplete {
+          case scala.util.Success(fix) =>
             if (finding.now() && origin.now().isEmpty) {
-              val coords = position.coords
-              val (closest, km) = RtaStops.nearest(GpsCoordinates(coords.latitude, coords.longitude))
-              useStop(closest, km, coords.accuracy)
+              val (closest, km) = RtaStops.nearest(GpsCoordinates(fix.latitude, fix.longitude))
+              useStop(closest, km, fix.accuracy)
             }
             finding.set(false)
-          },
-          _ => {
+          case scala.util.Failure(_) =>
             if (finding.now()) notice.set("Couldn’t get your location. Check permissions or select a stop.")
             finding.set(false)
-          },
-          js.Dynamic.literal(enableHighAccuracy = true, maximumAge = 0, timeout = 15000).asInstanceOf[dom.PositionOptions],
-        )
+        }
       }
     }
     val favorites = Var(db.stopPreferences("stops:favorites"))

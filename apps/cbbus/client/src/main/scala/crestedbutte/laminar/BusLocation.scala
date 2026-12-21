@@ -29,12 +29,8 @@ object BusLocation:
     }
     dom.fetch(root + "/api/location/" + path, init).toFuture
 
-  private def locate(): Future[dom.Position] =
-    val promise = Promise[dom.Position]()
-    dom.window.navigator.geolocation.getCurrentPosition(
-      p => promise.success(p), _ => promise.failure(new Exception("GPS unavailable")),
-      js.Dynamic.literal(enableHighAccuracy = true, maximumAge = 0, timeout = 15000).asInstanceOf[dom.PositionOptions])
-    promise.future
+  private def locate(): Future[com.billding.platform.client.Geolocation.Fix] =
+    com.billding.platform.client.Geolocation.here()
 
   def start(): Unit =
     var busy = false
@@ -53,8 +49,8 @@ object BusLocation:
           _ = status.set("Updating location • Manage")
           fix <- locate()
           if !dom.document.hidden
-          point = js.Dynamic.literal(latitude = fix.coords.latitude, longitude = fix.coords.longitude,
-            accuracy = fix.coords.accuracy, captured = math.floor(fix.timestamp / 1000), version = version)
+          point = js.Dynamic.literal(latitude = fix.latitude, longitude = fix.longitude,
+            accuracy = fix.accuracy, captured = math.floor(fix.at / 1000), version = version)
           saved <- request("refresh", Some(js.JSON.stringify(point)))
           if saved.ok
         yield fix
@@ -63,8 +59,8 @@ object BusLocation:
           result match
             case Success(fix) =>
               status.set("Sharing location • Manage")
-              val (stop, km) = RtaStops.nearest(GpsCoordinates(fix.coords.latitude, fix.coords.longitude))
-              nearest.set(Some((stop, km, fix.coords.accuracy, fix.timestamp)))
+              val (stop, km) = RtaStops.nearest(GpsCoordinates(fix.latitude, fix.longitude))
+              nearest.set(Some((stop, km, fix.accuracy, fix.at)))
             case Failure(_) =>
               nearest.set(None)
               if status.now().nonEmpty then status.set("Location updates paused • Check settings")

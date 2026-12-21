@@ -614,7 +614,13 @@ object FrontEnd extends ZIOAppDefault{
                         // Show notification if expired (not user-initiated)
                         reason match
                           case StopReason.Expired =>
-                            services.NotificationService.showLocationExpiredNotification()
+                            if com.billding.platform.client.Pwa.Notifications.permission == "granted" then
+                              com.billding.platform.client.Pwa.Notifications.show(
+                                title = "Location Sharing Stopped",
+                                body = "Your location is no longer visible to others. Toggle sharing on to resume.",
+                                tag = "location-expired",
+                                renotify = false,
+                              ): Unit
                           case _ => ()
                       AppState.locationState.update(_.applyConfirmed(locationEvent))
                     case LocationActionConfirmed.StateReplace(locations) =>

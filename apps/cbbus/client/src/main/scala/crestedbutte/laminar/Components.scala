@@ -9,6 +9,8 @@ import crestedbutte.NotificationStuff.desiredAlarms
 import crestedbutte.dom.StopContext
 import crestedbutte.laminar.TouchControls.Swipe
 import crestedbutte.pwa.Persistence
+import com.billding.platform.client.{Geolocation, Pwa}
+import scala.concurrent.ExecutionContext.Implicits.global
 import crestedbutte.{RTA, RouteWithTimes}
 import java.time.format.DateTimeFormatter
 import java.time.{Clock, OffsetDateTime}
@@ -72,9 +74,7 @@ object Components {
 
     val notificationsEnabled: Var[Boolean] = Var(false)
     val permissionState: Var[String] = Var(
-      if (BrowserCapabilities.hasNotificationAPI)
-        dom.Notification.permission
-      else "denied",
+      Pwa.Notifications.permission,
     )
 
     // Only render if the browser supports notification tag replacement
@@ -120,7 +120,7 @@ object Components {
 
           if (!currentEnabled) {
             // Check permission state
-            val permission = dom.Notification.permission
+            val permission = Pwa.Notifications.permission
             println(s"NotificationBellButton: permission=$permission")
             permissionState.set(permission)
 
@@ -135,7 +135,8 @@ object Components {
               println(
                 "NotificationBellButton: requesting permission...",
               )
-              dom.Notification.requestPermission { result =>
+              Pwa.Notifications.allow().foreach { _ =>
+                val result = Pwa.Notifications.permission
                 println(
                   s"NotificationBellButton: permission result=$result",
                 )
@@ -1102,14 +1103,8 @@ object Components {
               onClick = () => {
                 // Trigger notification setup
                 if (NotificationCountdown.isSupported) {
-                  if (dom.Notification.permission == "granted") {
-                    NotificationCountdown.startCountdownNotifications($plan.now())
-                  } else if (dom.Notification.permission != "denied") {
-                    dom.Notification.requestPermission { result =>
-                      if (result == "granted") {
-                        NotificationCountdown.startCountdownNotifications($plan.now())
-                      }
-                    }
+                  Pwa.Notifications.allow().foreach { granted =>
+                    if (granted) NotificationCountdown.startCountdownNotifications($plan.now())
                   }
                 }
               },
