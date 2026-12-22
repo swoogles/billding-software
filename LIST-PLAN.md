@@ -106,8 +106,9 @@ Each of these gets tests and a README entry, and nothing in it is specific to Li
    changed) plus `Cached` reads plus `Outbox` writes.
 7. **Fast entry.** One text field. On the phone, split on commas and newlines and save each piece
    through `Outbox` exactly as typed. The server parses each piece with the Feasts ingredient-line
-   parser (amount, unit, name) and sends back display text. Autocomplete is a native `<datalist>`
-   filled from cached history, most frequent and most recent first.
+   parser (amount, unit, name) and sends back display text. Autocomplete is a row of chips over the
+   add bar while typing, from what that same list has had before (never another list's), cached on
+   the phone, most frequent and most recent first; a tap adds it.
 8. **Aisle sections, learned per-store order, and aisle lock-in.**
    - Fixed sections: Produce, Bakery, Meat & Seafood, Dairy & Eggs, Frozen, Pantry, Snacks,
      Beverages, Household, Personal care, Other. The server guesses the section with a keyword

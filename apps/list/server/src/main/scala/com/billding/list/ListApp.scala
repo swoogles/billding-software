@@ -509,7 +509,8 @@ final class ListApi(
         all <- store.located
       yield ok(all)
     }),
-    Method.GET / "api" / "suggestions" -> handler((r: Request) => as("list-suggestions", r)(_ => store.suggestions().map(ok(_)))),
+    Method.GET / "api" / "lists" / string("id") / "suggestions" -> handler((id: String, r: Request) =>
+      as("list-suggestions", r)(_ => store.suggestions(id).map(ok(_)))),
   ) ++ web.routes
 
 object ListApi:

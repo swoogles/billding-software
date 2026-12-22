@@ -61,7 +61,6 @@ object Main:
   private val failed = Var(Option.empty[String])
 
   private val lists       = Cached[List[ListSummary]]("list.lists", "/api/lists", "Could not load your lists.")
-  private val suggestions = Cached[List[String]]("list.suggestions", "/api/suggestions")
   private val stores      = Cached[List[String]]("list.stores", "/api/stores")
   /** The stores whose spot is saved, for "I'm at this store" and the nearest-store pick. */
   private val located     = Cached[List[String]]("list.located", "/api/stores/located")
@@ -70,12 +69,22 @@ object Main:
     * when the signal comes back. A write the server refuses is said at the top.
     */
   private val outbox = Outbox("list", rejected = r => failed.set(Some(r.error)))
-  outbox.keep(lists, suggestions, stores, located)
+  outbox.keep(lists, stores, located)
 
   private val views = mutable.Map.empty[String, Cached[ListView]]
   private def cacheOf(id: String): Cached[ListView] =
     views.getOrElseUpdate(id, {
       val c = Cached[ListView](s"list.view.$id", s"/api/lists/$id", "Could not load this list.")
+      outbox.keep(c)
+      c.start()
+      c
+    })
+
+  /** What's been on each list before, for its add bar: a list only ever suggests its own. */
+  private val suggestions = mutable.Map.empty[String, Cached[List[String]]]
+  private def suggestionsOf(id: String): Cached[List[String]] =
+    suggestions.getOrElseUpdate(id, {
+      val c = Cached[List[String]](s"list.suggestions.$id", s"/api/lists/${Router.encode(id)}/suggestions")
       outbox.keep(c)
       c.start()
       c
@@ -124,7 +133,7 @@ object Main:
     if pieces.nonEmpty then
       outbox.post(s"/api/lists/$listId/items", AddItems(pieces).toJson,
         optimistic = change(listId)(Local.added(pieces, kindOf(listId))),
-        reply = text => { drawn(listId)(text); suggestions.refresh() },
+        reply = text => { drawn(listId)(text); suggestionsOf(listId).refresh() },
       )
 
   private def setChecked(listId: String, id: String, on: Boolean): Unit =
@@ -212,7 +221,7 @@ object Main:
       val things = Phrase.count(count, "item")
       outbox.post(s"/api/lists/$listId/done", DoneShopping(Some(tripId)).toJson,
         optimistic = change(listId)(Local.done),
-        reply = text => Http.read[Done](text).foreach { d => cacheOf(listId).set(d.view); failed.set(None); suggestions.refresh() },
+        reply = text => Http.read[Done](text).foreach { d => cacheOf(listId).set(d.view); failed.set(None); suggestionsOf(listId).refresh() },
       )
       Undo.offer(if Kind.storeLike(before.list.kind) then s"$things put away" else s"$things cleared")(
         outbox.post(s"/api/trips/$tripId/undo", optimistic = change(listId)(Local.undone(before)), reply = drawn(listId))
@@ -284,7 +293,6 @@ object Main:
     Pwa.Offline.register()
     prefs.load()
     lists.start()
-    suggestions.start()
     stores.start()
     located.start()
     opened(router.now())
@@ -321,6 +329,7 @@ object Main:
       .foreach(_.foreach(Pwa.badge))(using unsafeWindowOwner)
     BackOnScreen {
       lists.refresh()
+      suggestionsOf(current.now()).refresh()
       if current.now() != GroceriesId then groceries.refresh()
     }
 
@@ -660,6 +669,27 @@ object Main:
       editing.set(Some(id))
     }
 
+  /** Names this list has had before that match what's being typed. */
+  private lazy val offered: Signal[List[Suggestion]] =
+    draft.signal.combineWith(current.signal.flatMapSwitch(id => suggestionsOf(id).signal))
+      .map((typed, known) => Api.suggest(typed, known.getOrElse(Nil))).distinct
+
+  /** The matches as a row of chips over the add bar; a tap adds that one (and anything typed
+    * before it), and the keyboard stays up for the next.
+    */
+  private def suggestionChips: Signal[Option[HtmlElement]] =
+    offered.map(_.nonEmpty).distinct.map(Option.when(_)(
+      div(
+        cls := "suggestions", role := "group", aria.label := "On this list before",
+        children <-- offered.split(_.name) { (name, _, now) =>
+          button(typ := "button", cls := "chip", cls := tw"shrink-0", name,
+            onMouseDown.preventDefault --> (_ => ()), // the field keeps focus
+            onClick.compose(_.sample(now)) --> { s => addPieces(current.now(), s.pieces); draft.set("") },
+          )
+        },
+      )
+    ))
+
   /** One field at the bottom, in thumb reach: "milk, 2 cups flour" adds two. */
   private def addBar: HtmlElement =
     FootBar.form(
@@ -673,7 +703,7 @@ object Main:
           case Kind.Todo    => "Add a to-do…"
           case _            => "Add milk, 2 cups flour…"
         },
-        listId := "list-suggestions", autoComplete := "off", htmlAttr("enterkeyhint", com.raquo.laminar.codecs.StringAsIsCodec) := "done",
+        autoComplete := "off", htmlAttr("enterkeyhint", com.raquo.laminar.codecs.StringAsIsCodec) := "done",
         controlled(value <-- draft, onInput.mapToValue --> draft),
         onMountCallback { ctx =>
           if focusAdd then
@@ -683,7 +713,7 @@ object Main:
         },
       ),
       button(typ := "submit", cls := "button primary", "Add"),
-      dataList(idAttr := "list-suggestions", children <-- suggestions.signal.map(_.getOrElse(Nil).map(s => option(value := s)))),
+      child.maybe <-- suggestionChips,
     )
 
   private def itemSheet: HtmlElement =

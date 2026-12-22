@@ -8,3 +8,10 @@
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light'])) { --accent: #9bdeb9; }
 }
+
+/* What this list has had before, matching what's typed: a row of chips over the add bar. The Undo
+   and aisle bars move up to make room. */
+.suggestions { position: absolute; left: 0; right: 0; bottom: 100%; display: flex; gap: var(--space-2); overflow-x: auto;
+  padding: var(--space-2) max(var(--space-4), calc((100% - 34rem) / 2)); background: var(--bg); border-top: 1px solid var(--line);
+  scrollbar-width: none; }
+body:has(.suggestions) :is(.undo-host, .ask-host) { translate: 0 -4rem; }

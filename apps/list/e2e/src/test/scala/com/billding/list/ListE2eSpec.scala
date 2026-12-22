@@ -86,6 +86,53 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield result
       }
     } @@ withDb,
+    test("typing offers what this list has had before, and only this list; a tap adds it") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          store   = ListStore(ds)
+          _      <- store.createList("bday", "Birthday", Api.Kind.Gifts)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              val field = page.getByLabel("Add items")
+              val chips = page.locator(".suggestions .chip")
+              def row(name: String) = page.locator(".checklist-row", new Page.LocatorOptions().setHasText(name))
+              page.navigate(s"$base/lists/bday")
+              page.getByText("Nothing on Birthday yet").waitFor()
+              field.fill("Ana: mittens")
+              field.press("Enter")
+              row("mittens").waitFor()
+
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              field.fill("milk, mild salsa, flour")
+              field.press("Enter")
+              row("mild salsa").waitFor()
+              page.waitForTimeout(500) // the suggestions are fetched again
+              row("milk").locator("input").click()
+              page.locator(".undo-bar").waitFor()
+              field.click()
+              field.pressSequentially("eggs, 2 mi")
+              chips.first().waitFor()
+              val offered = chips.allTextContents().toArray.toList.map(_.toString).toSet
+              page.waitForTimeout(400)
+              val clear = page.evaluate("document.querySelector('.undo-bar').getBoundingClientRect().bottom <= document.querySelector('.suggestions').getBoundingClientRect().top + 1").toString
+              shot(page, "suggestions.png")
+              chips.getByText("mild salsa").click()
+              row("eggs").waitFor()
+              val left    = chips.count()
+              val typed   = field.inputValue()
+              val focused = page.evaluate("document.activeElement.getAttribute('aria-label')").toString
+              assertTrue(offered == Set("milk", "mild salsa"), clear == "true", left == 0, typed == "", focused == "Add items")
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
     test("shopping at a store: the aisle question after a check-off, Skip, an answer, and the item under its aisle") {
       ZIO.scoped {
         for

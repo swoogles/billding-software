@@ -453,14 +453,15 @@ final class ListStore(ds: DataSource):
       canonicalStore(name)
     }
 
-  /** Names for the add bar's suggestions: what's been bought or added most often, then most
-    * recently, one spelling per name (the latest).
+  /** Names for one list's add bar to suggest: what's been bought or added most often on that list
+    * (never another's: gifts don't come up for groceries), then most recently, one spelling per
+    * name (the latest).
     */
-  def suggestions(limit: Int = 300): Task[List[String]] =
+  def suggestions(listId: String, limit: Int = 300): Task[List[String]] =
     db.connect("suggestions") {
       sql"""WITH seen AS (
-              SELECT key, display_name AS name, bought_at AS at FROM history
-              UNION ALL SELECT key, name, created_at FROM items WHERE deleted_at IS NULL
+              SELECT key, display_name AS name, bought_at AS at FROM history WHERE list_id = $listId
+              UNION ALL SELECT key, name, created_at FROM items WHERE list_id = $listId AND deleted_at IS NULL
             )
             SELECT (array_agg(name ORDER BY at DESC))[1], count(*) AS n, max(at) AS last FROM seen
             GROUP BY key ORDER BY n DESC, last DESC LIMIT $limit""".query[(String, Long, Instant)].run().map(_._1).toList

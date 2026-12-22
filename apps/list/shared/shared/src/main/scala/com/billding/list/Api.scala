@@ -116,6 +116,35 @@ object Api:
     val once = piece.squished.replaceFirst(Marker, "").trim
     if once == piece.trim then once else clean(once) // "- [ ] eggs": dash, then box
 
+  /** What the add bar offers while someone types: names from `known` (this list's own, best first)
+    * that go on from the last piece typed. A name starting with what's typed comes before one with
+    * a later word that does ("chips" finds "tortilla chips"). An amount or a person in front is
+    * kept: "2 cups fl" offers flour, "Ana: sc" a scarf.
+    */
+  def suggest(typed: String, known: List[String], limit: Int = 8): List[Suggestion] =
+    val cut             = typed.lastIndexWhere(c => c == ',' || c == '\n' || c == '\r') + 1
+    val (before, piece) = (typed.take(cut), typed.drop(cut).dropWhile(_.isWhitespace))
+    val colon           = piece.indexOf(':') + 1
+    val afterPerson     = piece.drop(colon).dropWhile(_.isWhitespace)
+    // Where the name may start: at once, or (after a number) at any later word.
+    val starts =
+      if afterPerson.headOption.exists(c => c.isDigit || "¼½¾⅓⅔⅛".contains(c)) then
+        afterPerson.tails.toList.init.filter(t => t.length == afterPerson.length || afterPerson(afterPerson.length - t.length - 1).isWhitespace)
+      else List(afterPerson)
+    starts.iterator
+      .map { start =>
+        val want = start.squished.toLowerCase
+        val (first, later) = known
+          .filter(n => want.nonEmpty && n.toLowerCase != want && s" ${n.toLowerCase}".contains(s" $want"))
+          .partition(_.toLowerCase.startsWith(want))
+        (first ++ later).take(limit).map(n => Suggestion(n, split(before) :+ (piece.dropRight(start.length) + n)))
+      }
+      .find(_.nonEmpty)
+      .getOrElse(Nil)
+
+  /** One name to offer, and every piece to add when it's picked (what was typed before it too). */
+  final case class Suggestion(name: String, pieces: List[String])
+
   /** Shared text to read without adding anything: the pieces as [[split]] cut them. */
   final case class ParseRequest(pieces: List[String]) derives JsonCodec
 

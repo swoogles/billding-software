@@ -224,7 +224,7 @@ object ListSpec extends ZIOSpecDefault:
             _       <- call(r, Method.POST, s"/api/items/${ids("milk")}/check", ana)
             done    <- call(r, Method.POST, s"/api/lists/$G/done", ana).map(_._2.fromJson[Done])
             stores  <- call(r, Method.GET, "/api/stores", ana).map(_._2.fromJson[List[String]])
-            hints   <- call(r, Method.GET, "/api/suggestions", ana).map(_._2.fromJson[List[String]])
+            hints   <- call(r, Method.GET, s"/api/lists/$G/suggestions", ana).map(_._2.fromJson[List[String]])
             undone  <- call(r, Method.POST, s"/api/trips/${done.toOption.get.tripId}/undo", ana).map(b => view(b._2))
             again   <- call(r, Method.POST, s"/api/lists/$G/done", ana).map(_._2.fromJson[Done])
           yield assertTrue(
@@ -238,6 +238,37 @@ object ListSpec extends ZIOSpecDefault:
           )
         })
       } @@ withDb,
+      test("suggestions are the list's own: gifts never come up for groceries, nor groceries for gifts, even once put away") {
+        ZIO.scoped(app.flatMap { r =>
+          def hints(list: String) = call(r, Method.GET, s"/api/lists/$list/suggestions", ana).map(_._2.fromJson[List[String]].map(_.toSet))
+          for
+            _      <- call(r, Method.POST, "/api/lists", ana, NewList("bday", "Birthday", Kind.Gifts).toJson)
+            _      <- call(r, Method.POST, "/api/lists/bday/items", ana, AddItems(List(Piece("s1", "Ana: scarf"), Piece("s2", "lego"))).toJson)
+            _      <- add(r, "s3" -> "2 cups milk")()
+            _      <- call(r, Method.POST, "/api/items/s1/check", ana)
+            _      <- call(r, Method.POST, "/api/lists/bday/done", ana)
+            gifts  <- hints("bday")
+            food   <- hints(G)
+          yield assertTrue(gifts == Right(Set("scarf", "lego")), food == Right(Set("milk")))
+        })
+      } @@ withDb,
+      test("suggesting while typing: the last piece, whole words, amounts and people kept") {
+        val known = List("tortilla chips", "flour", "chicken, diced", "Milk", "milk chocolate")
+        def names(typed: String)  = Api.suggest(typed, known).map(_.name)
+        def pieces(typed: String) = Api.suggest(typed, known).map(_.pieces)
+        assertTrue(
+          names("ch") == List("chicken, diced", "tortilla chips", "milk chocolate"),
+          names("MILK") == List("milk chocolate"),
+          names("ilk") == Nil,
+          names("") == Nil,
+          names("milk, ") == Nil,
+          names("2 ") == Nil,
+          pieces("eggs, 2 cups fl") == List(List("eggs", "2 cups flour")),
+          pieces("½ cup fl") == List(List("½ cup flour")),
+          pieces("Ana: tor") == List(List("Ana: tortilla chips")),
+          pieces("chick") == List(List("chicken, diced")),
+        )
+      },
       test("Done shopping with no trip started still keeps the history") {
         ZIO.scoped(app.flatMap { r =>
           for
