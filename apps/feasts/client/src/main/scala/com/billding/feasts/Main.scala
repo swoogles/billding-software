@@ -194,19 +194,19 @@ object Main:
           div(
             tag.fold(emptyNode)(t =>
               div(
-                cls := "filter-bar", role := "status",
+                cls := "muted", cls := tw"flex flex-wrap items-center justify-between gap-3 mb-3", role := "status",
                 span(
                   s"${Phrase.count(shown.size, "recipe")} tagged ",
                   button(typ := "button", cls := "chip", aria.current := "page", aria.label := s"Stop filtering by $t",
                     onClick --> (_ => go(Route.Home(None, query))), t, span(aria.hidden := true, cls := tw"ml-1", "✕")),
                 ),
-                span(cls := "filter-links", link(Route.Tags, cls := "text-button", "All tags")),
+                link(Route.Tags, cls := "text-button", "All tags"),
               )
             ),
             if list.isEmpty then p(cls := "muted", "No recipes yet.") else emptyNode,
             if query.nonEmpty && shown.isEmpty then
               p(
-                cls := "muted no-match",
+                cls := "muted", cls := tw"flex flex-wrap items-baseline gap-x-4 gap-y-2",
                 span(s"Nothing ${tag.fold("")(t => s"tagged “$t” ")}matches “$query”."),
                 tag.fold(emptyNode)(_ => button(typ := "button", cls := "text-button", "Search all recipes", onClick --> (_ => go(Route.Home(None, query))))),
               )
@@ -232,7 +232,7 @@ object Main:
 
   private def tagsPage: HtmlElement =
     div(
-      div(cls := "filter-bar", h1("Tags"), link(Route.Home(None, ""), cls := "text-button", "All recipes")),
+      div(cls := tw"flex items-baseline justify-between", h1("Tags"), link(Route.Home(None, ""), cls := "text-button", "All recipes")),
       child <-- recipes.signal.map {
         case None => p(cls := "muted", "Loading…")
         case Some(list) =>
@@ -321,16 +321,16 @@ object Main:
                 p(
                   cls := "muted",
                   r.servings.fold("Servings not set")(s => s"Serves $s"),
-                  r.sourceUrl.fold(emptyNode)(u => span(" · ", a(href := u, target := "_blank", rel := "noreferrer", cls := "inline-tap", "source"))),
+                  r.sourceUrl.fold(emptyNode)(u => span(" · ", a(href := u, target := "_blank", rel := "noreferrer", "source"))),
                 ),
                 tagLinks(r.tags, wrapper = "p"),
                 h2("Ingredients"),
-                ul(cls := "plain", r.ingredients.map(i => li(cls := (if i.onList then "" else "off-list"), Ingredients.format(i)))),
+                ul(cls := "plain", r.ingredients.map(i => li(cls := (if i.onList then "" else "muted"), Ingredients.format(i)))),
                 GroceriesPanel(r),
-                if r.steps.nonEmpty then div(h2("Steps"), ol(cls := "steps", r.steps.map(s => li(s.text)))) else emptyNode,
-                r.notes.filter(_.nonEmpty).fold(emptyNode)(n => div(h2("Notes"), p(cls := "notes", n))),
+                if r.steps.nonEmpty then div(h2("Steps"), ol(cls := tw"m-0 pl-5 space-y-3", r.steps.map(s => li(s.text)))) else emptyNode,
+                r.notes.filter(_.nonEmpty).fold(emptyNode)(n => div(h2("Notes"), p(cls := tw"whitespace-pre-wrap", n))),
                 p(
-                  cls := "muted byline",
+                  cls := "hint", cls := tw"pt-6",
                   s"Added by ${EmailAddress.firstName(r.createdBy)}",
                   if r.updatedBy != r.createdBy then s", last edited by ${EmailAddress.firstName(r.updatedBy)}" else "",
                 ),

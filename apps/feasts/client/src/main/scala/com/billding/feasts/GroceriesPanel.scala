@@ -61,7 +61,7 @@ object GroceriesPanel:
     if usable.isEmpty then div()
     else
       div(
-        cls := "groceries", idAttr := "groceries",
+        cls := tw"scroll-mt-16", idAttr := "groceries",
         onMountCallback { ctx =>
           // Offline or List not reachable: the toggles still show, and Add says what went wrong.
           Http.get[GroceryStatus](path(r.id)).foreach {

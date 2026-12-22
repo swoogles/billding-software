@@ -3,6 +3,7 @@ package com.billding.feasts
 import com.billding.cookbook.Ingredients
 import com.billding.platform.client.{Burst, FullScreen, KeepAwake, Scroll, Storage}
 
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
@@ -67,7 +68,7 @@ object CookMode:
       headerTag(
         cls := "cook-bar",
         div(
-          cls := "cook-left",
+          cls := tw"flex items-center gap-5",
           button(typ := "button", cls := "text-button", "Close", onClick --> (_ => close())),
           FullScreen.button("text-button"),
         ),
@@ -75,7 +76,7 @@ object CookMode:
         CookText.controls(),
         child <-- KeepAwake.state.signal.map {
           case KeepAwake.State.Failed(why) =>
-            span(cls := "cook-wake", title := why, "Screen may go dark. Tap to keep it on.")
+            span(cls := "hint", cls := tw"basis-full order-4 text-center", title := why, "Screen may go dark. Tap to keep it on.")
           case _ => emptyNode
         },
         span(cls := "muted small cook-count", child.text <-- slide.signal.map(n =>
@@ -89,7 +90,7 @@ object CookMode:
               cls := "cook-ingredients",
               onMountCallback(_ => fit()),
               h1(recipe.title),
-              ul(cls := "plain", recipe.ingredients.map(i => li(cls := (if i.onList then "" else "off-list"), Ingredients.format(i)))),
+              ul(cls := "plain", recipe.ingredients.map(i => li(cls := (if i.onList then "" else "muted"), Ingredients.format(i)))),
             )
           case n if n <= recipe.steps.size =>
             val step = recipe.steps(n - 1)
@@ -124,25 +125,27 @@ object CookMode:
     */
   def cookingBar(inCookMode: Boolean, current: Option[String] = None): Node =
     div(
+      cls := tw"basis-full order-3 min-w-0 empty:hidden",
       child <-- Cooking.now.signal.map { list =>
         if list.isEmpty || (inCookMode && list.size < 2) then emptyNode
         else
           navTag(
-            cls := "cooking-bar", aria.label := "Cooking now",
-            if inCookMode then emptyNode else span(cls := "cooking-label", "Cooking"),
-            ul(list.map { d =>
+            cls := tw"flex items-center gap-2", aria.label := "Cooking now",
+            if inCookMode then emptyNode else span(cls := "muted", cls := tw"flex-none text-sm font-semibold", "Cooking"),
+            ul(cls := tw"flex gap-2 m-0 p-0 list-none min-w-0 overflow-x-auto scrollbar-none", list.map { d =>
               val here = current.contains(d.id)
               li(
-                cls := "cooking-chip",
+                cls := "chip", cls := tw"min-w-24 min-h-9",
                 if here then aria.current := "page" else emptyMod,
                 if here then onMountCallback(ctx => Scroll.near(ctx.thisNode.ref)) else emptyMod,
                 a(
+                  cls := tw"block truncate no-underline text-inherit!",
                   href := Main.urlOf(Route.Cook(d.id)),
                   onClick.preventDefault --> (_ => go(Route.Cook(d.id), replace = inCookMode)),
                   if d.title.isEmpty then "Untitled" else d.title,
                 ),
                 if inCookMode then emptyNode
-                else button(typ := "button", aria.label := s"Stop cooking ${d.title}", "✕", onClick --> (_ => Cooking.stop(d.id))),
+                else button(typ := "button", cls := tw"size-9 -mr-3 flex-none p-0 border-0 bg-transparent text-inherit cursor-pointer", aria.label := s"Stop cooking ${d.title}", "✕", onClick --> (_ => Cooking.stop(d.id))),
               )
             }),
           )
@@ -194,15 +197,15 @@ object CookText:
     def nudge(by: Double) = pick(Some(shown.now() + by))
     div(
       cls := "cook-text", role := "group", aria.label := "Text size",
-      button(typ := "button", cls := "text-step", aria.label := "Smaller text", "A−", onClick --> (_ => nudge(-Step))),
+      button(typ := "button", cls := "chip", cls := tw"min-h-11", aria.label := "Smaller text", "A−", onClick --> (_ => nudge(-Step))),
       input(
         typ := "range", cls := "text-slider", aria.label := "Text size",
         minAttr := Min.toString, maxAttr := Max.toString, stepAttr := "0.05",
         controlled(value <-- shown.signal.map(_.toString), onInput.mapToValue --> (v => v.toDoubleOption.foreach(x => pick(Some(x))))),
       ),
-      button(typ := "button", cls := "text-step big", aria.label := "Bigger text", "A+", onClick --> (_ => nudge(Step))),
+      button(typ := "button", cls := "chip", cls := tw"min-h-11 text-lg!", aria.label := "Bigger text", "A+", onClick --> (_ => nudge(Step))),
       button(
-        typ := "button", cls := "text-fit",
+        typ := "button", cls := "chip", cls := tw"min-h-11",
         aria.pressed <-- chosen.signal.map(c => if c.isEmpty then "true" else "false"),
         "Fit", onClick --> (_ => pick(None)),
       ),

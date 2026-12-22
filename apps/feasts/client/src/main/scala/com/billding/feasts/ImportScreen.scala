@@ -95,12 +95,12 @@ object ImportScreen:
         picked.update(_ ++ chosen.take(room).map(f => Picked(f, dom.URL.createObjectURL(f))))
 
     sectionTag(
-      cls := "recipe-import",
+      cls := tw"flex flex-col gap-3",
       // Agent links never start extraction on mount, reload or preview.
       onMountCallback(_ => if !review then initialLink.foreach(readLink)),
       if review then p(cls := "hint", "Importing uses paid AI extraction. Review the link before confirming. You can edit the recipe before saving.") else emptyNode,
       onUnmountCallback(_ => picked.now().foreach(p => dom.URL.revokeObjectURL(p.url))),
-      label(cls := "import-label", forId := "recipe-link", "Paste a link to the recipe"),
+      label(cls := tw"font-semibold", forId := "recipe-link", "Paste a link to the recipe"),
       div(
         cls := "link-row",
         input(
@@ -111,7 +111,7 @@ object ImportScreen:
           onKeyDown.filter(_.key == "Enter").preventDefault --> (_ => if !review && link.now().trim.nonEmpty && reading.now().isEmpty then readLink(link.now())),
         ),
         button(
-          typ := "button", cls := "button primary",
+          typ := "button", cls := "button primary", cls := tw"flex-none",
           disabled <-- link.signal.combineWith(busy).map((l, b) => l.trim.isEmpty || b),
           child.text <-- reading.signal.map(r => if r.contains("link") then "Reading…" else if review then "Confirm paid import" else "Import"),
           onClick --> (_ => readLink(link.now())),
@@ -121,11 +121,12 @@ object ImportScreen:
       child <-- picked.signal.map { list =>
         if list.isEmpty then emptyNode
         else
-          ol(cls := "photo-strip", list.zipWithIndex.map { (photo, n) =>
+          ol(cls := tw"grid grid-cols-4 gap-2 list-none m-0 p-0", list.zipWithIndex.map { (photo, n) =>
             li(
-              if isPdf(photo.file) then div(cls := "pdf-tile", span("PDF"), span(cls := "pdf-name", photo.file.name))
-              else img(src := photo.url, alt := s"Page ${n + 1}"),
-              button(typ := "button", cls := "photo-remove", aria.label := s"Remove page ${n + 1}", "✕", disabled <-- busy,
+              cls := tw"relative aspect-[3/4] overflow-hidden rounded-lg border border-(--line)",
+              if isPdf(photo.file) then div(cls := tw"flex flex-col size-full items-center justify-center gap-1 p-1 text-center font-bold text-(--accent)", span("PDF"), span(cls := tw"text-xs font-normal text-(--muted) wrap-anywhere line-clamp-3", photo.file.name))
+              else img(cls := tw"block size-full object-cover object-top", src := photo.url, alt := s"Page ${n + 1}"),
+              button(typ := "button", cls := RecipeForm.RemoveCorner, cls := tw"bg-(--surface)!", aria.label := s"Remove page ${n + 1}", "✕", disabled <-- busy,
                 onClick --> { _ => dom.URL.revokeObjectURL(photo.url); picked.update(_.filterNot(_ eq photo)) }),
             )
           })
@@ -141,7 +142,7 @@ object ImportScreen:
             "Take or choose photos, or a PDF", span(cls := "hint", "A photo for each page of the recipe"))
         else
           div(
-            cls := "photo-actions",
+            cls := tw"flex gap-2",
             if n < MaxPhotos then button(typ := "button", cls := "button", "Add a page", disabled <-- busy, onClick --> (_ => fileInput.click())) else emptyNode,
             button(typ := "button", cls := "button primary", disabled <-- busy, onClick --> (_ => readPhotos()),
               child.text <-- reading.signal.combineWith(picked.signal).map { (r, list) =>
@@ -150,15 +151,16 @@ object ImportScreen:
               }),
           )
       },
-      child.maybe <-- busy.map(b => Option.when(b)(p(cls := "hint import-wait", "Reading the recipe. This can take up to a minute."))),
+      child.maybe <-- busy.map(b => Option.when(b)(p(cls := "hint", cls := tw"text-center", "Reading the recipe. This can take up to a minute."))),
       Alert.of(error),
       div(
-        cls := "import-fallbacks",
+        cls := tw"flex flex-col mt-5 border-t border-(--line)",
         button(typ := "button", cls := "text-button", cls := tw"self-start min-h-11", "Type it in yourself", disabled <-- busy, onClick --> (_ => onManual())),
         detailsTag(
-          cls := "import-manual",
-          summaryTag("Use the Claude app instead"),
-          ol(cls := "import-steps",
+          cls := tw"border-t border-(--line)",
+          summaryTag(cls := tw"flex items-center min-h-11 text-(--accent) cursor-pointer", "Use the Claude app instead"),
+          div(cls := tw"flex flex-col gap-2",
+          ol(cls := "muted", cls := tw"m-0 pl-5 text-sm",
             li("Copy the prompt."),
             li("In Claude, paste it and attach every page of the recipe in one message."),
             li("Copy Claude's reply and paste it below."),
@@ -178,6 +180,7 @@ object ImportScreen:
           button(typ := "button", cls := "button primary", "Fill in the recipe",
             disabled <-- pasted.signal.combineWith(busy).map((t, b) => t.trim.isEmpty || b),
             onClick --> (_ => if fill(pasted.now(), "Copy its whole reply and try again.") then pasted.set(""))),
+          ),
         ),
       ),
     )

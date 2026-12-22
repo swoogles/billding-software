@@ -9,6 +9,9 @@ import org.scalajs.dom
 /** Adding or editing a recipe. Rows are keyed by id, so typing in one never disturbs another. */
 object RecipeForm:
 
+  /** A ✕ in the corner of what it removes. */
+  val RemoveCorner: String = tw"absolute top-0 right-0 size-9 p-0 border-0 rounded-bl-lg bg-transparent text-(--muted) cursor-pointer"
+
   def newId(): String = scala.util.Random.alphanumeric.take(12).mkString
 
   def draftOf(r: Recipe): RecipeDraft = RecipeDraft(r.title, r.servings, r.ingredients, r.steps, r.notes, r.sourceUrl, r.tags)
@@ -60,12 +63,11 @@ object RecipeForm:
           save(d, problem => { saving.set(false); error.set(problem) })
 
     def field(label: String, hint: Option[String], control: HtmlElement) =
-      com.raquo.laminar.api.L.label(label, hint.fold(emptyNode)(h => span(cls := "hint", " ", h)), control)
+      com.raquo.laminar.api.L.label(cls := "field", label, hint.fold(emptyNode)(h => span(cls := "hint", cls := tw"font-normal", " ", h)), span(cls := tw"block mt-1", control))
 
     div(
       h1(if editing then "Edit recipe" else "New recipe"),
       form(
-        cls := "form",
         onSubmit.preventDefault --> (_ => submit()),
         warnings.fold(emptyNode)(ws =>
           Alert(div(
@@ -86,8 +88,8 @@ object RecipeForm:
         child <-- ingredients.signal.map { list =>
           val onList = list.filter(i => i.onList && i.name.trim.nonEmpty)
           if onList.nonEmpty then
-            div(cls := "preview", strong("Goes to Groceries"), ul(onList.map(i => li(Ingredients.forGroceries(i)))))
-          else if list.nonEmpty then p(cls := "preview", "Nothing is checked, so nothing goes to Groceries.")
+            div(cls := "card hint", strong("Goes to Groceries"), ul(cls := "list", onList.map(i => li(Ingredients.forGroceries(i)))))
+          else if list.nonEmpty then p(cls := "hint", "Nothing is checked, so nothing goes to Groceries.")
           else emptyNode
         },
         field("Steps", Some("blank line between steps"), textArea(controlled(value <-- stepsText, onInput.mapToValue --> stepsText), rows := 7)),
@@ -118,8 +120,8 @@ object RecipeForm:
       // What's typed in the amount box, kept while typing so "1 1/" isn't reformatted underfoot.
       val amountDraft = Var(Option.empty[String])
       li(
-        cls := "ing-row",
-        button(typ := "button", cls := "ing-remove", aria.label <-- item.map(i => s"Remove ${if i.name.isEmpty then "ingredient" else i.name}"), "✕",
+        cls := "card", cls := tw"relative flex flex-col gap-2 p-2! pr-9!",
+        button(typ := "button", cls := RemoveCorner, aria.label <-- item.map(i => s"Remove ${if i.name.isEmpty then "ingredient" else i.name}"), "✕",
           onClick --> (_ => items.update(_.filterNot(_.id == id)))),
         div(
           cls := "ing-line",
@@ -156,9 +158,8 @@ object RecipeForm:
       )
 
     sectionTag(
-      cls := "ingredients",
       div(
-        cls := "ing-head",
+        cls := tw"flex items-baseline justify-between",
         h2("Ingredients"),
         button(typ := "button", cls := "text-button", child.text <-- pasting.signal.map(if _ then "Close paste" else "Paste a list"),
           onClick --> (_ => pasting.update(!_))),
@@ -166,12 +167,12 @@ object RecipeForm:
       child.maybe <-- pasting.signal.map(on =>
         Option.when(on)(
           div(
-            cls := "paste-box",
+            cls := "card", cls := tw"flex flex-col gap-2",
             textArea(controlled(value <-- paste, onInput.mapToValue --> paste), rows := 5, autoCapitalize := "none",
               placeholder := "1 1/2 cups flour, sifted\n2 lbs ground beef"),
             child <-- preview.map(list =>
               if list.isEmpty then emptyNode
-              else ul(cls := "paste-preview", list.map(i => li(span(Ingredients.format(i)), span(cls := "muted small", if i.onList then "on list" else "off list"))))
+              else ul(cls := "plain", list.map(i => li(cls := tw"flex justify-between gap-3", span(Ingredients.format(i)), span(cls := "muted small", if i.onList then "on list" else "off list"))))
             ),
             button(
               typ := "button", cls := "button",
@@ -188,8 +189,8 @@ object RecipeForm:
         )
       ),
       child.maybe <-- items.signal.map(l => Option.when(l.isEmpty)(p(cls := "muted", "Nothing yet. Add a row or paste a list."))),
-      ul(cls := "ing-rows", children <-- items.signal.split(_.id)(row)),
-      button(typ := "button", cls := "button add-ingredient", "+ Add ingredient",
+      ul(cls := "list", children <-- items.signal.split(_.id)(row)),
+      button(typ := "button", cls := "button", cls := tw"w-full", "+ Add ingredient",
         onClick --> (_ => items.update(_ :+ Ingredient(newId(), "")))),
     )
 

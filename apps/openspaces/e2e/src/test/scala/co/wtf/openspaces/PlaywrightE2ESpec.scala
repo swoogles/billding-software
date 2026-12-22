@@ -138,10 +138,12 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
       .attemptBlocking {
         val content = page.content()
         if condition(content) then content
-        else throw new Exception(s"Condition not met: $description")
+        else
+          val shown = page.evaluate("document.body ? document.body.innerText : ''").toString.replaceAll("\\s+", " ").take(400)
+          throw new Exception(s"Condition not met: $description. ${page.url} shows: $shown")
       }
       .retry(Schedule.spaced(interval) && Schedule.upTo(maxDuration))
-      .mapError(e => new Exception(s"Timeout waiting for: $description", e))
+      .mapError(e => new Exception(s"Timed out. ${e.getMessage}", e))
 
   /** Wait for an element to appear and return it. */
   def waitForElement(
