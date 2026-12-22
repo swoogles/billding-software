@@ -445,7 +445,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           _ <- ZIO.attemptBlocking {
             val topicCard = page.locator(".TopicCard").first()
             // The list may redraw while the card animates in, and a replaced card has no box.
-            val box = Iterator.continually { topicCard.waitFor(); page.waitForTimeout(250); topicCard.boundingBox() }
+            val box = Iterator.continually { topicCard.scrollIntoViewIfNeeded(); page.waitForTimeout(250); topicCard.boundingBox() }
               .take(20).find(_ != null).getOrElse(throw new Exception("The first topic card never settled"))
             val startX = box.x + box.width * 0.3
             val startY = box.y + box.height / 2
