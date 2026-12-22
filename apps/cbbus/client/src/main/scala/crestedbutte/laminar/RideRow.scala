@@ -1,6 +1,7 @@
 package crestedbutte.laminar
 
 import com.billding.platform.client.{SwipeAway, Wheel}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.*
 import crestedbutte.*
 
@@ -24,15 +25,15 @@ object RideRow:
     val (wheel, picked) = Wheel(ride.routeWithTimes.allRouteSegmentsWithSameStartAndStop(ride), Some(ride), locked, () => swipe.forall(_.upDown))(r =>
       s"${r.s.t.toDumbAmericanString}→${r.e.t.toDumbAmericanString}")
     div(
-      cls := "plan-segments",
+      cls := "card plan-segments",
       swipe.map(s => deleteReveal(s.offset.map(math.abs), hint)),
       div(
         cls := "plan-segments_row",
         cls("plan-segments_row--peek") := hint,
         swipe.map(s => Seq[Modifier[HtmlElement]](s, transform <-- s.offset.map(px => s"translateX(${px}px)"))),
         div(
-          cls := "plan-segments_left",
-          div(s"${ride.start.l.name} → ${ride.end.l.name}"),
+          cls := "plan-segments_left", cls := tw"min-w-0 flex-1 text-center",
+          div(cls := tw"font-semibold", s"${ride.start.l.name} → ${ride.end.l.name}"),
           picked --> onPick,
           wheel,
         ),
@@ -44,18 +45,17 @@ object RideRow:
   private def deleteReveal(by: Signal[Double], hint: Boolean): HtmlElement =
     div(
       cls := "plan-segments_delete-reveal",
-      cls("plan-segments_delete-reveal--armed") <-- by.map(_ >= Armed),
       cls("plan-segments_delete-reveal--peek") := hint,
-      opacity <-- by.map(px => (px / Armed).min(1)),
-      span(cls := "delete-reveal_label", child.text <-- by.map(px => if px >= Armed then "Release to delete" else "Swipe to delete")),
-      span(cls := "delete-reveal_icon", "🗑"),
+      opacity <-- by.map(px => if px >= Armed then 1.0 else px / Armed * 0.6), // full once letting go deletes
+      span( child.text <-- by.map(px => if px >= Armed then "Release to delete" else "Swipe to delete")),
+      span(cls := tw"text-xl leading-none", "🗑"),
     )
 
   private def reorder(edits: Edits): HtmlElement =
     def arrow(icon: String, by: Int, can: Signal[Boolean]) =
-      button(cls := "reorder-btn", icon, disabled <-- can.map(!_), onClick.stopPropagation --> (_ => edits.move(by)))
+      button(typ := "button", cls := "reorder-btn", cls := tw"cursor-pointer border-0 bg-transparent px-3 py-2 text-sm text-(--accent) disabled:cursor-default disabled:text-(--line)", icon, disabled <-- can.map(!_), onClick.stopPropagation --> (_ => edits.move(by)))
     div(
-      cls := "plan-segments_reorder",
+      cls := tw"flex-none flex-col",
       display <-- edits.locked.map(if _ then "none" else "flex"),
       arrow("▲", -1, edits.canMove.map(_._1)),
       arrow("▼", 1, edits.canMove.map(_._2)),

@@ -1,8 +1,9 @@
 package crestedbutte.laminar
 
 import animus.*
-import com.billding.platform.client.{Glide, TapOutside}
+import com.billding.platform.client.{Button, Glide, Menu, Text}
 import com.billding.time.WallTime
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.*
 import crestedbutte.*
 import crestedbutte.pwa.Persistence
@@ -17,37 +18,34 @@ object TripView:
     val browsing = trip.browsing.signal
     val showing  = browsing.combineWith(trip.isEmpty).map(!_ && !_)
     div(
-      cls := "plan-layout",
+      cls := tw"pb-40", // clear of the bar along the bottom
       trip.keep(clock),
       div(
-        cls := "trip-toolbar",
+        cls := tw"my-2 flex-wrap items-center justify-between gap-2",
         display <-- showing.map(if _ then "flex" else "none"),
-        button(cls := "button", "Use this trip now", onClick --> (_ => trip.useNow())),
-        button(
-          cls := "text-button", "Saved trips",
+        Button.primary("Use this trip now", onClick --> (_ => trip.useNow())),
+        Button.quiet(
+          "Saved trips", cls := tw"min-h-11",
           display <-- trip.hasSaved.signal.map(if _ then "inline-flex" else "none"),
           onClick --> { _ => trip.browsing.set(true); trip.adding.set(true) },
         ),
       ),
-      p(
-        cls := "muted trip-date",
+      Text.hint(
+        cls := tw"mb-2!",
         display <-- showing.map(if _ then "block" else "none"),
         // With the clock, so it's no longer "Today" after midnight.
         child.text <-- clock.combineWith(trip.date.signal).map((_, date) => s"${if date == today() then "Today" else date} · Mountain Time"),
       ),
-      child.maybe <-- trip.notice.signal.map(_.map(message => p(cls := "trip-notice", role := "status", message))),
+      child.maybe <-- trip.notice.signal.map(_.map(message => Text.note(role := "status", message))),
       child.maybe <-- trip.undo.signal.map(_.map(_ =>
-        button(cls := "text-button", "Undo last trip change", onClick --> (_ => trip.undoLast()))
+        Button.quiet("Undo last trip change", cls := tw"min-h-11", onClick --> (_ => trip.undoLast()))
       )),
       child.maybe <-- browsing.map(Option.when(_)(
-        div(
-          cls := "action-buttons-container centered",
-          button(cls := "button button-fixed-width", "← Back", onClick --> { _ => trip.browsing.set(false); trip.adding.set(false) }),
-        )
+        Button.quiet("← Back", cls := tw"min-h-11", onClick --> { _ => trip.browsing.set(false); trip.adding.set(false) })
       )),
       rides(trip, browsing),
-      div(cls := "add-new-route-section", child <-- addRide(trip, clock, db)),
-      div(cls := "bottom-controls-wrapper", display <-- browsing.map(if _ then "none" else "block"), TripBar(trip)),
+      div(child <-- addRide(trip, clock, db)),
+      div(cls := tw"fixed inset-x-0 bottom-0 z-20 border-0 border-t border-(--line) bg-(--bg) pb-(--safe-bottom)", display <-- browsing.map(if _ then "none" else "block"), TripBar(trip)),
     )
 
   private def rides(trip: Trip, browsing: Signal[Boolean]): HtmlElement =
@@ -61,10 +59,9 @@ object TripView:
             child <-- piece.map {
               case gap: RouteGap =>
                 div(
-                  cls := "route-gap",
-                  div(cls := "route-gap-indicator"),
+                  cls := "route-gap muted", cls := tw"py-2 text-center",
                   span(
-                    transition.width, cls := "time-at-stop",
+                    transition.width,
                     if gap.endTime.isBefore(gap.start) then "Next Day" else gap.endTime.between(gap.start).humanFriendly,
                   ),
                 )
@@ -102,36 +99,13 @@ object TripView:
       case false =>
         val open = Var(false)
         val ends = trip.plan.signal.map(p => p.l.headOption.zip(p.l.lastOption))
-        def choice(icon: String, title: String, detail: Signal[String], onTap: () => Unit): HtmlElement =
-          button(
-            cls := "button trip-action-button",
-            div(
-              cls := "trip-action-content",
-              span(cls := "trip-action-icon", icon),
-              div(cls := "trip-action-text", span(cls := "trip-action-title", title), span(cls := "trip-action-subtitle", child.text <-- detail)),
-            ),
-            onClick --> { _ => open.set(false); onTap() },
-          )
         div(
-          cls := "centered",
-          div(
-            cls := "trip-button-container",
-            TapOutside(open.signal)(open.set(false)),
-            button(
-              cls := "button floating-center-button button-fixed-width",
-              display <-- open.signal.map(if _ then "none" else "flex"),
-              span("Add another ride"),
-              onClick --> { _ => open.set(true); trip.locked.set(false) },
-            ),
-            div(
-              cls := "expanded-buttons-column",
-              display <-- open.signal.map(if _ then "flex" else "none"),
-              choice("→", "Continue from last stop", ends.map(_.fold("")((_, last) => s"From ${last.end.l.name}")),
-                () => pick(trip.plan.now().l.lastOption.map(_.end.l))),
-              choice("↩", "Return to start", ends.map(_.fold("")((first, last) => s"${last.end.l.name} → ${first.start.l.name}")),
-                () => trip.addReturn()),
-              choice("+", "New ride", Val("Pick a new starting point"), () => pick(None)).amend(cls := "button-outlined"),
-            ),
-          ),
+          cls := tw"mt-3 text-center",
+          Menu("Add another ride", open, ends.map(_.toSeq.flatMap((first, last) => Seq(
+            Menu.Item("→", s"Continue from last stop, ${last.end.l.name}", () => pick(Some(last.end.l))),
+            Menu.Item("↩", s"Return to start, ${first.start.l.name}", () => trip.addReturn()),
+            Menu.Item("+", "New ride from somewhere else", () => pick(None)),
+          )))),
+          Button("Add another ride", cls := "floating-center-button", onClick --> { _ => open.set(true); trip.locked.set(false) }),
         )
     }

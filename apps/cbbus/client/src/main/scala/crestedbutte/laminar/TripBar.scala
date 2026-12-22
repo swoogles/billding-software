@@ -1,6 +1,7 @@
 package crestedbutte.laminar
 
-import com.billding.platform.client.{Menu, Pwa, Share}
+import com.billding.platform.client.{Button, Menu, Pwa, Share}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.*
 import crestedbutte.*
 import org.scalajs.dom
@@ -18,7 +19,7 @@ object TripBar:
       display <-- trip.isEmpty.combineWith(trip.hasSaved.signal).map((empty, saved) => if empty && !saved then "none" else "block"),
       Menu("Trip options", menuOpen, options(trip, naming)),
       div(
-        cls := "unified-bottom-bar",
+        cls := tw"mx-auto flex max-w-xl flex-col gap-2 px-4 py-3",
         child.maybe <-- naming.signal.combineWith(trip.saved.signal, trip.locked.signal).map {
           case (true, _, _) =>
             Some(nameRow(Trip.suggestedName, "", "✕", name => if trip.saveAs(name) then naming.set(false), () => naming.set(false)))
@@ -28,18 +29,18 @@ object TripBar:
           case _ => None
         },
         div(
-          cls := "bottom-bar-main-row",
+          cls := tw"flex items-center gap-3",
           div(
-            cls := "bottom-bar-name-area",
+            cls := tw"flex min-w-0 flex-1 items-center gap-2",
             child <-- trip.label.combineWith(trip.saved.signal, trip.isEmpty).map { (name, saved, empty) =>
               if saved.isEmpty && !empty then
-                span(cls := "bottom-bar-name bottom-bar-name--tappable", title := "Tap to save this trip", name,
+                Button.quiet(cls := "bottom-bar-name bottom-bar-name--tappable", cls := tw"min-h-11 truncate text-base! font-semibold", title := "Tap to save this trip", name,
                   onClick.stopPropagation --> (_ => naming.set(true)))
-              else span(cls := "bottom-bar-name", name)
+              else span(cls := "bottom-bar-name", cls := tw"truncate font-semibold", name)
             },
-            child.maybe <-- trip.dirty.map(Option.when(_)(span(cls := "bottom-bar-dirty", "•"))),
+            child.maybe <-- trip.dirty.map(Option.when(_)(span(title := "Not saved yet", cls := tw"text-2xl leading-none text-(--accent)", "•"))),
           ),
-          button(cls := "bottom-bar-menu-btn", "Trip options", onClick --> (_ => menuOpen.set(true))),
+          Button.primary("Trip options", cls := "bottom-bar-menu-btn", onClick --> (_ => menuOpen.set(true))),
         ),
       ),
     )
@@ -47,9 +48,9 @@ object TripBar:
   private def nameRow(hint: String, name: String, cancel: String, save: String => Unit, onCancel: () => Unit): HtmlElement =
     val draft = Var(name)
     div(
-      cls := "bottom-bar-edit-row",
+      cls := tw"flex items-center gap-2",
       input(
-        cls := "bottom-bar-name-input", typ := "text", placeholder := hint, defaultValue := name, maxLength := (if name.isEmpty then 20 else 30),
+        cls := "bottom-bar-name-input", cls := tw"flex-1 min-w-0", typ := "text", placeholder := hint, defaultValue := name, maxLength := (if name.isEmpty then 20 else 30),
         onInput.mapToValue --> draft,
         onKeyDown.map(_.key) --> {
           case "Enter"  => save(draft.now())
@@ -57,8 +58,8 @@ object TripBar:
           case _        => ()
         },
       ),
-      button(cls := "button bottom-bar-save-btn", "Save", onClick --> (_ => save(draft.now()))),
-      button(cls := "button button-outlined bottom-bar-cancel-btn", cancel, onClick --> (_ => onCancel())),
+      Button.primary("Save", cls := "bottom-bar-save-btn", onClick --> (_ => save(draft.now()))),
+      Button(cancel, onClick --> (_ => onCancel())),
     )
 
   private def options(trip: Trip, naming: Var[Boolean]): Signal[Seq[Menu.Item]] =

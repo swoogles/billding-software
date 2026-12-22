@@ -2,6 +2,7 @@ package crestedbutte.laminar
 
 import com.billding.platform.client.{Alert, AppBar, Every, Pwa}
 import com.billding.time.WallTime
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.*
 import crestedbutte.pwa.Persistence
 
@@ -19,8 +20,8 @@ object FullApp:
     div(
       Every.mounted(10 * 1000)(now.set(time)),
       AppBar.public("CB Buses", canUpdate = db.storageProblem.signal.map(_.isEmpty))(),
-      Pwa.Offline.readiness,
+      div(cls := tw"flex justify-center pt-2 text-sm text-(--muted)", Pwa.Offline.readiness),
       BusLocation.indicator,
       child.maybe <-- db.storageProblem.signal.map(_.map(Alert.bad(_))),
-      div(cls := "bill-box", idAttr := "container", TripView(now.signal, db, () => LocalDate.now(clock).toString)),
+      mainTag(idAttr := "container", TripView(now.signal, db, () => LocalDate.now(clock).toString)),
     )

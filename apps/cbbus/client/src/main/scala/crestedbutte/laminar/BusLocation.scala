@@ -1,5 +1,6 @@
 package crestedbutte.laminar
 
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.*
 import crestedbutte.{Location, GpsCoordinates, RtaStops}
 import org.scalajs.dom
@@ -72,5 +73,5 @@ object BusLocation:
 
   def indicator: HtmlElement =
     div(child <-- status.signal.map { s =>
-      if s.isEmpty then emptyNode else a(href := settings, cls := "sharing-status", s)
+      if s.isEmpty then emptyNode else a(href := settings, cls := tw"block pt-2 text-center text-sm", s)
     })

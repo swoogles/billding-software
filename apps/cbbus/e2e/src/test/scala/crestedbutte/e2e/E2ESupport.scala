@@ -77,7 +77,7 @@ object E2ESupport:
     awaitStopButtons(page)
 
   def headerText(page: Page): String =
-    Option(page.querySelector("h2")).map(_.textContent().trim).getOrElse("")
+    Option(page.querySelector("main h1")).map(_.textContent().trim).getOrElse("")
 
   /** (id, disabled) for every currently rendered stop button. */
   def stopButtonState(page: Page): List[(String, Boolean)] =

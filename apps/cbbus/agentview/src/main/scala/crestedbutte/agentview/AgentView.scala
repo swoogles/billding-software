@@ -35,7 +35,7 @@ object AgentView:
                 cls := "AgentView-actions",
                 span(cls := "AgentView-hint", "Tap a time to switch"),
                 a(
-                  cls := "button AgentView-save",
+                  cls := "button primary AgentView-save",
                   href <-- chosen.signal.map(c => saveUrl(c.getOrElse(s))),
                   "Save to CB Buses",
                   onClick.preventDefault --> (_ => host.openLink(saveUrl(chosen.now().getOrElse(s)))),

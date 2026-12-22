@@ -104,7 +104,7 @@ object MobileOfflineSpec extends ZIOSpecDefault {
         navigate(page, baseUrl)
         page.waitForSelector(".stop-group")
         assertTrue(found == "Spencer & Highway 135",
-          page.locator(".stop-group").first().locator("h3").innerText() == "Favorites",
+          page.locator(".stop-group").first().locator("h2").textContent() == "Favorites",
           page.locator(".stop-group").first().locator(".stop-name").innerText() == found)
       }
     },

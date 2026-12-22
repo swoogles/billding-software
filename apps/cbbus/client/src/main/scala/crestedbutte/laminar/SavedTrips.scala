@@ -1,6 +1,8 @@
 package crestedbutte.laminar
 
 import animus.*
+import com.billding.platform.client.{Actions, Button, Card, Text}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.*
 import crestedbutte.*
 import crestedbutte.pwa.Persistence
@@ -13,20 +15,19 @@ object SavedTrips:
     val shown   = Var(Seq.empty[SavedPlan])
     val problem = Var(Option.empty[String])
     div(
-      cls := "saved-trips-selector",
-      child.maybe <-- problem.signal.map(_.map(message => p(role := "alert", cls := "trip-notice", message))),
+      child.maybe <-- problem.signal.map(_.map(message => Text.note(role := "alert", message))),
       // One after another, so each slides in.
       onMountCallback(_ => db.allSavedPlans().zipWithIndex.foreach((s, i) => setTimeout(i * 30.0)(shown.update(_ :+ s)))),
-      h2("Load a saved trip"),
+      h1("Load a saved trip"),
       child.maybe <-- shown.signal.map(trips => Option.when(trips.isEmpty && !db.hasSavedPlans)(
-        div(cls := "no-saved-trips", p("No saved trips yet."), p("Create a trip and save it to see it here."))
+        Text.muted("No saved trips yet. Create a trip and save it to see it here.")
       )),
       div(
         children <-- shown.signal.splitTransition(_.id) { (_, saved, _, transition) =>
           // Its own element for the height, so the card's padding and border close up with it.
           div(
             transition.height,
-            cls := "saved-trip-card-wrapper",
+            cls := tw"overflow-hidden",
             card(
               saved,
               onDelete = () => { trip.delete(saved); shown.update(_.filterNot(_.id == saved.id)) },
@@ -39,23 +40,21 @@ object SavedTrips:
     )
 
   private def card(saved: SavedPlan, onDelete: () => Unit, onUseNow: () => Unit, onOpen: () => Unit): HtmlElement =
-    div(
-      cls := "saved-trip-card",
+    Card(
       div(
-        cls := "saved-trip-card-header",
-        span(cls := "saved-trip-name", saved.displayName),
-        button(cls := "saved-trip-delete", aria.label := s"Delete ${saved.displayName}", "✕", onClick --> (_ => onDelete())),
+        cls := tw"flex items-center justify-between gap-2",
+        h3(saved.displayName),
+        Button.quiet("✕", cls := tw"min-h-11 min-w-11 no-underline!", aria.label := s"Delete ${saved.displayName}", onClick --> (_ => onDelete())),
       ),
-      div(
-        cls := "saved-trip-segments",
-        saved.plan.routeSegments.map(s =>
-          div(
-            cls := "saved-trip-segment",
-            span(cls := "saved-trip-segment-route", s"${s.start.l.name} → ${s.end.l.name}"),
-            span(cls := "saved-trip-segment-times", s"${s.start.t.toDumbAmericanString} - ${s.end.t.toDumbAmericanString}"),
-          )
-        ),
+      saved.plan.routeSegments.map(s =>
+        div(
+          cls := tw"mb-2",
+          div(s"${s.start.l.name} → ${s.end.l.name}"),
+          div(cls := "hint", s"${s.start.t.toDumbAmericanString} - ${s.end.t.toDumbAmericanString}"),
+        )
       ),
-      button(cls := "button primary-action", "Use this trip now", onClick --> (_ => onUseNow())),
-      button(cls := "button saved-trip-load-button", "Load saved times", onClick --> (_ => onOpen())),
+      Actions(
+        Button.primary("Use this trip now", onClick --> (_ => onUseNow())),
+        Button("Load saved times", onClick --> (_ => onOpen())),
+      ),
     )

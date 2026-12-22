@@ -33,7 +33,7 @@ object SingleSegmentPlanningSpec extends ZIOSpecDefault:
   private def cssForId(id: String): String = s"[id=\"$id\"]"
 
   private def headerText(page: Page): String =
-    Option(page.querySelector("h2")).map(_.textContent().trim).getOrElse("")
+    Option(page.querySelector("main h1")).map(_.textContent().trim).getOrElse("")
 
   /** ids of the currently rendered stop buttons, with their disabled state. */
   private def stopButtonState(page: Page): List[(String, Boolean)] =
