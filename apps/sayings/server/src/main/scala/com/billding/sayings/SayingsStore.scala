@@ -1,15 +1,16 @@
 package com.billding.sayings
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
+import com.billding.platform.db.Pg.given
 import zio.*
 
 import java.nio.file.{Files, Path}
-import java.sql.{Connection, ResultSet, Timestamp}
 import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
-final case class Photo(id: UUID, entryId: UUID, contentType: String)
+final case class Photo(id: UUID, entryId: UUID, contentType: String) derives DbCodec
 
 final case class Entry(
   id: UUID,
@@ -27,116 +28,74 @@ final case class NewPhoto(contentType: String, bytes: Array[Byte])
 
 /** Entries in the `sayings` schema, each in one family; photo files under `<dir>/photos`, named by id. */
 final class SayingsStore(ds: DataSource, dir: Path):
+  import SayingsStore.*
+
   private val photoDir = dir.resolve("photos")
 
   private val db = Sql(ds, "sayings")
 
-  private val Columns = "id, family_id, child_id, text, author_email, author_name, created_at"
-
-  private def entries(c: Connection, rs: ResultSet): List[Entry] =
-    val found = List.newBuilder[Entry]
-    while rs.next() do
-      found += Entry(rs.getObject(1, classOf[UUID]), rs.getObject(2, classOf[UUID]), Option(rs.getObject(3, classOf[UUID])), rs.getString(4),
-        rs.getString(5), rs.getString(6), rs.getTimestamp(7).toInstant, Nil)
-    val list = found.result()
+  /** The entries with their photos. */
+  private def withPhotos(rows: Vector[Row])(using DbCon): List[Entry] =
+    val list = rows.toList.map(_.entry)
     if list.isEmpty then list
     else
-      val q = c.prepareStatement("SELECT id, entry_id, content_type FROM photos WHERE entry_id = ANY (?) ORDER BY created_at, id")
-      q.setArray(1, c.createArrayOf("uuid", list.map(_.id).toArray[AnyRef]))
-      val prs    = q.executeQuery()
-      val photos = List.newBuilder[Photo]
-      while prs.next() do photos += Photo(prs.getObject(1, classOf[UUID]), prs.getObject(2, classOf[UUID]), prs.getString(3))
-      val byEntry = photos.result().groupBy(_.entryId)
+      val ids     = list.map(_.id)
+      val byEntry = sql"SELECT id, entry_id, content_type FROM photos WHERE entry_id = ANY ($ids) ORDER BY created_at, id"
+        .query[Photo].run().toList.groupBy(_.entryId)
       list.map(e => e.copy(photos = byEntry.getOrElse(e.id, Nil)))
 
   /** A family's entries, newest first. */
   def all(familyId: UUID): Task[List[Entry]] =
-    db("list") { c =>
-      val q = c.prepareStatement(s"SELECT $Columns FROM entries WHERE family_id = ? ORDER BY created_at DESC, id")
-      q.setObject(1, familyId)
-      entries(c, q.executeQuery())
-    }
+    db.connect("list")(withPhotos(sql"SELECT $Columns FROM entries WHERE family_id = $familyId ORDER BY created_at DESC, id".query[Row].run()))
 
   def count(familyId: UUID): Task[Int] =
-    db("count") { c =>
-      val q = c.prepareStatement("SELECT count(*) FROM entries WHERE family_id = ?")
-      q.setObject(1, familyId)
-      val rs = q.executeQuery()
-      rs.next()
-      rs.getInt(1)
-    }
+    db.connect("count")(sql"SELECT count(*) FROM entries WHERE family_id = $familyId".query[Long].run().head.toInt)
 
   /** One entry at random from these families, other than `not` when there's another. */
   def random(familyIds: List[UUID], not: Option[UUID]): Task[Option[Entry]] =
-    db("random") { c =>
-      val q = c.prepareStatement(
-        s"""SELECT $Columns FROM entries WHERE family_id = ANY (?)
-           |ORDER BY (id = ?) ASC, random() LIMIT 1""".stripMargin
-      )
-      q.setArray(1, c.createArrayOf("uuid", familyIds.toArray[AnyRef]))
-      q.setObject(2, not.orNull)
-      entries(c, q.executeQuery()).headOption
+    db.connect("random") {
+      withPhotos(
+        sql"""SELECT $Columns FROM entries WHERE family_id = ANY ($familyIds)
+              ORDER BY (id = $not) ASC, random() LIMIT 1""".query[Row].run()
+      ).headOption
     }
 
   def find(id: UUID): Task[Option[Entry]] =
-    db("find") { c =>
-      val q = c.prepareStatement(s"SELECT $Columns FROM entries WHERE id = ?")
-      q.setObject(1, id)
-      entries(c, q.executeQuery()).headOption
-    }
+    db.connect("find")(withPhotos(sql"SELECT $Columns FROM entries WHERE id = $id".query[Row].run()).headOption)
 
   /** Saves the entry and its photos; the photo files are written before the rows that name them. */
   def add(familyId: UUID, childId: Option[UUID], text: String, authorEmail: String, authorName: String, at: Instant, photos: List[NewPhoto]): Task[UUID] =
     for
       entryId <- ZIO.succeed(UUID.randomUUID())
       saved   <- ZIO.foreach(photos)(p => writePhoto(p.bytes).map(id => Photo(id, entryId, p.contentType)))
-      _       <- db.tx("add") { c =>
-                   val s = c.prepareStatement(
-                     "INSERT INTO entries (id, family_id, child_id, text, author_email, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-                   )
-                   s.setObject(1, entryId); s.setObject(2, familyId); s.setObject(3, childId.orNull); s.setString(4, text)
-                   s.setString(5, authorEmail); s.setString(6, authorName); s.setTimestamp(7, Timestamp.from(at))
-                   s.executeUpdate()
-                   saved.foreach { p =>
-                     val ps = c.prepareStatement("INSERT INTO photos (id, entry_id, content_type) VALUES (?, ?, ?)")
-                     ps.setObject(1, p.id); ps.setObject(2, p.entryId); ps.setString(3, p.contentType); ps.executeUpdate()
-                   }
+      _       <- db.transact("add") {
+                   sql"""INSERT INTO entries (id, family_id, child_id, text, author_email, author_name, created_at)
+                         VALUES ($entryId, $familyId, $childId, $text, $authorEmail, $authorName, $at)""".update.run()
+                   saved.foreach(insertPhoto)
                  }
     yield entryId
 
+  private def insertPhoto(p: Photo)(using DbCon): Unit =
+    sql"INSERT INTO photos (id, entry_id, content_type) VALUES (${p.id}, ${p.entryId}, ${p.contentType})".update.run(): Unit
+
   /** Adds photos to an existing entry. */
   def addPhotos(entryId: UUID, photos: List[NewPhoto]): Task[Unit] =
-    ZIO.foreachDiscard(photos) { p =>
-      writePhoto(p.bytes).flatMap(id =>
-        db("add-photo") { c =>
-          val ps = c.prepareStatement("INSERT INTO photos (id, entry_id, content_type) VALUES (?, ?, ?)")
-          ps.setObject(1, id); ps.setObject(2, entryId); ps.setString(3, p.contentType); ps.executeUpdate()
-        }
-      )
-    }
+    ZIO.foreachDiscard(photos)(p => writePhoto(p.bytes).flatMap(id => db.connect("add-photo")(insertPhoto(Photo(id, entryId, p.contentType)))))
 
   def delete(id: UUID): Task[Unit] =
     for
-      photoIds <- db("delete") { c =>
-                    val q = c.prepareStatement("SELECT id FROM photos WHERE entry_id = ?")
-                    q.setObject(1, id)
-                    val rs  = q.executeQuery()
-                    val ids = List.newBuilder[UUID]
-                    while rs.next() do ids += rs.getObject(1, classOf[UUID])
-                    val d = c.prepareStatement("DELETE FROM entries WHERE id = ?")
-                    d.setObject(1, id); d.executeUpdate()
-                    ids.result()
+      photoIds <- db.connect("delete") {
+                    val ids = sql"SELECT id FROM photos WHERE entry_id = $id".query[UUID].run().toList
+                    sql"DELETE FROM entries WHERE id = $id".update.run()
+                    ids
                   }
       _        <- ZIO.foreachDiscard(photoIds)(p => ZIO.attemptBlocking(Files.deleteIfExists(photoFile(p))))
     yield ()
 
   /** A photo's type, bytes, and the family whose entry it's on (only they may see it). */
   def photo(id: UUID): Task[Option[(String, Array[Byte], UUID)]] =
-    db("photo") { c =>
-      val q = c.prepareStatement("SELECT p.content_type, e.family_id FROM photos p JOIN entries e ON e.id = p.entry_id WHERE p.id = ?")
-      q.setObject(1, id)
-      val rs = q.executeQuery()
-      Option.when(rs.next())((rs.getString(1), rs.getObject(2, classOf[UUID])))
+    db.connect("photo") {
+      sql"SELECT p.content_type, e.family_id FROM photos p JOIN entries e ON e.id = p.entry_id WHERE p.id = $id".query[(String, UUID)].run().headOption
     }.flatMap {
       case None => ZIO.none
       case Some((contentType, family)) =>
@@ -152,3 +111,12 @@ final class SayingsStore(ds: DataSource, dir: Path):
       Files.write(photoFile(id), bytes)
       id
     }
+
+object SayingsStore:
+  private val Columns = SqlLiteral("id, family_id, child_id, text, author_email, author_name, created_at")
+
+  /** An `entries` row, in [[Columns]] order. */
+  private final case class Row(
+    id: UUID, familyId: UUID, childId: Option[UUID], text: String, authorEmail: String, authorName: String, createdAt: Instant,
+  ) derives DbCodec:
+    def entry: Entry = Entry(id, familyId, childId, text, authorEmail, authorName, createdAt, Nil)
