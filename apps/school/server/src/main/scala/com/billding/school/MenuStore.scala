@@ -1,69 +1,53 @@
 package com.billding.school
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
+import com.billding.platform.db.Pg.given
 import zio.*
 
-import java.sql.{Connection, Date}
-import java.time.{LocalDate, YearMonth}
+import java.time.{Instant, LocalDate, YearMonth}
 import javax.sql.DataSource
 
 /** Menus and their days, in the `school` schema. */
 final class MenuStore(ds: DataSource):
+  import MenuStore.*
+
   private val db = Sql(ds, "school")
 
   /** Saves a month, replacing any earlier reading of it. */
   def save(menu: ReadMenu, sourceUrl: String, pdf: Array[Byte], by: String): Task[Unit] =
-    db.tx("save") { c =>
-      val month = Date.valueOf(menu.month.atDay(1))
-      val m = c.prepareStatement(
-        """INSERT INTO menus (month, source_url, pdf, daily_note, read_by, read_at) VALUES (?, ?, ?, ?, ?, now())
-          |ON CONFLICT (month) DO UPDATE SET source_url = EXCLUDED.source_url, pdf = EXCLUDED.pdf,
-          |  daily_note = EXCLUDED.daily_note, read_by = EXCLUDED.read_by, read_at = now()""".stripMargin
+    db.transact("save") {
+      val month = menu.month.atDay(1)
+      sql"""INSERT INTO menus (month, source_url, pdf, daily_note, read_by, read_at) VALUES ($month, $sourceUrl, $pdf, ${menu.dailyNote}, $by, now())
+            ON CONFLICT (month) DO UPDATE SET source_url = EXCLUDED.source_url, pdf = EXCLUDED.pdf,
+              daily_note = EXCLUDED.daily_note, read_by = EXCLUDED.read_by, read_at = now()""".update.run()
+      sql"DELETE FROM lunch_days WHERE month = $month".update.run()
+      batchUpdate(menu.days)(day =>
+        sql"""INSERT INTO lunch_days (day, month, no_school, items, vegetarian, allergens, note)
+              VALUES (${LocalDate.parse(day.date)}, $month, ${day.noSchool}, ${day.items}, ${day.vegetarian}, ${day.allergens}, ${day.note})""".update
       )
-      m.setDate(1, month); m.setString(2, sourceUrl); m.setBytes(3, pdf); m.setString(4, menu.dailyNote.orNull); m.setString(5, by)
-      m.executeUpdate()
-      val d = c.prepareStatement("DELETE FROM lunch_days WHERE month = ?")
-      d.setDate(1, month); d.executeUpdate()
-      val ins = c.prepareStatement(
-        "INSERT INTO lunch_days (day, month, no_school, items, vegetarian, allergens, note) VALUES (?, ?, ?, ?, ?, ?, ?)"
-      )
-      menu.days.foreach { day =>
-        ins.setDate(1, Date.valueOf(LocalDate.parse(day.date))); ins.setDate(2, month); ins.setBoolean(3, day.noSchool)
-        ins.setArray(4, c.createArrayOf("text", day.items.toArray[AnyRef])); ins.setBoolean(5, day.vegetarian)
-        ins.setArray(6, c.createArrayOf("text", day.allergens.toArray[AnyRef])); ins.setString(7, day.note.orNull)
-        ins.addBatch()
-      }
-      ins.executeBatch(): Unit
-    }
+    }.unit
 
   /** Days from `from` on, and the months that hold them (plus the latest month, for the banner). */
   def lunch(from: LocalDate): Task[(List[LunchDay], List[MenuInfo])] =
-    db("lunch") { c =>
-      val q = c.prepareStatement(
-        "SELECT day, no_school, items, vegetarian, allergens, note FROM lunch_days WHERE day >= ? ORDER BY day"
-      )
-      q.setDate(1, Date.valueOf(from))
-      val rs   = q.executeQuery()
-      val days = List.newBuilder[LunchDay]
-      def texts(i: Int) = Option(rs.getArray(i)).fold(List.empty[String])(_.getArray.asInstanceOf[Array[String]].toList)
-      while rs.next() do
-        days += LunchDay(rs.getDate(1).toLocalDate.toString, rs.getBoolean(2), texts(3), rs.getBoolean(4), texts(5), Option(rs.getString(6)))
-      val m = c.prepareStatement(
-        """SELECT month, source_url, daily_note, read_at FROM menus
-          |WHERE month >= date_trunc('month', ?::date) OR month = (SELECT max(month) FROM menus) ORDER BY month""".stripMargin
-      )
-      m.setDate(1, Date.valueOf(from))
-      val ms    = m.executeQuery()
-      val menus = List.newBuilder[MenuInfo]
-      while ms.next() do
-        menus += MenuInfo(YearMonth.from(ms.getDate(1).toLocalDate).toString, ms.getString(2), Option(ms.getString(3)), ms.getTimestamp(4).toInstant.toString)
-      (days.result(), menus.result())
+    db.connect("lunch") {
+      val days = sql"SELECT $DayColumns FROM lunch_days WHERE day >= $from ORDER BY day".query[DayRow].run().toList.map(_.lunchDay)
+      val menus =
+        sql"""SELECT month, source_url, daily_note, read_at FROM menus
+              WHERE month >= date_trunc('month', $from::date) OR month = (SELECT max(month) FROM menus) ORDER BY month"""
+          .query[(LocalDate, String, Option[String], Instant)].run().toList
+          .map((month, url, note, readAt) => MenuInfo(YearMonth.from(month).toString, url, note, readAt.toString))
+      (days, menus)
     }
 
   def pdf(month: YearMonth): Task[Option[Array[Byte]]] =
-    db("pdf") { c =>
-      val q = c.prepareStatement("SELECT pdf FROM menus WHERE month = ?")
-      q.setDate(1, Date.valueOf(month.atDay(1)))
-      val rs = q.executeQuery()
-      Option.when(rs.next())(rs.getBytes(1))
-    }
+    db.connect("pdf")(sql"SELECT pdf FROM menus WHERE month = ${month.atDay(1)}".query[Array[Byte]].run().headOption)
+
+object MenuStore:
+  private val DayColumns = SqlLiteral("day, no_school, items, vegetarian, allergens, note")
+
+  /** A `lunch_days` row, in [[DayColumns]] order. */
+  private final case class DayRow(
+    day: LocalDate, noSchool: Boolean, items: List[String], vegetarian: Boolean, allergens: List[String], note: Option[String],
+  ) derives DbCodec:
+    def lunchDay: LunchDay = LunchDay(day.toString, noSchool, items, vegetarian, allergens, note)
