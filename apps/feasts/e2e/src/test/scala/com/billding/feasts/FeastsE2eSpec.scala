@@ -67,6 +67,7 @@ object FeastsE2eSpec extends ZIOSpecDefault:
             Chromium.use { browser =>
               val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
               page.setDefaultTimeout(8000)
+              Chromium.countBursts(page)
               page.navigate(s"$base/recipes/$id#groceries")
               page.getByText("Add 4 to Groceries").waitFor()
               page.locator(".toggle", new Page.LocatorOptions().setHasText("yellow onion")).click()
@@ -75,6 +76,7 @@ object FeastsE2eSpec extends ZIOSpecDefault:
               shot(page, "m4-1-toggles.png")
               page.getByText("Add 3 to Groceries").click()
               page.getByText("On Groceries ✓").waitFor()
+              val burst = Chromium.bursts(page)
               val count = page.locator(".groceries-on").textContent()
               shot(page, "m4-2-on-groceries.png")
               page.getByText("Remove Lasagna's items").click()
@@ -97,12 +99,13 @@ object FeastsE2eSpec extends ZIOSpecDefault:
               page.getByText("Nothing on Groceries yet").waitFor()
               page.locator(".undo-button").click()
               page.getByText("15 oz · Lasagna").waitFor()
-              count
+              (count, burst)
             }
           }
           rows <- store.view(GroceriesId, "bill@example.com").map(_.toList.flatMap(_.sections.flatMap(_.rows)).map(_.name).toSet)
         yield assertTrue(
-          seen.contains("3 items"),
+          seen._1.contains("3 items"),
+          seen._2 == 1,
           rows == Set("lasagna noodles", "ricotta", "crushed tomatoes"),
         )
       }

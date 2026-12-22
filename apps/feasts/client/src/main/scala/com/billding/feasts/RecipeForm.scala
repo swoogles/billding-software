@@ -2,6 +2,7 @@ package com.billding.feasts
 
 import com.jamesward.tailwind4s.tw
 import com.billding.cookbook.{Ingredient, Ingredients, Units, Amounts}
+import com.billding.platform.client.Alert
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
@@ -67,13 +68,13 @@ object RecipeForm:
         cls := "form",
         onSubmit.preventDefault --> (_ => submit()),
         warnings.fold(emptyNode)(ws =>
-          div(cls := "preview import-result", role := "status",
+          Alert(div(
             strong("Imported. Check it against the original, then save."),
-            if ws.isEmpty then emptyNode else ul(ws.map(w => li(w))),
-          )
+            if ws.isEmpty then emptyNode else ul(cls := tw"m-0 mt-2 pl-5", ws.map(w => li(w))),
+          ))
         ),
         importInstead.filter(_ => warnings.isEmpty).fold(emptyNode)(back =>
-          button(typ := "button", cls := "text-button", "Import from a link or photos instead", onClick --> { _ =>
+          button(typ := "button", cls := "text-button", cls := tw"self-start", "Import from a link or photos instead", onClick --> { _ =>
             val started = title.now().nonEmpty || ingredients.now().nonEmpty || stepsText.now().trim.nonEmpty || notes.now().nonEmpty
             if !started then back()
             else com.billding.platform.client.Dialog.confirm("Leave what you've typed?", yes = "Leave it", no = "Keep editing", danger = true)(back())
@@ -95,9 +96,9 @@ object RecipeForm:
         field("Source URL", None, input(controlled(value <-- sourceUrl, onInput.mapToValue --> sourceUrl), inputMode := "url", autoCapitalize := "none", htmlAttr("autocorrect", com.raquo.laminar.codecs.StringAsIsCodec) := "off")),
         field("Tags", Some("comma separated"), input(controlled(value <-- tags, onInput.mapToValue --> tags), autoCapitalize := "none", placeholder := "dinner, slow-cooker")),
         child.maybe <-- online.map(on => Option.unless(on)(p(cls := "hint", "No signal right now. You can keep typing; saving waits for a connection."))),
-        child.maybe <-- error.signal.map(_.map(e => p(cls := "error", role := "alert", e))),
         div(
           cls := "sticky-actions",
+          div(cls := tw"basis-full empty:hidden", Alert.of(error)),
           button(typ := "button", cls := "button", "Cancel", onClick --> (_ => cancel())),
           button(typ := "submit", cls := "button primary", cls := tw"flex-1", disabled <-- saving, child.text <-- saving.signal.map(if _ then "Saving…" else "Save recipe")),
         ),
@@ -143,9 +144,9 @@ object RecipeForm:
         div(
           cls := "ing-line",
           label(
-            cls := "toggle", title := "Put this on the grocery list",
+            cls := "check muted", title := "Put this on the grocery list",
             input(typ := "checkbox", checked <-- item.map(_.onList), onInput.mapToChecked --> (on => update(id)(_.copy(onList = on)))),
-            span(cls := "toggle-label", "list"),
+            "List",
           ),
           input(
             cls := "prep", placeholder := "finely diced", autoCapitalize := "none", aria.label := "Preparation",
@@ -200,25 +201,23 @@ object RecipeForm:
     if parsed.isEmpty || usable.isEmpty then emptyNode
     else
       sectionTag(
-        cls := "claims",
+        cls := tw"flex flex-col gap-1",
         h2("What each step uses"),
-        p(cls := "hint", "Optional. Ticked ingredients show alongside the step while cooking."),
+        p(cls := "hint", "Optional. The ones you pick show alongside the step while cooking."),
         parsed.zipWithIndex.map { (step, n) =>
           div(
-            cls := "claim-step",
-            p(cls := "claim-text", span(cls := "claim-number", (n + 1).toString), step.text),
+            cls := "card",
+            p(cls := tw"m-0", strong(s"${n + 1}. "), step.text),
             div(
-              cls := "claim-chips",
+              cls := "chips",
               usable.map { i =>
                 val on = step.uses.contains(i.id)
-                label(
-                  cls := (if on then "chip-toggle on" else "chip-toggle"),
-                  input(typ := "checkbox", checked := on, onInput.mapToChecked --> { now =>
-                    kept.set(parsed.map(s =>
-                      if s.id != step.id then s
-                      else s.copy(uses = if now then s.uses :+ i.id else s.uses.filterNot(_ == i.id))
-                    ))
-                  }),
+                button(
+                  typ := "button", cls := "chip", aria.pressed := on.toString,
+                  onClick --> (_ => kept.set(parsed.map(s =>
+                    if s.id != step.id then s
+                    else s.copy(uses = if on then s.uses.filterNot(_ == i.id) else s.uses :+ i.id)
+                  ))),
                   Ingredients.format(i),
                 )
               },

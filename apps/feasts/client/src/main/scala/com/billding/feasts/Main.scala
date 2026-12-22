@@ -3,7 +3,7 @@ package com.billding.feasts
 import com.jamesward.tailwind4s.tw
 import com.billding.platform.text.{EmailAddress, Links, Phrase}
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share}
+import com.billding.platform.client.{Alert, AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -11,8 +11,7 @@ import zio.json.*
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.scalajs.js.Thenable.Implicits.*
 
-/** Family Feasts in the browser. The markup and class names follow the original React app, so its
-  * stylesheet (app.css) applies unchanged.
+/** Family Feasts in the browser.
   */
 object Main:
 
@@ -139,9 +138,9 @@ object Main:
       ).amend(CookMode.cookingBar(inCookMode = false)),
       mainTag(
         child.maybe <-- Online.signal.map(on =>
-          Option.unless(on)(p(cls := "offline-note", role := "status", "No signal. Your saved recipes still work; editing needs a connection."))
+          Option.unless(on)(Alert("No signal. Your saved recipes still work; editing needs a connection."))
         ),
-        child.maybe <-- error.signal.map(_.map(e => p(cls := "error", e))),
+        Alert.of(error),
         child <-- route.signal.map(pageOf).distinct.map {
           case Route.Home(_, _)     => homePage
           case Route.Tags           => tagsPage
@@ -179,7 +178,7 @@ object Main:
     val state = homeQuery.toSignal((tag0, q0))
     div(
       div(
-        cls := "search", role := "search",
+        cls := tw"mb-3", role := "search",
         input(
           typ := "search", placeholder := "Search recipes and ingredients", aria.label := "Search recipes",
           autoCapitalize := "none", autoComplete := "off", spellCheck := false,
@@ -217,9 +216,9 @@ object Main:
               shown.map { r =>
                 li(
                   cls := "card", cls := tw"relative flex flex-col",
-                  link(Route.RecipePage(r.id), cls := "card-link", span(cls := "card-title", r.title)),
+                  link(Route.RecipePage(r.id), cls := "card-link", span(cls := tw"font-semibold", r.title)),
                   span(
-                    cls := "card-meta",
+                    cls := "hint",
                     s"${Phrase.count(r.ingredients.size, "ingredient")}${r.servings.fold("")(s => s" · serves $s")}",
                   ),
                   tagLinks(r.tags, tag),
@@ -306,7 +305,7 @@ object Main:
           case false => List(button(typ := "button", cls := "button", "Delete", onClick --> (_ => confirming.set(true))))
         },
       ),
-      child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", role := "alert", e))),
+      Alert.of(problem),
     )
 
   private def recipePage(id: String): HtmlElement =

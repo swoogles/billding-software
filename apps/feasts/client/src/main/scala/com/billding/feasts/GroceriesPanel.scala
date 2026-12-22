@@ -1,8 +1,9 @@
 package com.billding.feasts
 
+import com.jamesward.tailwind4s.tw
 import com.billding.platform.text.*
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{Button, Http, Router, Toggle, Undo}
+import com.billding.platform.client.{Alert, Burst, Button, Http, Router, Toggle, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -39,9 +40,12 @@ object GroceriesPanel:
         case Right(s) => problem.set(None); state.set(if s.items > 0 then State.Added(s.items) else State.Choosing)
         case Left(e)  => problem.set(Some(e))
 
-    def add(): Unit =
+    def add(from: dom.Element): Unit =
       busy.set(true)
-      Http.post[GroceryStatus](path(r.id), AddGroceries(usable.map(_.id).filter(chosen.now())).toJson).foreach(shown)
+      Http.post[GroceryStatus](path(r.id), AddGroceries(usable.map(_.id).filter(chosen.now())).toJson).foreach { result =>
+        if result.isRight then Burst.at(from) // before `shown` takes the button away
+        shown(result)
+      }
 
     def remove(): Unit =
       busy.set(true)
@@ -78,7 +82,7 @@ object GroceriesPanel:
                 span(cls := "muted", s" · ${Phrase.count(n, "item")}"),
               ),
               div(
-                cls := "groceries-actions",
+                cls := tw"flex flex-wrap gap-x-5 gap-y-1",
                 Button.quiet(s"Remove ${r.title}'s items", disabled <-- busy.signal, onClick --> (_ => remove())),
                 Button.quiet("Change what's added", onClick --> (_ => state.set(State.Choosing))),
               ),
@@ -86,7 +90,7 @@ object GroceriesPanel:
           case State.Choosing =>
             div(
               div(
-                cls := "groceries-toggles",
+                cls := tw"flex flex-col mb-4",
                 usable.map(i =>
                   Toggle(
                     Ingredients.format(i.copy(prep = None)),
@@ -96,12 +100,12 @@ object GroceriesPanel:
                 ),
               ),
               Button.primary(
-                cls := "groceries-add",
+                cls := tw"w-full",
                 disabled <-- chosen.signal.combineWith(busy.signal).map((c, b) => c.isEmpty || b),
                 child.text <-- chosen.signal.map(c => s"Add ${c.size} to Groceries"),
-                onClick --> (_ => add()),
+                inContext(b => onClick --> (_ => add(b.ref))),
               ),
             )
         },
-        child.maybe <-- problem.signal.map(_.map(e => p(cls := "error", role := "alert", e))),
+        Alert.of(problem),
       )

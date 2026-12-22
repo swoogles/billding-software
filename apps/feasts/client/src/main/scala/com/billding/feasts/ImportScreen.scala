@@ -1,7 +1,7 @@
 package com.billding.feasts
 
 import com.jamesward.tailwind4s.tw
-import com.billding.platform.client.{Files, Photo, Share}
+import com.billding.platform.client.{Alert, Files, Photo, Share}
 import com.billding.platform.text.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -151,7 +151,7 @@ object ImportScreen:
           )
       },
       child.maybe <-- busy.map(b => Option.when(b)(p(cls := "hint import-wait", "Reading the recipe. This can take up to a minute."))),
-      child.maybe <-- error.signal.map(_.map(e => p(cls := "error", role := "alert", e))),
+      Alert.of(error),
       div(
         cls := "import-fallbacks",
         button(typ := "button", cls := "text-button", cls := tw"self-start min-h-11", "Type it in yourself", disabled <-- busy, onClick --> (_ => onManual())),

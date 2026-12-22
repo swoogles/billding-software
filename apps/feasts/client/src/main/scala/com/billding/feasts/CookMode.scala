@@ -1,7 +1,7 @@
 package com.billding.feasts
 
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{FullScreen, KeepAwake, Scroll, Storage}
+import com.billding.platform.client.{Burst, FullScreen, KeepAwake, Scroll, Storage}
 
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -105,7 +105,7 @@ object CookMode:
               cls := "cook-done",
               onMountCallback(_ => fit()),
               h1("That's it."),
-              button(typ := "button", cls := "button primary", onClick --> (_ => finish()),
+              button(typ := "button", cls := "button primary", inContext(b => onClick --> { _ => Burst.at(b.ref); finish() }),
                 child.text <-- Cooking.now.signal.map(l => if l.exists(_.id != id) then "Done, on to the next dish" else "Done cooking")),
               button(typ := "button", cls := "button", "Back to the recipe", onClick --> (_ => close())),
             )

@@ -102,7 +102,7 @@ label.field { display: block; font-weight: 700; margin: var(--space-4) 0 var(--s
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :where(input, textarea, select):focus { outline: none; border-color: var(--accent); }
 label.check { display: inline-flex; align-items: center; gap: var(--space-1); margin: var(--space-2) 0; }
-label.check input { width: auto; min-height: 0; }
+label.check input { width: 1.4rem; height: 1.4rem; min-height: 0; margin: 0; flex: none; accent-color: var(--accent); }
 .list { list-style: none; padding: 0; margin: 0; }
 /* Pwa.Offline.footer: whether the app works offline, under the page. */
 .page-foot { max-width: 36rem; margin: 0 auto; padding: 0 var(--space-4) calc(var(--space-5) + var(--safe-bottom)); font-size: var(--type-sm); color: var(--muted); }
