@@ -1490,10 +1490,6 @@ button {
     padding: 0 var(--pad-md) calc(var(--pad-lg) * 4) var(--pad-md);
 }
 
-.HackathonProjects-create {
-    margin: var(--pad-sm) 0;
-}
-
 .HackathonProjects-createForm {
     background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
     padding: var(--pad-lg);

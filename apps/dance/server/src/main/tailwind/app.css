@@ -149,7 +149,7 @@ body:has(.bottom-tabs) .music-open main { padding-bottom: calc(var(--tabs-height
 .music-cue { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-play { flex: 1; min-height: 3.6rem; border: none; border-radius: var(--corner-pill); background: var(--accent); color: var(--bg);
   font: inherit; font-size: var(--type-xl); font-weight: 800; cursor: pointer; touch-action: manipulation; }
-.music-head-spacer { min-width: 4rem; }
+
 .music-title-pick { border: none; background: none; color: var(--fg); font: inherit; font-weight: 700; cursor: pointer; padding: var(--space-1) 0; }
 .music-title-caret { color: var(--muted); }
 .music-piece-list { display: grid; gap: var(--space-2); max-height: 60vh; overflow-y: auto; }
@@ -217,10 +217,7 @@ body.editing-formations { overflow: hidden; }
 .stage-pivot line, .stage-pivot circle { stroke: var(--accent); stroke-width: 0.07; fill: none; pointer-events: none; }
 .stage-dancer.picked circle { stroke: var(--fg); stroke-width: 0.14; }
 .stage-ghost { fill: none; stroke: color-mix(in srgb, var(--fg) 45%, transparent); stroke-width: 0.05; stroke-dasharray: 0.12 0.1; }
-.editor-pick { display: flex; align-items: center; gap: var(--space-2); }
-.editor-pick .stepper { flex: 1; }
-.editor-pick .stepper-label { min-width: 0; }
-.editor-pick > .button { padding: 0 var(--space-3); }
+
 .editor-counts { display: flex; align-items: center; gap: var(--space-1); font-size: var(--type-sm); color: var(--muted); white-space: nowrap; }
 .editor-counts .count { min-height: 2rem; min-width: 2.2rem; padding: 0 var(--space-2); }
 .editor-counts .count.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }

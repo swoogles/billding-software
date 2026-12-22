@@ -70,6 +70,26 @@ object WebSocketIntegrationSpec extends ZIOSpecDefault:
   private def waitForDelivery: UIO[Unit] =
     ZIO.withClock(Clock.ClockLive)(ZIO.sleep(300.millis))
 
+  /** What's been received once it's as `wanted`, or after 10 seconds: a busy machine can be slower than [[waitForDelivery]]. */
+  private def receivedOnce(received: Ref[Vector[WebSocketMessageFromServer]])(wanted: Vector[WebSocketMessageFromServer] => Boolean) =
+    ZIO.withClock(Clock.ClockLive)(
+      received.get.repeat(Schedule.spaced(50.millis) *> Schedule.recurUntil[Vector[WebSocketMessageFromServer]](wanted)).timeout(10.seconds)
+    ) *> received.get
+
+  // A StateReplace for each kind of thing on the board.
+  private def hasDiscussions(messages: Vector[WebSocketMessageFromServer]) = messages.exists {
+    case DiscussionActionConfirmedMessage(DiscussionActionConfirmed.StateReplace(_, _)) => true
+    case _                                                                              => false
+  }
+  private def hasLightning(messages: Vector[WebSocketMessageFromServer]) = messages.exists {
+    case LightningTalkActionConfirmedMessage(LightningTalkActionConfirmed.StateReplace(_)) => true
+    case _                                                                                 => false
+  }
+  private def hasHackathon(messages: Vector[WebSocketMessageFromServer]) = messages.exists {
+    case HackathonProjectActionConfirmedMessage(HackathonProjectActionConfirmed.StateReplace(_)) => true
+    case _                                                                                       => false
+  }
+
   // Helper: obtain a ticket bound to `username` (TestGate signs test_token_<login> in as <login>)
   private def getTicket(username: String): ZIO[Client & Scope, Throwable, Ticket] =
     for
@@ -98,39 +118,9 @@ object WebSocketIntegrationSpec extends ZIOSpecDefault:
           )
 
           client.socket(clientApp).run
-          waitForDelivery.run
+          val messages = receivedOnce(receivedMessages)(m => hasDiscussions(m) && hasLightning(m) && hasHackathon(m)).run
 
-          val messages = receivedMessages.get.run
-          
-
-          // Should receive StateReplace messages for all entity types
-          val hasDiscussionState = messages.exists {
-            case DiscussionActionConfirmedMessage(
-                  DiscussionActionConfirmed.StateReplace(_, _),
-                ) =>
-              true
-            case _ => false
-          }
-          val hasLightningState = messages.exists {
-            case LightningTalkActionConfirmedMessage(
-                  LightningTalkActionConfirmed.StateReplace(_),
-                ) =>
-              true
-            case _ => false
-          }
-          val hasHackathonState = messages.exists {
-            case HackathonProjectActionConfirmedMessage(
-                  HackathonProjectActionConfirmed.StateReplace(_),
-                ) =>
-              true
-            case _ => false
-          }
-
-          assertTrue(
-            hasDiscussionState,
-            hasLightningState,
-            hasHackathonState,
-          )
+          assertTrue(hasDiscussions(messages), hasLightning(messages), hasHackathon(messages))
       },
       test("unauthenticated client receives Unauthorized for actions") {
         defer:

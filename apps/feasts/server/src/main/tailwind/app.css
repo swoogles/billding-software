@@ -343,18 +343,6 @@ textarea {
 
 /* Sign-in / private screens ------------------------------------------- */
 
-.centered {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--space-3);
-  min-height: 70vh;
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: var(--space-4);
-}
-
 /* An inline link inside a sentence cannot be 44px tall without wrecking the
    line, so grow its hit area instead and leave the layout alone. */
 .inline-tap {
@@ -724,48 +712,6 @@ textarea {
 
 /* Install and update banners ------------------------------------------ */
 
-.banner {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: var(--space-2) var(--space-4);
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-
-.update-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.install-bar {
-  position: sticky;
-  bottom: 0;
-  border-bottom: 0;
-  border-top: 1px solid var(--line);
-  padding-bottom: calc(var(--space-2) + var(--safe-bottom));
-}
-
-.install-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.install-row span {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--type-sm);
-}
-
-.install-row .close {
-  flex: none;
-  min-width: var(--tap);
-  color: var(--muted);
-}
-
 /* Per-step ingredient claims ------------------------------------------- */
 
 .claims {
@@ -1057,94 +1003,11 @@ textarea {
 
 /* Install page ----------------------------------------------------------- */
 
-.install-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding-top: calc(var(--safe-top) + var(--space-6));
-}
-
-.install-page h1 {
-  margin: 0;
-}
-
-.install-page p {
-  margin: 0;
-}
-
-.install-logo {
-  width: 88px;
-  height: 88px;
-}
-
-.segmented {
-  display: flex;
-  border: 1px solid var(--line);
-  border-radius: var(--corner-pill);
-  padding: 3px;
-  background: var(--surface);
-}
-
-.segmented button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-
-.segmented button[aria-selected='true'],
-.segmented button[aria-checked='true'] {
-  background: var(--fg);
-  color: var(--bg);
-  font-weight: 600;
-}
-
-.install-steps {
-  margin: 0;
-  padding-left: var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  font-size: var(--type-md);
-}
-
-div.install-steps {
-  padding-left: 0;
-  gap: var(--space-2);
-}
-
-.install-steps li::marker {
-  font-weight: 600;
-  color: var(--accent);
-}
-
 .button.big {
   width: 100%;
   min-height: 56px;
   font-size: var(--type-lg);
   flex: none;
-}
-
-.inline-icon {
-  width: 1.3em;
-  height: 1.3em;
-  vertical-align: -0.25em;
-  color: #0a84ff;
-}
-
-.install-done {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--corner-md);
-  background: var(--surface);
-}
-
-.install-done img {
-  flex: none;
-  border-radius: var(--corner-md);
 }
 
 /* Offline notice ----------------------------------------------------------- */
@@ -1174,31 +1037,6 @@ div.install-steps {
 
 .account {
   position: relative;
-}
-
-.account-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.4rem);
-  z-index: 20;
-  width: min(17rem, calc(100vw - 2rem));
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--corner-md);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
-}
-
-.account-menu p {
-  margin: 0;
-}
-
-.account-label {
-  font-weight: 600;
-  font-size: var(--type-sm);
 }
 
 .bar-links .link {
