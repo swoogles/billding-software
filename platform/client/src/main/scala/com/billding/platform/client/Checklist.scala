@@ -6,13 +6,14 @@ import org.scalajs.dom
 import scala.scalajs.js
 
 /** Things to tick off, under headings: a to-do list, a shopping list. A tap anywhere on a row
-  * ticks it (or unticks it); a ticked row is crossed out and dimmed. A row shows a name, an
+  * ticks it (or unticks it); a ticked row is crossed out and dimmed, and ticking it sends out a
+  * small [[Burst]] (only for the person who ticked it, not when the data changes). A row shows a name, an
   * optional line of detail and an optional [[Pill]], and, when the caller passes `onOpen`, a "⋯"
   * at its end that opens the row (usually into a [[Sheet]]) without ticking it. Rows are keyed by
   * `id`, so a change redraws only the rows that changed.
   *
   * Rows can also be swiped (off unless asked for): `swipeRight` and `swipeLeft` each name what a
-  * swipe that way does, say tick and delete. While a row is dragged sideways its action shows
+  * swipe that way does: `Swipe.tick` and `Swipe.remove(delete)`, usually. While a row is dragged sideways its action shows
   * under it in colour, and letting go past [[Swipe.Threshold]] of the row's width does it; less
   * springs back. Only sideways drags are taken (`touch-action: pan-y`), so the page still scrolls.
   *
@@ -26,7 +27,8 @@ import scala.scalajs.js
   */
 object Checklist:
   /** One thing on the list. `pillCls` adds classes to the pill (a colour per piece, say);
-    * `canOpen` false hides the "⋯" on just this row.
+    * `canOpen` false hides the "⋯" on just this row, and `canSwipeLeft` false leaves it without
+    * the left swipe.
     */
   final case class Row[Id](
     id: Id,
@@ -36,17 +38,22 @@ object Checklist:
     checked: Boolean = false,
     pillCls: String = "",
     canOpen: Boolean = true,
+    canSwipeLeft: Boolean = true,
   )
 
   /** Rows under one heading (or none). Groups are keyed by heading, so keep headings distinct. */
   final case class Group[Id](heading: Option[String], rows: List[Row[Id]])
 
-  /** What a swipe does: `label` (given whether the row is ticked) shows under the row while it's
-    * dragged, `danger` colours it as a delete rather than a tick.
+  /** What a swipe does: ticks the row as a tap would (`act` None) or something else. `label`
+    * (given whether the row is ticked) shows under the row while it's dragged, `danger` colours it
+    * as a delete rather than a tick.
     */
-  final case class Swipe[Id](act: Id => Unit, label: Boolean => String, danger: Boolean = false)
+  final case class Swipe[Id](act: Option[Id => Unit], label: Boolean => String, danger: Boolean = false)
 
   object Swipe:
+    def tick[Id]: Swipe[Id]                     = Swipe(None, checked => if checked then "Uncheck" else "✓ Check off")
+    def remove[Id](act: Id => Unit): Swipe[Id] = Swipe(Some(act), _ => "Remove", danger = true)
+
     /** How far, as a share of the row's width, a swipe must go to count. */
     val Threshold = 0.35
 
@@ -138,6 +145,11 @@ object Checklist:
   ):
     def swipes: Boolean = right.isDefined || left.isDefined
 
+    /** A tap or a swipe that ticks. The burst comes first: the change may move the row away. */
+    def tick(row: Row[Id], box: dom.Element): Unit =
+      if !row.checked then Burst.at(box)
+      onToggle(row.id)
+
   private def rows[Id](rs: Signal[List[Row[Id]]], how: How[Id]): HtmlElement =
     div(
       cls := "checklist-rows",
@@ -158,13 +170,16 @@ object Checklist:
           how.left.map(s => span(cls := "checklist-reveal-left", cls("checklist-reveal--danger") := s.danger, child.text <-- row.map(r => s.label(r.checked)))),
         ),
         slide,
-        onMountCallback(ctx => dragging(ctx.thisNode.ref, slide.ref, id, how)),
+        onMountCallback { ctx =>
+          val now = row.observe(using ctx.owner)
+          dragging(ctx.thisNode.ref, slide.ref, () => now.now(), how)
+        },
       )
 
   /** Follows one pointer across a row: sideways drags move it, letting go past the threshold
     * does the swipe's action, and the click that ends a drag doesn't tick the row.
     */
-  private def dragging[Id](rowEl: dom.html.Element, slide: dom.html.Element, id: Id, how: How[Id]): Unit =
+  private def dragging[Id](rowEl: dom.html.Element, slide: dom.html.Element, row: () => Row[Id], how: How[Id]): Unit =
     var pointer = Option.empty[Double]
     var startX  = 0.0
     var startY  = 0.0
@@ -172,6 +187,7 @@ object Checklist:
     var lastDx  = 0.0
     var swallow = false
     def width   = rowEl.getBoundingClientRect().width
+    def left    = how.left.filter(_ => row().canSwipeLeft)
     def place(dx: Double, animate: Boolean): Unit =
       slide.style.transition = if animate then "transform 160ms ease-out" else "none"
       slide.style.transform = if dx == 0 then "" else s"translateX(${dx}px)"
@@ -181,13 +197,16 @@ object Checklist:
         swallow = true
         js.timers.setTimeout(0) { swallow = false } // only the click this drag makes
         val w = width
-        Swipe.outcome(lastDx, w, how.right.isDefined, how.left.isDefined).filterNot(_ => cancelled) match
+        Swipe.outcome(lastDx, w, how.right.isDefined, left.isDefined).filterNot(_ => cancelled) match
           case Some(way) =>
             place(if way == Swipe.Way.Right then w else -w, animate = true)
             js.timers.setTimeout(160) {
-              (if way == Swipe.Way.Right then how.right else how.left).foreach(_.act(id))
               place(0, animate = false)
               rowEl.removeAttribute("data-armed")
+              (if way == Swipe.Way.Right then how.right else left).foreach(_.act match
+                case Some(act) => act(row().id)
+                case None      => how.tick(row(), rowEl.querySelector("input"))
+              )
             }
           case None =>
             place(0, animate = true)
@@ -211,9 +230,9 @@ object Checklist:
         if decided.contains(true) then
           e.preventDefault()
           val w = width
-          lastDx = Swipe.offset(dx, w, how.right.isDefined, how.left.isDefined)
+          lastDx = Swipe.offset(dx, w, how.right.isDefined, left.isDefined)
           place(lastDx, animate = false)
-          if Swipe.outcome(dx, w, how.right.isDefined, how.left.isDefined).isDefined then rowEl.setAttribute("data-armed", "")
+          if Swipe.outcome(dx, w, how.right.isDefined, left.isDefined).isDefined then rowEl.setAttribute("data-armed", "")
           else rowEl.removeAttribute("data-armed")
     )
     rowEl.addEventListener("pointerup", (e: dom.PointerEvent) => if pointer.contains(e.pointerId.toDouble) then end(cancelled = false))
@@ -222,12 +241,13 @@ object Checklist:
     rowEl.addEventListener("click", (e: dom.MouseEvent) => if swallow then { e.preventDefault(); e.stopPropagation() }, useCapture = true)
 
   private def rowContent[Id](id: Id, row: Signal[Row[Id]], how: How[Id]): Modifier[HtmlElement] =
-    import how.{onToggle, onOpen, openLabel}
+    import how.{onOpen, openLabel}
     List[Modifier[HtmlElement]](
       // The label is the tap target for ticking; the ⋯ sits beside it, outside, so it never ticks.
       label(
         cls := "checklist-check",
-        input(typ := "checkbox", checked <-- row.map(_.checked), onClick --> (_ => onToggle(id))),
+        input(typ := "checkbox", checked <-- row.map(_.checked),
+          inContext(box => onClick.compose(_.sample(row)) --> (r => how.tick(r, box.ref)))),
         span(
           cls := "checklist-text",
           span(cls := "checklist-name", child.text <-- row.map(_.name)),

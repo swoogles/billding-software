@@ -79,6 +79,9 @@ final class SwipeAway(onAway: () => Unit, locked: Signal[Boolean] = Val(false)) 
   * element has to be positioned (`position: relative`), as a card is.
   *
   * {{{ div(cls := "card", Burst(voted.signal.map(if _ then Some(Burst.Warm) else None)), …) }}}
+  *
+  * `Burst.at(element)` sends out just the dots, from where the element is now: for one that's
+  * clipped by its parent, or about to leave the page (call it before the change that removes it).
   */
 object Burst:
   enum Tone:
@@ -95,3 +98,19 @@ object Burst:
         div(cls := "burst-dots", cls("burst-dots--grey") := t == Tone.Grey, aria.hidden := true, List.fill(6)(span()))
       )),
     )
+
+  /** Dots from the middle of `el`, on a layer over the page that takes no taps and clears itself. */
+  def at(el: dom.Element, tone: Tone = Tone.Warm): Unit =
+    if !dom.window.matchMedia("(prefers-reduced-motion: reduce)").matches then
+      val box  = el.getBoundingClientRect()
+      val dots = dom.document.createElement("div").asInstanceOf[dom.html.Element]
+      dots.className = if tone == Tone.Grey then "burst-dots burst-dots--page burst-dots--grey" else "burst-dots burst-dots--page"
+      dots.setAttribute("aria-hidden", "true")
+      dots.style.left = s"${box.left + box.width / 2}px"
+      dots.style.top = s"${box.top + box.height / 2}px"
+      (1 to 6).foreach(_ => dots.appendChild(dom.document.createElement("span")))
+      dom.document.body.appendChild(dots)
+      js.timers.setTimeout(DotsMs)(dots.remove()): Unit
+
+  /** How long the dots fly (platform.css's `burst-dot`). */
+  private val DotsMs = 500

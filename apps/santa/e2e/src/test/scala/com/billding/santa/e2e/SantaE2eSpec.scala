@@ -96,8 +96,10 @@ object SantaE2eSpec extends ZIOSpecDefault:
               // Whoever has Ana sees her list (its link tappable) and marks the gift bought, after confirming.
               var linkOk = false
               var cancelledKept = false
+              var boughtBurst = false
               val giver = people.map(_._1).filter(_ != "Ana").find { n =>
                 val p = as(browser, emailOf(n)).newPage()
+                Chromium.countBursts(p)
                 p.navigate(base)
                 p.locator(".recipient-name").waitFor()
                 val mine = p.locator(".recipient-name").textContent() == "Ana"
@@ -110,15 +112,16 @@ object SantaE2eSpec extends ZIOSpecDefault:
                   p.getByText("I bought it").click()
                   asked = answer(p, yes = false) :: asked
                   p.waitForTimeout(300)
-                  cancelledKept = p.getByText("I bought it").isVisible && asked.exists(_.contains("Mark your gift for Ana as bought?"))
+                  cancelledKept = Chromium.bursts(p) == 0 && p.getByText("I bought it").isVisible && asked.exists(_.contains("Mark your gift for Ana as bought?"))
                   p.getByText("I bought it").click()
                   answer(p, yes = true)
                   p.getByText("✓ Bought (undo)").waitFor()
                   p.getByText("1 of 4 wish lists in · 1 of 4 gifts bought", new Page.GetByTextOptions().setExact(false)).waitFor()
+                  boughtBurst = Chromium.bursts(p) == 1
                   Chromium.shot(p, "giver.png")
                 mine
               }
-              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept, anaFlowOk)
+              (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept && boughtBurst, anaFlowOk)
             }
           }
           (hiddenAtFirst, practicePairs, anaGivesTo, giver, neverPairs, seasonShown, linkOk, cancelledKept, anaFlowOk) = result

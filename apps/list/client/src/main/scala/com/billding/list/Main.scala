@@ -650,8 +650,8 @@ object Main:
           openLabel = "Edit",
           ticked = if k == Kind.Todo then Checklist.Ticked.Folded else Checklist.Ticked.InPlace,
           foldedLabel = "Done",
-          swipeRight = Some(Checklist.Swipe(toggle, checked => if checked then "Uncheck" else "✓ Check off")),
-          swipeLeft = Some(Checklist.Swipe(remove, _ => "Remove", danger = true)),
+          swipeRight = Some(Checklist.Swipe.tick),
+          swipeLeft = Some(Checklist.Swipe.remove(remove)),
         )
       ),
       child.maybe <-- view.map(_.filter(_.checked > 0).map(v => (v.list.kind, v.checked))).distinct.map(_.map { (k, n) =>

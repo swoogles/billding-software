@@ -52,6 +52,26 @@ object Chromium:
     if cookies.nonEmpty then context.addCookies(cookies.asJava)
     context
 
+  /** Counts the page's `Burst.at` celebrations from its next load on; read with [[bursts]]. */
+  def countBursts(page: Page): Unit =
+    page.addInitScript(
+      "window.__bursts = 0; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {" +
+        " if (n.classList && n.classList.contains('burst-dots--page')) window.__bursts++ })))" +
+        ".observe(document, { childList: true, subtree: true })"
+    ): Unit
+
+  def bursts(page: Page): Int = page.evaluate("window.__bursts").toString.toInt
+
+  /** Drags `el` sideways by `share` of its width (negative for left) and lets go. */
+  def swipe(page: Page, el: com.microsoft.playwright.Locator, share: Double): Unit =
+    val box = el.boundingBox()
+    val y   = box.y + box.height / 2
+    val x0  = box.x + box.width / 2
+    page.mouse().move(x0, y)
+    page.mouse().down()
+    (1 to 10).foreach(i => page.mouse().move(x0 + share * box.width * i / 10, y))
+    page.mouse().up()
+
   /** A screenshot in the e2e project's `screenshots/`. */
   def shot(page: Page, name: String, fullPage: Boolean = true): Unit =
     val dir = Paths.get("screenshots")

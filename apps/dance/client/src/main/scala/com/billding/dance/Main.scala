@@ -825,9 +825,10 @@ object Main:
       */
     private def mayEdit(list: TodoList, t: Todo): Boolean = t.piece.fold(list.leads == PieceLeader.all)(list.leads)
 
-    private def todoRow(key: TodoKey, text: String, done: Boolean, piece: Option[String], canOpen: Boolean): Checklist.Row[TodoKey] =
+    private def todoRow(key: TodoKey, text: String, done: Boolean, piece: Option[String], mayRemove: Boolean): Checklist.Row[TodoKey] =
       val p = piece.flatMap(Butte.piece)
-      Checklist.Row(key, text, pill = p.map(_.name), checked = done, pillCls = p.fold("")(p => s"piece-tag piece-${p.id}"), canOpen = canOpen)
+      Checklist.Row(key, text, pill = p.map(_.name), checked = done, pillCls = p.fold("")(p => s"piece-tag piece-${p.id}"),
+        canOpen = mayRemove, canSwipeLeft = mayRemove)
 
     private def todos: HtmlElement =
       div(
@@ -849,6 +850,11 @@ object Main:
           onOpen = Some(key => opened.set(Some(key))),
           ticked = Checklist.Ticked.Folded,
           openLabel = "Edit or remove",
+          swipeRight = Some(Checklist.Swipe.tick),
+          swipeLeft = Some(Checklist.Swipe.remove {
+            case TodoKey.Posted(id) => todoList.now().flatMap(_.toOption).flatMap(_.todos.find(_.id == id)).foreach(removePosted)
+            case TodoKey.Own(id)    => saved.now().own.find(_.id == id).foreach(removeOwn)
+          }),
         ),
         todoSheet,
       )
@@ -917,8 +923,10 @@ object Main:
 
     /** Gone at once, for everyone; Undo puts it back where it was. */
     private def removePosted(t: Todo): Unit =
+      val before = todoList.now()
+      todoList.set(before.map(_.map(l => l.copy(todos = l.todos.filterNot(_.id == t.id)))))
       Http.remove(s"/api/todos/${t.id}").foreach {
-        case Left(err) => todoNotice.fail(err)
+        case Left(err) => todoNotice.fail(err); todoList.set(before)
         case Right(_) =>
           todoNotice.clear(); loadTodos()
           Undo.offer("To-do removed") {

@@ -95,7 +95,7 @@ object HomePage:
           if !open then Text.muted(if d.bought then "You bought it." else "Not marked bought.")
           else Actions(Button(cls("primary") <-- bought.signal.map(!_),
               child.text <-- bought.signal.map(if _ then "✓ Bought (undo)" else "I bought it"),
-              onClick --> { _ =>
+              inContext(button => onClick --> { _ =>
                 val next = !bought.now()
                 // A deliberate tap only: the board shows everyone who has bought.
                 val question =
@@ -105,9 +105,11 @@ object HomePage:
                   bought.set(next)
                   Http.put[Ok](s"/api/draws/${d.id}/bought", SaveBought(next).toJson).foreach {
                     case Left(err) => bought.set(!next); notice.fail(err)
-                    case Right(_)  => notice.clear(); refreshBoards()
+                    case Right(_)  =>
+                      if next then Burst.at(button.ref)
+                      notice.clear(); refreshBoards()
                   }
-              },
+              }),
             ),
           ),
         )
@@ -128,7 +130,7 @@ object HomePage:
     val draft   = Var(saved.now())
     val editing = Var(false)
     val saving  = Var(false)
-    def save(): Unit =
+    def save(button: dom.Element): Unit =
       if draft.now().trim == saved.now().trim then { editing.set(false); notice.clear() }
       else
         val question =
@@ -143,6 +145,7 @@ object HomePage:
             r match
               case Left(err) => notice.fail(err)
               case Right(result) =>
+                if !clearing then Burst.at(button)
                 saved.set(draft.now())
                 editing.set(false)
                 notice.ok(if result.santaTold then "Saved. Your Santa has been emailed." else "Saved. Your Santa can see it now.")
@@ -168,7 +171,7 @@ object HomePage:
             Text.muted("Only your Santa sees this (and the organizer, who can fill it in for you). A few ideas, sizes, links: whatever helps."),
             textArea(idAttr := s"wishes-${d.id}", aria.label := "Your wish list", controlled(value <-- draft, onInput.mapToValue --> draft)),
             Actions(Button.primary(disabled <-- saving,
-                child.text <-- saving.signal.map(if _ then "Saving…" else "Save"), onClick --> (_ => save())),
+                child.text <-- saving.signal.map(if _ then "Saving…" else "Save"), inContext(b => onClick --> (_ => save(b.ref)))),
               Button("Cancel", onClick --> { _ => draft.set(saved.now()); editing.set(false) }),
             ),
           )

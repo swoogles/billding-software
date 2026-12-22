@@ -60,6 +60,57 @@ object DanceE2eSpec extends ZIOSpecDefault:
         yield assertTrue(seen == (1, 1), sheet._2.contains("\"Cue "))
       }
     } @@ withDb,
+    test("to-dos swipe: right ticks (with a burst, though the row folds away), left removes only what's theirs to remove") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(DanceApp.Schema)
+          routes <- Api.routes(ds)
+          base   <- LocalServer.serve(routes)
+          seen   <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              def json(body: String) = com.microsoft.playwright.options.RequestOptions.create().setHeader("Content-Type", "application/json").setData(body)
+              def saved(r: com.microsoft.playwright.APIResponse) = if !r.ok then throw RuntimeException(s"${r.status} ${r.url}: ${r.text}")
+              val leader = Chromium.phone(browser, Some("bill@example.com"), admin = true)
+              List("Bring knee pads", "Learn the bridge").foreach(t => saved(leader.request().post(s"$base/api/todos", json(TodoForm(t, Some(Butte.Disco)).toJson))))
+              val dancer = Chromium.phone(browser, Some("ana@example.com"))
+              saved(dancer.request().put(s"$base/api/me", json(Prefs(own = List(OwnTodo("a", "Buy skates")), chosen = true).toJson)))
+              def open(context: com.microsoft.playwright.BrowserContext) =
+                val page = context.newPage()
+                page.setDefaultTimeout(8000)
+                Chromium.countBursts(page)
+                page.navigate(base)
+                row(page, "knee pads").waitFor()
+                page.waitForTimeout(300)
+                page
+              def row(page: Page, text: String) = page.locator(".checklist-row", new Page.LocatorOptions().setHasText(text))
+              val gone = new com.microsoft.playwright.Locator.WaitForOptions().setState(com.microsoft.playwright.options.WaitForSelectorState.DETACHED)
+
+              val ana = open(dancer)
+              row(ana, "Buy skates").scrollIntoViewIfNeeded()
+              Chromium.swipe(ana, row(ana, "knee pads"), -0.6)
+              ana.waitForTimeout(500)
+              val kept = row(ana, "knee pads").count()
+              Chromium.swipe(ana, row(ana, "knee pads"), 0.6)
+              ana.getByText("Completed (1)").waitFor()
+              Chromium.shot(ana, "todo-burst.png", fullPage = false)
+              val burst = Chromium.bursts(ana)
+              Chromium.swipe(ana, row(ana, "Buy skates"), -0.6)
+              row(ana, "Buy skates").waitFor(gone)
+              ana.locator(".undo-button").click()
+              row(ana, "Buy skates").waitFor()
+
+              val bill = open(leader)
+              row(bill, "bridge").scrollIntoViewIfNeeded()
+              Chromium.swipe(bill, row(bill, "bridge"), -0.6)
+              row(bill, "bridge").waitFor(gone)
+              bill.locator(".undo-button").click()
+              row(bill, "bridge").waitFor()
+              (kept, burst, Chromium.bursts(bill))
+            }
+          }
+        yield assertTrue(seen == (1, 1, 0))
+      }
+    } @@ withDb,
     test("songs phones kept before KeptFiles are still found") {
       ZIO.scoped {
         for

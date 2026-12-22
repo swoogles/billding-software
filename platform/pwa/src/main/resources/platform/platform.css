@@ -199,6 +199,8 @@ dialog.dialog .actions { justify-content: flex-end; margin: var(--space-4) 0 0; 
 .burst { animation: burst 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); z-index: 10; }
 @keyframes burst { 0%, 100% { transform: none; } 15% { transform: scale(1.03); } 30% { transform: scale(0.98); } 50% { transform: scale(1.02); } 70% { transform: scale(0.995); } }
 .burst-dots { --dot-1: #f87171; --dot-2: #fb923c; --dot-3: #fbbf24; position: absolute; inset: 0; z-index: 100; pointer-events: none; }
+/* Burst.at: a point on the page rather than a layer over an element. */
+.burst-dots--page { position: fixed; inset: auto; scale: 1.5; }
 .burst-dots--grey { --dot-1: #94a3b8; --dot-2: #64748b; --dot-3: #475569; }
 .burst-dots span { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; border-radius: 50%; animation: burst-dot 0.5s ease-out forwards; }
 @keyframes burst-dot { from { transform: none; } to { opacity: 0; transform: var(--to) scale(0); } }

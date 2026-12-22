@@ -505,6 +505,102 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield result
       }
     } @@ withDb,
+    test("checking off bursts, by tap, swipe or keyboard; unchecking, loading and someone else's check don't") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              Chromium.countBursts(page)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              def row(p: Page, name: String) = p.locator(".checklist-row", new Page.LocatorOptions().setHasText(name))
+              def ticked(p: Page, name: String, on: Boolean = true) =
+                row(p, name).and(p.locator(if on then ".checklist-row--checked" else ".checklist-row:not(.checklist-row--checked)")).waitFor()
+              val field = page.getByLabel("Add items")
+              field.fill("milk, eggs, bread, apples")
+              field.press("Enter")
+              page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Dairy")).waitFor()
+              page.waitForTimeout(400)
+
+              // The dots start at the checkbox, over the page, and are gone soon after.
+              val box = row(page, "milk").locator("input").boundingBox()
+              row(page, "milk").locator("input").click()
+              val dots = page.locator(".burst-dots--page").boundingBox()
+              page.waitForTimeout(120)
+              shot(page, "burst-tap.png")
+              ticked(page, "milk")
+              val tap = Chromium.bursts(page)
+              page.waitForTimeout(600)
+              val left = page.locator(".burst-dots--page").count()
+              row(page, "milk").locator("input").click()
+              ticked(page, "milk", on = false)
+              val untap = Chromium.bursts(page)
+
+              Chromium.swipe(page, row(page, "eggs"), 0.5)
+              ticked(page, "eggs")
+              val swiped = Chromium.bursts(page)
+              Chromium.swipe(page, row(page, "eggs"), 0.5)
+              ticked(page, "eggs", on = false)
+              row(page, "bread").locator("input").focus()
+              page.keyboard().press("Space")
+              ticked(page, "bread")
+              val keyed = Chromium.bursts(page)
+
+              // Someone else's check arrives live, then a fresh load: no bursts.
+              val bill = Chromium.phone(browser, Some("bill@example.com")).newPage()
+              bill.setDefaultTimeout(8000)
+              bill.navigate(base)
+              row(bill, "apples").locator("input").click()
+              ticked(page, "apples")
+              val live = Chromium.bursts(page)
+              page.reload()
+              ticked(page, "apples")
+              val loaded = Chromium.bursts(page)
+
+              page.emulateMedia(new Page.EmulateMediaOptions().setReducedMotion(com.microsoft.playwright.options.ReducedMotion.REDUCE))
+              row(page, "milk").locator("input").click()
+              ticked(page, "milk")
+              val still = Chromium.bursts(page)
+              assertTrue(
+                math.abs(dots.x - (box.x + box.width / 2)) < 2, math.abs(dots.y - (box.y + box.height / 2)) < 2, left == 0,
+                tap == 1, untap == 1, swiped == 2, keyed == 3, live == 3, loaded == 0, still == 0,
+              )
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
+    test("a failed request updates the app only when a newer release is out, not while the first one is being saved") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          seen   <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              /** Whether the page says it's updating, with a worker installing (over an `active` one or not). */
+              def updating(active: String): Boolean =
+                val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+                page.setDefaultTimeout(8000)
+                page.addInitScript(
+                  s"const reg = { installing: new EventTarget(), waiting: null, active: $active, addEventListener() {}, update: () => Promise.resolve() };" +
+                    " navigator.serviceWorker.register = () => Promise.resolve(reg)"
+                )
+                page.navigate(base)
+                page.getByText("Nothing on Groceries yet").waitFor()
+                page.evaluate("fetch('/api/no-such-thing').then(() => new Promise(done => setTimeout(done, 200)))")
+                page.locator(".pwa-catching-up").count() > 0
+              (updating("null"), updating("{}"))
+            }
+          }
+        yield assertTrue(seen == (false, true))
+      }
+    } @@ withDb,
     test("an add from outside the page (a Shortcut, Feasts, Claude) shows up live, without a reload") {
       ZIO.scoped {
         for
