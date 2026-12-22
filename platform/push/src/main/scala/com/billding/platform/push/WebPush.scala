@@ -1,5 +1,6 @@
 package com.billding.platform.push
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
@@ -10,7 +11,7 @@ import java.security.spec.{ECGenParameterSpec, PKCS8EncodedKeySpec}
 import java.time.Instant
 import java.util.Base64
 import javax.sql.DataSource
-import scala.util.{Try, Using}
+import scala.util.Try
 import zio.*
 
 /** Payload-free Web Push (VAPID). The request carries no body, so nothing about the person
@@ -80,12 +81,7 @@ object WebPush:
     * and new ones made, logged as a warning; otherwise that fails.
     */
   def load(ds: DataSource, app: String, vault: Vault, subject: String, replaceUnreadable: Boolean = false): Task[WebPush] =
-    Sql(ds, app).tx("push-keys") { c =>
-      def run[A](sql: String, args: Any*)(f: java.sql.PreparedStatement => A): A =
-        Using.resource(c.prepareStatement(sql)) { p =>
-          args.zipWithIndex.foreach((a, i) => p.setObject(i + 1, a))
-          f(p)
-        }
+    Sql(ds, app).transact("push-keys") {
       def insert(): Unit =
         val generator = KeyPairGenerator.getInstance("EC")
         generator.initialize(ECGenParameterSpec("secp256r1"))
@@ -93,18 +89,16 @@ object WebPush:
         val point = pair.getPublic.asInstanceOf[ECPublicKey].getW
         def coordinate(n: java.math.BigInteger) = (new Array[Byte](32) ++ n.toByteArray).takeRight(32)
         val raw = Array[Byte](4) ++ coordinate(point.getAffineX) ++ coordinate(point.getAffineY)
-        run("INSERT INTO push_key VALUES(true,?,?) ON CONFLICT DO NOTHING", raw, vault.seal("vapid", pair.getPrivate.getEncoded))(_.executeUpdate())
+        val locked = vault.seal("vapid", pair.getPrivate.getEncoded)
+        sql"INSERT INTO push_key (singleton, public_key, private_key) VALUES (true, $raw, $locked) ON CONFLICT DO NOTHING".update.run(): Unit
       def read(): (Array[Byte], Try[Array[Byte]]) =
-        run("SELECT public_key,private_key FROM push_key") { p =>
-          val rs = p.executeQuery()
-          rs.next()
-          (rs.getBytes(1), Try(vault.open("vapid", rs.getBytes(2))))
-        }
+        val (public, locked) = sql"SELECT public_key, private_key FROM push_key".query[(Array[Byte], Array[Byte])].run().head
+        (public, Try(vault.open("vapid", locked)))
       insert()
       val first = read()
       val replaced = first._2.isFailure && replaceUnreadable
       if replaced then
-        run("DELETE FROM push_key")(_.executeUpdate())
+        sql"DELETE FROM push_key".update.run()
         insert()
       val (public, opened) = if replaced then read() else first
       (new WebPush(encode(public), KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(opened.get)), subject), replaced)
