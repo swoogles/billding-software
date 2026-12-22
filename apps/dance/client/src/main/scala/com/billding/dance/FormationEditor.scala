@@ -4,6 +4,7 @@ import com.billding.platform.text.*
 import com.billding.platform.client.{LongPress, Storage}
 
 import com.billding.platform.client.{Button, History, Http, Later, Nearest, Sheet, Strip, Text, Toast, Trackpad}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -415,7 +416,7 @@ object FormationEditor:
     /** One chip per group, to pick or unpick a whole group in one tap. None with a single group. */
     def groupChips(empty: Signal[Boolean]): Modifier[HtmlElement] =
       val order = Groups.order(start.teams)
-      Option.when(order.size > 1)(div(cls := "editor-pick-groups", cls("invisible") <-- empty, span("Pick"),
+      Option.when(order.size > 1)(div(cls := "editor-pick-groups", cls(tw"invisible") <-- empty, span("Pick"),
         order.zipWithIndex.map { (g, i) =>
           val members = start.teams(g).sorted.map(_.toString)
           val in      = picked.signal.map(p => members.count(p.contains))
@@ -528,12 +529,12 @@ object FormationEditor:
           span(cls := "editor-status", child.text <-- status.signal)),
         Button.primary(cls := "small", "Done", onClick --> (_ => close()))),
       strip,
-      div(cls := "editor-subs", cls("invisible") <-- empty, subStrip,
+      div(cls := "editor-subs", cls(tw"invisible") <-- empty, subStrip,
         button(typ := "button", cls := "strip-card empty editor-add", aria.label := "Add a formation later in this section",
           span(cls := "strip-plus", "+"), onClick --> (_ => addPart()))),
       div(cls := "editor-stage-row", stageWrap, side),
       groupChips(empty),
-      div(cls := "editor-counts", cls("invisible") <-- empty,
+      div(cls := "editor-counts", cls(tw"invisible") <-- empty,
         child <-- part.signal.combineWith(section, settings.signal.map(_.songTimes)).map((p, s, t) => (p, s.map(_.parts.map(_.at)), t)).distinct.map {
           case (0, _, _) => span(cls := "editor-counts-row", span("Walk in"), walk, span("counts"))
           case (p, ats, times) =>

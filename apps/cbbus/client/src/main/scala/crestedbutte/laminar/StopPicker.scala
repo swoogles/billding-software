@@ -93,7 +93,7 @@ object StopPicker {
           Button.quiet("Change", cls := tw"min-h-11", onClick --> Observer { _ => origin.set(None); query.set(""); notice.set("") }))
         case None => div(
           div(cls := tw"flex flex-wrap items-center gap-x-4",
-            Button.quiet("Use my location", cls := tw"min-h-11 font-semibold", disabled <-- finding.signal,
+            Button.quiet("Use my location", cls := tw"min-h-11 font-semibold!", disabled <-- finding.signal,
               onClick --> Observer { _ => findStop() }),
             a(href := BusLocation.settings, cls := tw"text-sm", "Share with agents")),
           Text.hint(cls := tw"mb-3!", "Nearest stop lookup stays on this device. Tap ☆ to keep a favorite."))

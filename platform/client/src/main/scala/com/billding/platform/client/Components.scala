@@ -69,6 +69,27 @@ object Field:
       if hint.nonEmpty then p(cls := "hint", hint) else emptyNode,
     )
 
+/** A button that picks files, handed over as soon as they're chosen (the same one can be chosen again).
+  *
+  * {{{ FileButton("Choose a PDF", "application/pdf")(files => files.headOption.foreach(choose)) }}}
+  */
+object FileButton:
+  def apply(label: Modifier[HtmlElement], types: String, disabled: Signal[Boolean] = Val(false), multiple: Boolean = false,
+      mods: Modifier[HtmlElement]*)(onPick: List[dom.File] => Unit): HtmlElement =
+    com.raquo.laminar.api.L.label(
+      cls := "button file-button",
+      cls("disabled") <-- disabled,
+      label,
+      input(typ := "file", accept := types, com.raquo.laminar.api.L.multiple := multiple, com.raquo.laminar.api.L.disabled <-- disabled,
+        inContext(el => onChange.mapToFiles --> { files => el.ref.value = ""; if files.nonEmpty then onPick(files) })),
+      mods,
+    )
+
+/** How far along something is, from 0 to 1. */
+object Progress:
+  def apply(done: Signal[Double], label: String): HtmlElement =
+    progressTag(aria.label := label, maxAttr := "1", htmlAttr("value", com.raquo.laminar.codecs.StringAsIsCodec) <-- done.map(_.toString))
+
 /** One on/off choice, as a switch: the label (and a hint under it) on the left, the switch on the
   * right, and a tap anywhere on the row flips it. [[Settings.toggle]] is this.
   *

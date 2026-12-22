@@ -102,9 +102,9 @@ object TripView:
         div(
           cls := tw"mt-3 text-center",
           Menu("Add another ride", open, ends.map(_.toSeq.flatMap((first, last) => Seq(
-            Menu.Item("→", s"Continue from last stop, ${last.end.l.name}", () => pick(Some(last.end.l))),
-            Menu.Item("↩", s"Return to start, ${first.start.l.name}", () => trip.addReturn()),
-            Menu.Item("+", "New ride from somewhere else", () => pick(None)),
+            Menu.Item("→", "Continue from last stop", () => pick(Some(last.end.l)), s"From ${last.end.l.name}"),
+            Menu.Item("↩", "Return to start", () => trip.addReturn(), s"${last.end.l.name} → ${first.start.l.name}"),
+            Menu.Item("+", "New ride", () => pick(None), "Pick a new starting point"),
           )))),
           Button("Add another ride", cls := "floating-center-button", onClick --> { _ => open.set(true); trip.locked.set(false) }),
         )

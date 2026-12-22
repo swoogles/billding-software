@@ -204,11 +204,8 @@ object Main:
         textArea(rows := 3, placeholder := "A note for the display", maxLength := Lineup.MaxMessage,
           controlled(value <-- message, onInput.mapToValue --> message)),
         div(cls := "row",
-          label(cls := "button",
-            child.text <-- photo.signal.map(p => if p.isDefined then "Change photo" else "Add a photo"),
-            input(typ := "file", accept := "image/*", display := "none",
-              onChange.mapToFiles --> (files => files.headOption.foreach(choose))),
-          ),
+          FileButton(child.text <-- photo.signal.map(p => if p.isDefined then "Change photo" else "Add a photo"), "image/*")(
+            _.headOption.foreach(choose)),
           child.maybe <-- photo.signal.map(_.map(_ => Button.quiet("Remove photo", onClick --> (_ => photo.set(None))))),
           button(typ := "submit", cls := "button primary", disabled <-- sending.signal, "Send to the display"),
         ),

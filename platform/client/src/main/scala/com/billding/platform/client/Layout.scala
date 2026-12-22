@@ -44,12 +44,14 @@ object Sheet:
   * }}}
   */
 object Menu:
-  final case class Item(icon: String, label: String, onTap: () => Unit)
+  /** `detail` is a quieter line under the label. */
+  final case class Item(icon: String, label: String, onTap: () => Unit, detail: String = "")
 
   def apply(title: String, open: Var[Boolean], items: Signal[Seq[Item]]): HtmlElement =
     Sheet(title, open.signal, () => open.set(false),
       children <-- items.map(_.map(i =>
-        button(typ := "button", cls := "menu-item", span(cls := "menu-icon", aria.hidden := true, i.icon), i.label,
+        button(typ := "button", cls := "menu-item", span(cls := "menu-icon", aria.hidden := true, i.icon),
+          span(cls := "toggle-text", span(i.label), if i.detail.nonEmpty then span(cls := "hint", i.detail) else emptyNode),
           onClick --> { _ => open.set(false); i.onTap() })
       )))
 

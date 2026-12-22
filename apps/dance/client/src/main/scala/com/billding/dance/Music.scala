@@ -3,7 +3,8 @@ package com.billding.dance
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{Button, Field, Http, KeptFiles, Later, MediaKeys, NewId, Router, ShareApp, Sheet, SignIn, Text, Undo, WakeLock}
+import com.billding.platform.client.{Button, Field, Http, KeptFiles, FileButton, Later, MediaKeys, Menu, NewId, Progress, Router, ShareApp, SignIn, Text, Undo, WakeLock}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -266,22 +267,22 @@ private[dance] object Music:
       position.signal.combineWith(sheet, tapped.signal).map((t, s, tp) => s.active(t, tp, s.leadIn).map(_.id)).distinct
 
     div(
-      cls := "music",
+      cls := tw"pb-40", // clear of the play bar
       // Someone who isn't in the remembered piece starts on one of theirs.
       pieces --> (ps => if ps.nonEmpty && !ps.exists(_.id == piece.now()) then switchTo(ps.head.id)),
       div(
-        cls := "music-head",
+        cls := "music-head", cls := tw"mb-3 flex items-center gap-2",
         Button.quiet("‹ Back", onClick --> (_ => close())),
         // The piece's name; with more than one piece to choose from, it opens the list.
         child <-- pieces.map(_.size > 1).distinct.map(choosing =>
-          if choosing then button(
-            typ := "button", cls := "music-title music-title-pick", aria.hasPopup := true,
-            child.text <-- piece.signal.map(pieceName), span(cls := "music-title-caret", aria.hidden := true, " ▾"),
+          if choosing then Button.quiet(
+            cls := "music-title-pick", cls := tw"min-h-11 min-w-0 flex-1 truncate text-base! font-bold! text-(--fg)! no-underline!", aria.hasPopup := true,
+            child.text <-- piece.signal.map(pieceName), span(aria.hidden := true, " ▾"),
             onClick --> (_ => picking.set(true)),
           )
-          else span(cls := "music-title", child.text <-- piece.signal.map(pieceName))
+          else span(cls := tw"min-w-0 flex-1 truncate text-center font-bold", child.text <-- piece.signal.map(pieceName))
         ),
-        span(cls := "music-head-end",
+        span(cls := tw"flex min-w-16 items-center justify-end gap-1",
           // Shares this piece's player, so a leader can send it straight to the group.
           ShareApp.link("Share a link to this music", s"${pieceName(piece.now())} music", shareUrl),
           child <-- canEdit.combineWith(song.signal).map {
@@ -291,31 +292,21 @@ private[dance] object Music:
           },
         ),
       ),
-      Sheet("Which piece?", picking.signal, () => picking.set(false),
-        div(cls := "music-piece-list",
-          children <-- pieces.map(_.map(p => button(
-            typ := "button", cls := s"music-piece piece-${p.id}",
-            cls("selected") <-- piece.signal.map(_ == p.id),
-            aria.current <-- piece.signal.map(id => if id == p.id then "true" else "false"),
-            span(cls := "music-piece-name", p.name),
-            span(cls := "hint", p.when),
-            onClick --> (_ => { picking.set(false); switchTo(p.id) }),
-          ))),
-        ),
-      ),
+      Menu("Which piece?", picking, pieces.combineWith(piece.signal).map((ps, on) =>
+        ps.map(p => Menu.Item(if p.id == on then "✓" else "", p.name, () => switchTo(p.id), p.when)))),
       child.maybe <-- problem.signal.map(_.map(m => Text.error(m))),
       child <-- song.signal.map {
         case Song.Loading   => Text.muted("Opening the song…")
         case Song.Fetching  => div(Text.muted("Getting the song… This happens once; after that it plays offline."),
                                  cueList(activeId, playable = false))
-        case Song.Missing   => div(cls := "music-empty",
+        case Song.Missing   => div(cls := tw"grid gap-3",
                                  child <-- canEdit.map(edit =>
-                                   if edit then div(cls := "music-empty",
+                                   if edit then div(cls := tw"grid justify-items-start gap-3",
                                      Text.hint("Upload this piece's song. Only people signed in to Move the Butte can play it, and it never shows up in their files."),
                                      uploader("Upload the song", primary = true))
                                    else Text.hint("A leader hasn't added this piece's song yet.")),
                                  cueList(activeId, playable = false))
-        case Song.SignedOut => div(cls := "music-empty",
+        case Song.SignedOut => div(cls := tw"grid gap-3",
                                  Text.hint("Sign in to play the music."),
                                  Button.link(SignIn.href, "Sign in"),
                                  cueList(activeId, playable = false))
@@ -332,7 +323,7 @@ private[dance] object Music:
 
   private def cueList(activeId: Signal[Option[String]], playable: Boolean): HtmlElement =
     div(
-      cls := "cues",
+      cls := tw"grid gap-2",
       child.maybe <-- sheet.combineWith(canEdit).map((s, edit) => Option.when(s.cues.isEmpty)(Text.hint(
         if edit then "No cues yet. Tap Edit cues, play the song, and tap Mark at each key spot."
         else "No cues yet. The leaders will mark the key spots."
@@ -340,12 +331,13 @@ private[dance] object Music:
       children <-- sheet.map(_.cues).split(_.id)((id, _, cue) =>
         button(
           typ := "button",
-          cls := "cue",
-          cls("active") <-- activeId.map(_.contains(id)),
+          cls := "card cue", cls := tw"mb-0! flex! min-h-17 items-center justify-between gap-4",
+          cls("on") <-- activeId.map(_.contains(id)),
+          cls(tw"border-(--accent)!") <-- activeId.map(_.contains(id)),
           disabled := !playable,
           onClick --> (_ => jumpTo(id)),
-          span(cls := "cue-name", child.text <-- cue.map(_.name)),
-          span(cls := "cue-time", child.text <-- cue.map(c => MinSec.format(c.at))),
+          span(cls := tw"text-xl font-bold", child.text <-- cue.map(_.name)),
+          span(cls := "muted", cls := tw"font-semibold tabular-nums", child.text <-- cue.map(c => MinSec.format(c.at))),
         )
       ),
     )
@@ -354,25 +346,25 @@ private[dance] object Music:
     def edit(id: String)(f: (CueSheet, Cue) => Cue): Unit =
       change(s => s.cues.find(_.id == id).fold(s)(c => s.withCue(f(s, c))))
     div(
-      cls := "cues editing",
-      Button.primary(cls := "cue-mark", "Mark here", onClick --> (_ => mark())),
+      cls := tw"grid gap-2",
+      Button.primary(cls := "cue-mark", cls := tw"min-h-14! w-full text-lg!", "Mark here", onClick --> (_ => mark())),
       children <-- sheet.map(_.cues).split(_.id)((id, _, cue) =>
         div(
-          cls := "cue-edit",
+          cls := tw"flex items-center gap-1",
           // Far from ▶ on the right, so it isn't hit by accident.
-          Button.quiet(cls := "cue-remove", aria.label := "Remove cue", "✕", onClick --> (_ => sheetNow.cues.find(_.id == id).foreach(remove))),
+          Button.quiet(cls := tw"min-h-11 px-2", aria.label := "Remove cue", "✕", onClick --> (_ => sheetNow.cues.find(_.id == id).foreach(remove))),
           input(
-            typ := "text", aria.label := "Cue name", maxLength := CueSheet.MaxName,
+            typ := "text", cls := tw"min-w-0 flex-1", aria.label := "Cue name", maxLength := CueSheet.MaxName,
             controlled(value <-- cue.map(_.name), onInput.mapToValue --> (v => edit(id)((_, c) => c.copy(name = v)))),
           ),
           Button(cls := "small", aria.label := "One count earlier", "−1", onClick --> (_ => edit(id)(_.nudge(_, -1)))),
-          span(cls := "cue-time", child.text <-- cue.map(c => MinSec.tenths(c.at))),
+          span(cls := "muted", cls := tw"font-semibold tabular-nums", child.text <-- cue.map(c => MinSec.tenths(c.at))),
           Button(cls := "small", aria.label := "One count later", "+1", onClick --> (_ => edit(id)(_.nudge(_, 1)))),
           Button(cls := "small", aria.label := "Play from this cue", "▶", onClick --> (_ => jumpTo(id))),
         )
       ),
       div(
-        cls := "music-settings",
+        cls := tw"mt-6 border-0 border-t border-(--line)",
         Field("Lead-in before a cue", select(
           controlled(
             value <-- sheet.map(_.leadIn.toString),
@@ -389,49 +381,37 @@ private[dance] object Music:
 
   /** For leaders: pick the song file and upload it. */
   private def uploader(label: String, primary: Boolean): HtmlElement =
-    htmlTag("label")(
-      cls := (if primary then "button primary" else "button"),
-      cls("disabled") <-- uploading.signal,
-      child.text <-- uploading.signal.map(if _ then "Uploading…" else label),
-      input(
-        typ := "file", accept := "audio/*,.mp3,.m4a", cls := "visually-hidden",
-        disabled <-- uploading.signal,
-        inContext(el => onChange --> { _ =>
-          val files = el.ref.files
-          if files != null && files.length > 0 then upload(files(0))
-          el.ref.value = ""
-        }),
-      ),
-    )
+    FileButton(child.text <-- uploading.signal.map(if _ then "Uploading…" else label), "audio/*,.mp3,.m4a", uploading.signal,
+      mods = cls("primary") := primary)(_.headOption.foreach(upload))
 
   private def playBar(activeId: Signal[Option[String]]): HtmlElement =
     val eight = () => 8 * sheetNow.beat
     div(
-      cls := "music-bar",
+      // Just above the bottom tabs, clear of their raised + button.
+      cls := tw"fixed inset-x-0 bottom-[calc(4.1rem+var(--safe-bottom))] z-20 border-0 border-t border-(--line) bg-(--surface) px-4 pt-2 pb-6",
       child <-- editing.signal.map(e =>
         if e then input(
-          typ := "range", aria.label := "Position in the song", minAttr := "0", stepAttr := "0.1",
+          typ := "range", cls := tw"mx-auto mb-2 block w-full max-w-136 accent-(--accent)", aria.label := "Position in the song", minAttr := "0", stepAttr := "0.1",
           maxAttr <-- duration.signal.map(_.toString),
           controlled(value <-- position.signal.map(_.toString), onInput.mapToValue --> (v => v.toDoubleOption.foreach(seek))),
         )
-        else div(cls := "music-progress",
-          div(cls := "music-progress-fill",
-            width <-- position.signal.combineWith(duration.signal).map((p, d) => if d > 0 then s"${100 * p / d}%" else "0%")))
+        else Progress(position.signal.combineWith(duration.signal).map((p, d) => if d > 0 then p / d else 0), "How far through the song")
+          .amend(cls := tw"mx-auto mb-2 max-w-136")
       ),
       div(
-        cls := "music-bar-row",
+        cls := tw"mx-auto flex max-w-136 items-center gap-2",
         div(
-          cls := "music-now",
-          span(cls := "music-time", child.text <-- position.signal.combineWith(duration.signal).map((p, d) =>
+          cls := tw"grid max-w-2/5 min-w-22",
+          span(cls := "hint", cls := tw"tabular-nums", child.text <-- position.signal.combineWith(duration.signal).map((p, d) =>
             s"${MinSec.format(p)} / ${MinSec.format(d)}")),
-          span(cls := "music-cue", child.text <-- activeId.combineWith(sheet).map((id, s) =>
+          span(cls := tw"truncate font-bold", child.text <-- activeId.combineWith(sheet).map((id, s) =>
             id.flatMap(i => s.cues.find(_.id == i)).fold("")(_.name))),
         ),
         child.maybe <-- editing.signal.map(e => Option.when(e)(
           Button(cls := "small", aria.label := "Back one eight", "−8", onClick --> (_ => seek(audio.currentTime - eight())))
         )),
-        button(
-          typ := "button", cls := "music-play",
+        Button.primary(
+          cls := "music-play", cls := tw"min-h-14! flex-1 text-xl!",
           child.text <-- playing.signal.map(if _ then "Pause" else "Play"),
           onClick --> (_ => toggle()),
         ),

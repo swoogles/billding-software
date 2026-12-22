@@ -3,7 +3,8 @@ package com.billding.dance
 import com.billding.platform.text.*
 import com.billding.platform.client.{Every, Storage}
 
-import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Dates, Field, HashTabs, Http, NewId, Notice, Pwa, Router, Settings, Share, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Dates, Field, FileButton, HashTabs, Http, Menu, NewId, Notice, Progress, Pwa, Router, Settings, Share, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -111,7 +112,7 @@ object Main:
         Butte.pieces.map { piece =>
           Settings.toggle(piece.name, chosen.map(_(piece.id)), on => perform(piece.id, on),
             if piece.style == piece.name then piece.when else s"${piece.style} · ${piece.when}")
-            .amend(cls := s"piece-toggle piece-${piece.id}")
+            .amend(cls := tw"border-0 border-t border-(--line) py-3 first-of-type:mt-3")
         },
         child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
           Text.hint("Sign in to keep your pieces on all your devices.")
@@ -122,17 +123,10 @@ object Main:
 
     /** Practice: the music player (cues to jump to) or the leaders' videos. */
     private def practiceSheet: HtmlElement =
-      def choice(icon: String, title: String, detail: String, part: Part) =
-        button(
-          typ := "button", cls := "practice-choice",
-          span(cls := "practice-icon", icon),
-          span(strong(title), span(cls := "hint", detail)),
-          onClick --> (_ => { practiceOpen.set(false); tabs.go(part) }),
-        )
-      Sheet("Practice", practiceOpen.signal, () => practiceOpen.set(false),
-        choice("🎵", "Music", "Jump to key spots in the song", Part.Music),
-        choice("🎬", "Videos", "The leaders' teaching videos", Part.Videos),
-      )
+      Menu("Practice", practiceOpen, Val(Seq(
+        Menu.Item("🎵", "Music", () => tabs.go(Part.Music), "Jump to key spots in the song"),
+        Menu.Item("🎬", "Videos", () => tabs.go(Part.Videos), "The leaders' teaching videos"),
+      )))
 
     /** A piece's name in its own color, the same everywhere on the page. */
     private def tag(p: Piece): HtmlElement = span(cls := s"pill piece-tag piece-${p.id}", p.name)
@@ -166,7 +160,6 @@ object Main:
         AppBar.compact("Move the Butte", settings),
         Every.mounted(30 * 1000)(now.set(js.Date.now())),
         mainTag(
-          cls := "butte",
           notice.view,
           child <-- tabs.signal.map {
             case Part.Home     => home
@@ -176,7 +169,7 @@ object Main:
               child <-- now.signal.combineWith(chosen).map((t, c) => pieceCards(t, c)),
               child.maybe <-- shown.map(ids => CalendarFeed.forPieces(ids).map(subscription)),
               schedule,
-              Text.muted(cls := "footer",
+              Text.muted(cls := tw"mt-8 text-center text-sm",
                 s"Updated ${long(Butte.updated)}. News lands in the WhatsApp group first; this page is the tidy version. ",
                 children <-- shown.map(c => Butte.links.filter(_.piece.forall(c)).map(l =>
                   span(a(href := l.url, target := "_blank", rel := "noopener", l.title), " "))),
@@ -211,7 +204,7 @@ object Main:
 
     /** Before someone has said which pieces they're in. */
     private def pickPrompt: HtmlElement =
-      Card(cls := "on pick-prompt",
+      Card(cls := "on",
         h3("Which pieces are you in?"),
         Text.muted("Pick yours and the page shows just their dates, videos and to-dos."),
         Actions(
@@ -225,7 +218,7 @@ object Main:
     private def countdown(t: Double): HtmlElement =
       countdownShow(t) match
         case None =>
-          div(cls := "hero", div(cls := "big", "That's a wrap"), div(cls := "sub", "Thanks for dancing."))
+          hero("That's a wrap", "Thanks for dancing.")
         case Some(show) =>
           val n = daysFrom(t, ms(show.start))
           val big = n match
@@ -233,11 +226,13 @@ object Main:
             case 1 => "Tomorrow"
             case _ => s"$n days"
           val what = if show.id == Butte.opening.id then "until opening night" else s"until the ${show.title.toLowerCase}"
-          div(cls := "hero",
-            div(cls := "big", big),
-            div(cls := "label", if n <= 1 then show.title else what),
-            div(cls := "sub", s"${day(ms(show.start))} · call ${time(ms(show.start))} · ${show.place.name}"),
-          )
+          hero(big, if n <= 1 then show.title else what,
+            s"${day(ms(show.start))} · call ${time(ms(show.start))} · ${show.place.name}")
+
+    private def hero(big: String, lines: String*): HtmlElement =
+      div(cls := tw"my-3 rounded-2xl bg-linear-135 from-[#6a35d9] to-[#e0457b] px-4 py-5 text-center text-white",
+        div(cls := tw"text-5xl leading-none font-extrabold tracking-tight", big),
+        lines.map(l => div(cls := tw"mt-1 text-sm", l)))
 
     // --- rehearsals left, per piece --------------------------------------------------------
 
@@ -246,18 +241,18 @@ object Main:
       val milestone = Butte.events.find(e => e.kind != Kind.Rehearsal && ms(e.start) > t)
       val pieces = Butte.pieces.filter(p => c(p.id))
       if pieces.isEmpty then emptyNode
-      else Card(cls := "pieces",
+      else Card(
         h3("Rehearsals left"),
         pieces.map { piece =>
           val left = Butte.events.filter(e => e.kind == Kind.Rehearsal && e.pieces(piece.id) && ms(e.end) > t)
           val before = milestone.filter(_ => left.nonEmpty).map(m =>
             s" · ${left.count(e => ms(e.start) < ms(m.start))} before the ${m.title.toLowerCase}")
-          div(cls := s"piece piece-${piece.id}",
-            div(cls := "count", left.size.toString),
-            div(strong(piece.name), Text.muted(piece.when + before.getOrElse(""))),
+          div(cls := s"piece-${piece.id}", cls := tw"flex items-center gap-3 border-0 border-t border-(--line) py-2 first-of-type:border-t-0",
+            div(cls := tw"min-w-9 text-center text-3xl font-extrabold text-(--piece)", left.size.toString),
+            div(strong(piece.name), Text.hint(piece.when + before.getOrElse(""))),
           )
         },
-        Text.muted(cls := "venue", "All at ",
+        Text.hint("All at ",
           a(href := Butte.Gunnison.mapUrl, target := "_blank", rel := "noopener", s"${Butte.Gunnison.name}, ${Butte.Gunnison.town}")),
       )
 
@@ -268,13 +263,13 @@ object Main:
         case None => emptyNode
         case Some(e) =>
           val on = ms(e.start) <= t
-          div(cls := "card on next",
-            div(cls := "eyebrow", if on then "Happening now" else s"Next up · ${relative(t, ms(e.start))}"),
+          Card(cls := "on",
+            div(cls := tw"text-sm font-bold text-(--accent)", if on then "Happening now" else s"Next up · ${relative(t, ms(e.start))}"),
             h3(e.title),
-            p(s"${day(ms(e.start))} · ${hours(e)}"),
+            div(s"${day(ms(e.start))} · ${hours(e)}"),
             a(href := e.place.mapUrl, target := "_blank", rel := "noopener", s"${e.place.name}, ${e.place.town}"),
             Option.when(e.note.nonEmpty)(Text.muted(e.note)),
-            Option.unless(on)(div(Button.quiet("Add to calendar", cls := "calendar-link", onClick --> (_ => calendarEvent.set(Some(e)))))),
+            Option.unless(on)(div(Button.quiet("Add to calendar", cls := tw"min-h-11", onClick --> (_ => calendarEvent.set(Some(e)))))),
           )
 
     private val calendarEvent = Var(Option.empty[Event])
@@ -310,15 +305,15 @@ object Main:
       val url = dom.window.location.origin + feed.path
       Http.get[Set[String]](googlePath).foreach(result => google.set(result.exists(_(feed.file))))
       def copyLink(): Unit = Share.copyOrShow(url, "Copy this calendar link").foreach(copied.set)
-      div(cls := "subscription",
-        Button(title, cls := "subscribe", onClick --> (_ => { copied.set(false); open.set(true) })),
+      div(
+        Button(title, cls := tw"w-full", onClick --> (_ => { copied.set(false); open.set(true) })),
         Sheet(title, open.signal, () => open.set(false),
           strong(feed.label),
           Text.hint("Includes rehearsals, showings and show calls. Changes appear when your calendar refreshes."),
-          div(cls := "create-choices",
+          div(cls := tw"my-4 grid gap-2",
             child.maybe <-- google.signal.map(enabled => Option.when(enabled)(
               form(htmlAttr("method", StringAsIsCodec) := "post", htmlAttr("action", StringAsIsCodec) := s"$googlePath/${feed.file}",
-                button(typ := "submit", cls := "button", "Subscribe with Google")),
+                button(typ := "submit", cls := "button", cls := tw"w-full", "Subscribe with Google")),
             )),
             Button.link(s"webcal://${dom.window.location.host}${feed.path}", "Open Apple Calendar"),
             Button(aria.live := "polite", child.text <-- copied.signal.map(if _ then "Link copied" else "Copy calendar link"),
@@ -341,9 +336,9 @@ object Main:
           val listed = if past then mine else coming
           div(
             listed.groupBy(e => month(ms(e.start))).toList.sortBy((_, es) => es.head.start).map { (m, es) =>
-              div(cls := "month",
-                h3(m),
-                ul(cls := "events", es.map(e => eventRow(t, e, ms(e.end) <= t))),
+              div(
+                h2(m),
+                ul(cls := "list", es.map(e => eventRow(t, e, ms(e.end) <= t))),
               )
             },
             if done.nonEmpty then
@@ -360,18 +355,18 @@ object Main:
       val title = pieces match
         case piece :: Nil if e.title == s"${piece.name} rehearsal" => None
         case _ => Some(e.title)
-      li(cls := s"event ${e.kind.toString.toLowerCase}", cls := (if past then "past" else ""),
-        div(cls := "when",
-          div(cls := "date", relative(t, ms(e.start))),
-          div(cls := "time", hours(e)),
+      li(cls := tw"grid grid-cols-[6.6rem_1fr] gap-3 border-0 border-t border-(--line) py-2", cls(tw"opacity-50") := past,
+        div(
+          div(cls := tw"font-bold", relative(t, ms(e.start))),
+          div(cls := "hint", hours(e)),
         ),
-        div(cls := "what",
-          title.map(strong(_)),
+        div(
+          title.map(x => strong(cls := tw"mr-1", cls(tw"text-(--accent)") := e.kind != Kind.Rehearsal, x)),
           pieces.map(tag),
           // Rehearsals are all at the arts center; the card above says so once.
           Option.unless(e.kind == Kind.Rehearsal && e.place == Butte.Gunnison)(
-            div(a(href := e.place.mapUrl, target := "_blank", rel := "noopener", cls := "place", e.place.name))),
-          Option.when(e.note.nonEmpty)(div(cls := "detail", e.note)),
+            div(a(href := e.place.mapUrl, target := "_blank", rel := "noopener", cls := tw"text-sm", e.place.name))),
+          Option.when(e.note.nonEmpty)(div(cls := "hint", e.note)),
         ),
       )
 
@@ -400,7 +395,7 @@ object Main:
           case None => emptyNode
           case Some(Create.Choose) =>
             def choice(label: String, kind: Create) = Button(label, onClick --> (_ => creating.set(Some(kind))))
-            div(cls := "create-choices",
+            div(cls := tw"grid gap-2",
               choice("To-do for me", Create.Personal),
               child.maybe <-- todoList.signal.map(list =>
                 Option.when(list.flatMap(_.toOption).exists(_.canEdit))(choice("Post a to-do for dancers", Create.ForDancers))),
@@ -457,7 +452,7 @@ object Main:
         if value.nonEmpty then
           saved.update(p => p.copy(own = p.own :+ OwnTodo(NewId(), value, piece = pieceOf(piece.now()))))
           added(Part.Home)
-      form(cls := "add-todo",
+      form(
         onSubmit.preventDefault --> (_ => add()),
         Field("To-do for me", input(typ := "text", required := true, maxLength := Prefs.MaxText,
           placeholder := "Buy knee pads", onInput.mapToValue --> text.writer)),
@@ -509,7 +504,7 @@ object Main:
     }
 
     private def videos: HtmlElement =
-      div(cls := "videos-tab",
+      div(
         videoNotice.view,
         child <-- videoList.signal.combineWith(shown, editing.signal).map {
           case (None, _, _)                    => Text.muted("Loading videos…")
@@ -524,7 +519,7 @@ object Main:
                 else "No videos for the pieces showing.")
               else
                 val showing = listed.map(_.id)
-                div(cls := "videos", listed.map(v =>
+                div(listed.map(v =>
                   draft match
                     case Some(d) if d.id == v.id => editForm(d)
                     case _                       => video(v, list, showing, linkedClip.now().collect { case (id, c) if id == v.id => c })
@@ -579,8 +574,8 @@ object Main:
               case Right(_) => videoNotice.clear(); loadVideos(); added(Part.Videos)
           }
         case _ => ()
-      Card(cls := "video-form",
-        h3("Add a video"),
+      div(
+        h3(cls := tw"m-0", "Add a video"),
         form(
           onSubmit.preventDefault --> (_ => upload()),
           Field("Piece", select(
@@ -589,25 +584,23 @@ object Main:
             onChange.mapToValue --> piece,
           )),
           div(cls := "field-group",
-            htmlTag("label")(cls := "button video-pick", cls("disabled") <-- sent.signal.map(_.nonEmpty),
+            FileButton(
               child.text <-- file.signal.map(_.fold("Choose the recording")(f => s"${f.name} · ${Video.megabytes(f.size.toLong)}")),
-              input(typ := "file", accept := "video/*", cls := "visually-hidden", disabled <-- sent.signal.map(_.nonEmpty),
-                inContext(el => onChange --> { _ =>
-                  val files = el.ref.files
-                  if files != null && files.length > 0 then
-                    file.set(Some(files(0)))
-                    if title.now().trim.isEmpty then title.set(Video.titleFrom(files(0).name))
-                })),
-            ),
+              "video/*", sent.signal.map(_.nonEmpty), mods = cls := tw"mt-4",
+            )(_.headOption.foreach { f =>
+              file.set(Some(f))
+              if title.now().trim.isEmpty then title.set(Video.titleFrom(f.name))
+            }),
             p(cls := "hint", "Straight from the phone that filmed it. The piece's song is found in the recording and put over it, clean, so the room noise goes. If the song isn't in it, it keeps its own sound."),
           ),
           Field("Title",
             input(typ := "text", required := true, maxLength := Video.MaxTitle, placeholder := "Walk-on with counts",
               controlled(value <-- title.signal, onInput.mapToValue --> title))),
-          child.maybe <-- sent.signal.map(_.map(p =>
-            div(cls := "upload-progress", role := "progressbar", aria.valueNow := math.round(p * 100).toDouble,
-              div(cls := "upload-bar", width := s"${math.round(p * 100)}%"),
-              span(s"Uploading… ${math.round(p * 100)}%")))),
+          child.maybe <-- sent.signal.map(_.isDefined).distinct.map(Option.when(_)(div(
+            cls := tw"mt-3",
+            Progress(sent.signal.map(_.getOrElse(1)), "Uploading"),
+            Text.hint(child.text <-- sent.signal.map(p => s"Uploading… ${math.round(p.getOrElse(1.0) * 100)}%")),
+          ))),
           child.maybe <-- problem.signal.map(_.map(e => Text.error(e))),
           div(cls := "actions",
             Button.primary("Upload", typ := "submit", disabled <-- sent.signal.map(_.nonEmpty)),
@@ -624,7 +617,7 @@ object Main:
         submission.send(Http.put[Video](s"/api/videos/${start.id}", draft.now().edit.toJson))(loadVideos()) {
           videoNotice.clear(); editing.set(None)
         }
-      Card(cls := "video-form",
+      Card(
         h3("Edit video"),
         form(
           onSubmit.preventDefault --> (_ => save()),
@@ -640,7 +633,7 @@ object Main:
         ),
         // Removing lives here rather than under every video; Undo brings it back.
         videoList.now().flatMap(_.toOption).flatMap(_.videos.find(_.id == start.id)).map(v =>
-          div(cls := "video-actions", Button.quiet("Remove video", cls := "remove-video", onClick --> (_ => { editing.set(None); remove(v) })))),
+          Actions(Button.danger("Remove video", onClick --> (_ => { editing.set(None); remove(v) })))),
       )
 
     /** The poster and title share a tap target: the first tap downloads the video to the phone
@@ -674,8 +667,8 @@ object Main:
         play()
       }
       def caption: HtmlElement =
-        span(cls := "video-caption", strong(v.title),
-          span(Butte.piece(v.piece).map(tag), Option.when(isNew)(small(cls := "video-new", "New"))),
+        span(cls := tw"grid min-w-0 justify-items-start gap-1 wrap-anywhere", strong(v.title),
+          span(Butte.piece(v.piece).map(tag), Option.when(isNew)(small(cls := tw"ml-2 font-bold text-(--accent)", "New"))),
           if v.processing then small(cls := "muted", "Putting the song over it… a few minutes")
           else small(cls := "muted",
             child.text <-- state.signal.combineWith(onPhone.signal).map {
@@ -683,8 +676,8 @@ object Main:
               case (_, have) if have.get(v.id).contains(v.version) => resume.fold("On this phone")(Playback.label)
               case _                                         => s"Tap to save to this phone · ${Video.megabytes(v.size)}"
             }),
-          Option.when(v.note.nonEmpty)(small(cls := "muted video-note", v.note)))
-      div(cls := "video",
+          Option.when(v.note.nonEmpty)(small(cls := "muted", v.note)))
+      Card(cls := "video",
         child <-- state.signal.map {
           case State.Playing(url) =>
             val speed = Var(1.0)
@@ -698,6 +691,7 @@ object Main:
             def shared: Clip = loop.now().fold(Clip(mark.now().getOrElse(math.floor(now))))((a, b) => Clip(a, Some(b)))
             div(
               videoTag(
+                cls := tw"mb-1 block max-h-[75vh] w-full rounded-lg bg-black",
                 src := url, showControls := true, autoplay := true, playsInline := true,
                 onMountUnmountCallback(
                   ctx => {
@@ -715,10 +709,10 @@ object Main:
                 ),
                 inContext(el => speed.signal --> (s => el.ref.asInstanceOf[dom.html.Video].playbackRate = s)),
               ),
-              div(cls := "video-heading", caption,
-                div(cls := "video-speeds", role := "group", aria.label := "Speed",
+              div(cls := tw"flex items-center justify-between gap-2", caption,
+                div(cls := tw"flex items-center gap-2", role := "group", aria.label := "Speed",
                   List(1.0 -> "1×", 0.75 -> "¾×", 0.5 -> "½×").map((s, label) =>
-                    Button.quiet(label, cls("active") <-- speed.signal.map(_ == s), aria.label := s"Play at $label speed",
+                    Button.quiet(label, cls(tw"font-bold! no-underline!") <-- speed.signal.map(_ == s), aria.label := s"Play at $label speed",
                       onClick --> (_ => speed.set(s)))),
                   ShareApp.link("Share a link to this part", s"${v.title} · ${shared.label}",
                     dom.window.location.origin + "/" + Clip.query(v.id, shared)))),
@@ -730,11 +724,11 @@ object Main:
                   () => player.filterNot(_.paused).map(_.currentTime + o))))),
             )
           case other =>
-            button(typ := "button", cls := "video-preview", disabled := v.processing,
+            button(typ := "button", cls := tw"flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left text-inherit [font:inherit] disabled:cursor-default disabled:opacity-85", disabled := v.processing,
               aria.label := (if v.processing then s"$name, still being made" else if isNew then s"Play new video: $name" else s"Play $name"),
-              span(cls := "thumb",
-                Option.when(v.version.nonEmpty)(img(src := s"/api/videos/${v.id}/poster?v=${v.version}", alt := "")),
-                span(cls := "play", aria.hidden := true, other match
+              span(cls := tw"relative block aspect-video w-[34%] max-w-36 flex-none overflow-hidden rounded-xl bg-black",
+                Option.when(v.version.nonEmpty)(img(src := s"/api/videos/${v.id}/poster?v=${v.version}", cls := tw"size-full object-cover", alt := "")),
+                span(cls := tw"absolute inset-0 grid place-items-center text-2xl text-white text-shadow-lg", aria.hidden := true, other match
                   case State.Getting(_) => "…"
                   case _                => if v.processing then "⏳" else "▶"),
               ),
@@ -748,10 +742,10 @@ object Main:
         if list.leads(v.piece) then
           def arrow(symbol: String, label: String, by: Int) =
             val other = Video.neighbour(showing, v.id, by)
-            Button.quiet(symbol, cls := "move-video", aria.label := s"$label: $name", disabled := other.isEmpty,
+            Button.quiet(symbol, cls := tw"min-w-11 text-lg! disabled:opacity-35", aria.label := s"$label: $name", disabled := other.isEmpty,
               onClick --> (_ => other.foreach(move(v, _))))
-          div(cls := "video-actions",
-            Button.quiet("Edit", aria.label := s"Edit $name", onClick --> (_ => startEditing(v))),
+          div(cls := tw"mt-1 flex gap-4",
+            Button.quiet("Edit", cls := tw"min-h-11", aria.label := s"Edit $name", onClick --> (_ => startEditing(v))),
             arrow("↑", "Move up", -1),
             arrow("↓", "Move down", 1),
           )
@@ -762,21 +756,21 @@ object Main:
     private def loopRow(loop: Var[Option[(Double, Double)]], mark: Var[Option[Double]], now: () => Double,
         jump: Double => Unit, play: () => Unit): HtmlElement =
       def end(label: String, value: ((Double, Double)) => Double, set: (Double, Double, Double) => (Double, Double)) =
-        span(cls := "video-loop-end", aria.label := label,
-          Button(cls := "small video-loop-nudge", "−", aria.label := s"$label half a second earlier",
+        span(cls := tw"inline-flex items-center gap-0.5", aria.label := label,
+          Button(cls := "small", "−", aria.label := s"$label half a second earlier",
             onClick --> (_ => loop.update(_.map(l => set(l._1, l._2, -Clip.Nudge))))),
-          span(cls := "video-loop-time", child.text <-- loop.signal.map(_.fold("")(l => MinSec.short(value(l))))),
-          Button(cls := "small video-loop-nudge", "+", aria.label := s"$label half a second later",
+          span(cls := tw"min-w-12 text-center font-semibold tabular-nums", child.text <-- loop.signal.map(_.fold("")(l => MinSec.short(value(l))))),
+          Button(cls := "small", "+", aria.label := s"$label half a second later",
             onClick --> (_ => loop.update(_.map(l => set(l._1, l._2, Clip.Nudge))))))
-      div(cls := "video-loop",
+      div(
         child <-- loop.signal.map(_.isDefined).combineWith(mark.signal).distinct.map {
-          case (true, _) => div(cls := "video-loop-row",
-            span(cls := "video-loop-icon", aria.hidden := true, "⟲"),
+          case (true, _) => div(cls := tw"my-2 flex flex-wrap items-center gap-1 text-sm",
+            span(aria.hidden := true, "⟲"),
             end("Loop start", _._1, (a, b, d) => (math.max(0, math.min(a + d, b - Clip.Shortest)), b)),
             span("–"),
             end("Loop end", _._2, (a, b, d) => (a, math.max(b + d, a + Clip.Shortest))),
-            Button(cls := "small video-loop-stop", "✕", aria.label := "Stop looping", onClick --> (_ => loop.set(None))))
-          case (false, Some(a)) => div(cls := "video-loop-row",
+            Button(cls := "small", cls := tw"ml-auto", "✕", aria.label := "Stop looping", onClick --> (_ => loop.set(None))))
+          case (false, Some(a)) => div(cls := tw"my-2 flex flex-wrap items-center gap-1 text-sm",
             span(s"⟲ Loop from ${MinSec.short(a)}"),
             Button.primary(cls := "small", "…to here", onClick --> { _ =>
               val b = now()
@@ -784,7 +778,7 @@ object Main:
               mark.set(None); loop.set(Some(from -> to)); jump(from); play()
             }),
             Button(cls := "small", "Cancel", onClick --> (_ => mark.set(None))))
-          case _ => div(cls := "video-loop-row",
+          case _ => div(cls := tw"my-2 flex flex-wrap items-center gap-1 text-sm",
             Button(cls := "small", "⟲ Loop from here", onClick --> (_ => mark.set(Some(now())))))
         })
 
@@ -812,7 +806,7 @@ object Main:
 
     /** Personal reminders can have no piece. */
     private def piecePicker(none: String, pieces: List[Piece], start: String, onPick: String => Unit): HtmlElement =
-      select(cls := "piece-picker", aria.label := "Piece",
+      select(aria.label := "Piece",
         option(value := "", none, selected := start.isEmpty),
         pieces.map(p => option(value := p.id, p.name, selected := p.id == start)),
         onChange.mapToValue --> onPick,
@@ -832,7 +826,6 @@ object Main:
 
     private def todos: HtmlElement =
       div(
-        cls := "todos",
         todoNotice.view,
         child.maybe <-- todoList.signal.map(_.collect { case Left(err) => Text.error(s"Couldn't load the leaders' to-dos: $err") }),
         Checklist(
@@ -897,24 +890,15 @@ object Main:
           todoNotice.clear()
           if d.id.isEmpty then added(Part.Home) else opened.set(None)
         }
-      Card(cls := "todo-form",
-        h3(if start.id.isEmpty then "Post a to-do for dancers" else "Edit to-do"),
+      div(
+        h3(cls := tw"m-0", if start.id.isEmpty then "Post a to-do for dancers" else "Edit to-do"),
         form(
           onSubmit.preventDefault --> (_ => save()),
           Field("To-do",
             input(typ := "text", required := true, maxLength := Prefs.MaxText, placeholder := "Bring knee pads to Friday's rehearsal",
               defaultValue := start.text, onInput.mapToValue --> (t => draft.update(_.copy(text = t))))),
-          div(cls := "todo-piece",
-            strong("Piece"),
-            div(cls := "chips", role := "radiogroup", aria.label := "Piece",
-              leadPieces(todoList.now().flatMap(_.toOption).map(_.leads), start.piece).map(p =>
-                label(cls := "chip",
-                  input(typ := "radio", nameAttr := "piece", value := p.id, required := true,
-                    checked := start.piece == p.id, onChange --> (_ => draft.update(_.copy(piece = p.id)))),
-                  p.name,
-                )),
-            ),
-          ),
+          Field("Piece", piecePicker("Choose a piece…", leadPieces(todoList.now().flatMap(_.toOption).map(_.leads), start.piece),
+            start.piece, id => draft.update(_.copy(piece = id))).amend(required := true)),
           submission.controls(if start.id.isEmpty then "Post" else "Save",
             () => if start.id.isEmpty then closeCreate() else opened.set(None),
           ),

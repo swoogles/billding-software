@@ -19,168 +19,16 @@
 }
 :root[data-theme='dark'] { --group-0: #4fc3f7; --group-1: #ffb74d; --group-2: #f06292; --group-3: #66bb6a; --group-4: #b39ddb; }
 
-/* Share sits at the right edge of video rows. */
-.bar .bar-links { gap: var(--space-4); }
-.video .share-app-copied { left: auto; right: 0; transform: none; }
-
-.butte h2:where(:not(.todos h2)) { margin: var(--space-5) 0 var(--space-2); font-size: var(--type-lg); }
-
-.hero { text-align: center; padding: var(--space-5) var(--space-4) 1.2rem; margin: var(--space-2) 0 var(--space-3); border-radius: var(--corner-lg);
-  background: linear-gradient(135deg, #6a35d9, #e0457b); color: #fff; }
-.hero .big { font-size: 3rem; font-weight: 800; line-height: 1.05; letter-spacing: -0.02em; }
-.hero .label { font-size: var(--type-md); font-weight: 600; opacity: 0.95; }
-.hero .sub { margin-top: var(--space-1); font-size: var(--type-sm); opacity: 0.85; }
-
-.card.pick-prompt .actions { margin-bottom: 0; }
-
-.card.pieces { margin-top: var(--space-3); }
-.card.pieces h3 { margin: 0 0 var(--space-1); }
-.pieces .piece { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
-.pieces .piece:first-of-type { border-top: 0; }
-.pieces .count { font-size: 1.9rem; font-weight: 800; min-width: 2.2rem; text-align: center; color: var(--piece, var(--accent)); }
-.pieces .piece p { margin: 0; font-size: var(--type-sm); }
-.pieces .venue { margin: var(--space-2) 0 0; font-size: var(--type-sm); }
-
-.card.next .eyebrow { font-size: var(--type-sm); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
-.card.next h3 { margin: 0.15rem 0; }
-.card.next p { margin: 0.1rem 0; }
-.card.next .calendar-link { min-height: var(--tap); font-weight: 600; }
-.subscription .subscribe { color: var(--accent); }
-.subscription .button { width: 100%; }
-.subscription .create-choices { margin: var(--space-4) 0 var(--space-3); }
-
-.month h3 { font-size: var(--type-sm); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: var(--space-4) 0 var(--space-1); }
-.events { list-style: none; padding: 0; margin: 0; }
-.event { display: grid; grid-template-columns: 6.6rem 1fr; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
-.event .date { font-weight: 700; }
-.event .time { color: var(--muted); font-size: var(--type-sm); }
-.event .what strong { margin-right: var(--space-1); }
-.event .pill { margin: 0 var(--space-1) 0.15rem 0; vertical-align: 1px; }
-.event .place { font-size: var(--type-sm); }
-.event .detail { color: var(--muted); font-size: var(--type-sm); margin-top: 0.1rem; }
-.event.show .what strong, .event.dress .what strong { color: var(--accent); }
-.event.past { opacity: 0.5; }
-/* Each piece's color, on its tags and in Settings. */
+/* Each piece's color, on its tag and its count. */
 .piece-uprising { --piece: var(--uprising); }
 .piece-roller-disco { --piece: var(--disco); }
-.pill.piece-tag { color: var(--piece, var(--accent)); border-color: var(--piece, var(--accent)); background: transparent; }
+.pill.piece-tag { color: var(--piece); border-color: var(--piece); background: transparent; }
 
-/* Each piece keeps its color in Settings and the quick selector. */
-.piece-toggle { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
-.piece-toggle .settings-toggle-text > span:first-child { color: var(--piece, var(--fg)); font-weight: 700; }
+/* A video's Share is at the right edge, so what it says opens leftward. */
+.video .share-app-copied { left: auto; right: 0; transform: none; }
 
-.videos { display: grid; gap: var(--space-3); }
-.video { min-width: 0; overflow-wrap: anywhere; }
-.video + .video { border-top: 1px solid var(--line); padding-top: var(--space-3); }
-.video-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); container-type: inline-size; }
-.video-heading .share-app { margin-left: 0; }
-.video-preview { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-width: 0; min-height: var(--tap); color: inherit; font: inherit;
-  text-align: left; padding: 0; background: none; border: 0; cursor: pointer; }
-.video .thumb, .video iframe { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; border: 0;
-  border-radius: var(--corner-md); overflow: hidden; padding: 0; background: #000; }
-/* Size the thumbnail against the whole row, including the Share button. */
-.video .thumb { flex: 0 0 min(34%, 9rem); flex-basis: min(34cqw, 9rem); }
-.video iframe { margin-bottom: var(--space-1); }
-.video .thumb img { width: 100%; height: 100%; object-fit: cover; }
-.video .play { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.45rem; color: #fff;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
-.video-preview .video-caption { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; }
-.video-new { margin-left: var(--space-2); color: var(--accent); font-weight: 700; }
-.video strong { margin-right: var(--space-1); }
-.video video { display: block; width: 100%; max-height: 75vh; background: #000; border-radius: var(--corner-sm); margin-bottom: var(--space-1); }
-.video-note { color: var(--muted); }
-.video-preview:disabled { cursor: default; opacity: 0.85; }
-.video-heading .video-caption { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; }
-.video-speeds { display: flex; gap: var(--space-1); }
-.video-speeds .active { font-weight: 700; color: var(--accent); }
-.upload-progress { position: relative; height: 2rem; border-radius: var(--corner-sm); overflow: hidden; background: var(--line); margin: var(--space-2) 0;
-  display: grid; place-items: center; }
-.upload-progress .upload-bar { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.35; }
-.upload-progress span { position: relative; font-size: var(--type-sm); }
-.move-video { min-width: var(--tap); font-size: var(--type-lg); }
-.move-video:disabled { opacity: 0.35; }
-.video-actions { display: flex; gap: var(--space-4); margin-top: var(--space-1); }
-.remove-video { color: var(--danger); }
-.video-form textarea { width: 100%; }
-
-.create-choices { display: grid; gap: var(--space-2); }
-.todo-form { margin-top: var(--space-3); }
-.todo-piece { margin-top: var(--space-4); }
-.todo-piece .chip { min-height: var(--tap); padding: 0 var(--space-3); gap: var(--space-2); }
-.todo-piece input { margin: 0; width: 1rem; height: 1rem; accent-color: var(--accent); }
-.todo-piece .chip:has(:checked) { border-color: var(--accent); }
-.todo-piece .chip:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.footer { margin-top: var(--space-6); font-size: var(--type-sm); text-align: center; }
-
-/* Rehearsal music (Music.scala): one screen, big cue buttons, play bar at the bottom. */
-/* The player keeps the bottom tabs; its own header stands in for the top bar. The play bar sits
-   just above the tabs (--tabs-height, measured from platform.css's .bottom-tabs). */
-.music-open { --tabs-height: calc(4.1rem + var(--safe-bottom)); }
+/* The music player keeps the bottom tabs; its own header stands in for the top bar. */
 .music-open .bar { display: none; }
-/* body:has(.bottom-tabs) matches platform.css's own main padding rule, which would otherwise win. */
-body:has(.bottom-tabs) .music-open main { padding-bottom: calc(var(--tabs-height) + 10rem); }
-.music-open .music-bar { bottom: var(--tabs-height); padding-bottom: var(--space-5); } /* clears the raised + button */
-.music-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
-.music-title { flex: 1; min-width: 0; text-align: center; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.music-empty { display: grid; gap: var(--space-3); justify-items: start; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.cues { display: grid; gap: var(--space-2); }
-.cue { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); width: 100%; min-height: 4.25rem;
-  padding: var(--space-3) var(--space-4); border: 2px solid var(--line); border-radius: var(--corner-lg); background: var(--surface); color: var(--fg);
-  font: inherit; font-size: var(--type-xl); font-weight: 700; text-align: left; cursor: pointer; touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent; }
-.cue:active { transform: scale(0.985); }
-.cue.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
-.cue-time { color: var(--muted); font-size: var(--type-md); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cue-mark { width: 100%; min-height: 3.5rem; font-size: var(--type-lg); }
-.cue-edit { display: flex; align-items: center; gap: var(--space-1); }
-.cue-edit input[type='text'] { flex: 1; min-width: 0; }
-.music-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--surface);
-  border-top: 1px solid var(--line); padding: var(--space-2) var(--space-4) calc(var(--space-3) + var(--safe-bottom)); }
-.music-bar > input[type='range'], .music-progress { display: block; width: 100%; max-width: 34rem; margin: 0 auto var(--space-2); }
-.music-bar > input[type='range'] { accent-color: var(--accent); }
-.music-progress { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.music-progress-fill { height: 100%; background: var(--accent); transition: width 0.25s linear; }
-.music-bar-row { display: flex; align-items: center; gap: var(--space-2); max-width: 34rem; margin: 0 auto; }
-.music-now { display: grid; min-width: 5.5rem; max-width: 40%; }
-.music-time { color: var(--muted); font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
-.music-cue { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.music-play { flex: 1; min-height: 3.6rem; border: none; border-radius: var(--corner-pill); background: var(--accent); color: var(--bg);
-  font: inherit; font-size: var(--type-xl); font-weight: 800; cursor: pointer; touch-action: manipulation; }
-
-.music-title-pick { border: none; background: none; color: var(--fg); font: inherit; font-weight: 700; cursor: pointer; padding: var(--space-1) 0; }
-.music-title-caret { color: var(--muted); }
-.music-piece-list { display: grid; gap: var(--space-2); max-height: 60vh; overflow-y: auto; }
-.music-piece { display: grid; gap: 0.1rem; width: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-left: 4px solid var(--piece, var(--accent));
-  border-radius: var(--corner-md); background: var(--surface); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
-.music-piece.selected { border-color: var(--piece, var(--accent)); background: color-mix(in srgb, var(--piece, var(--accent)) 12%, var(--surface)); }
-.music-piece-name { font-weight: 700; font-size: var(--type-md); }
-.music-piece .hint { margin: 0; }
-.cue:disabled { cursor: default; opacity: 0.6; }
-.cue:disabled:active { transform: none; }
-
-/* The Practice sheet: music player or videos. */
-.practice-choice { display: flex; align-items: center; gap: var(--space-4); width: 100%; margin-top: var(--space-2); padding: var(--space-4) var(--space-4);
-  border: 1px solid var(--line); border-radius: var(--corner-md); background: var(--surface); color: var(--fg); font: inherit;
-  text-align: left; cursor: pointer; }
-.practice-choice > span:last-child { display: grid; gap: 0.1rem; }
-.practice-choice strong { font-size: var(--type-lg); }
-.practice-choice .hint { margin: 0; }
-.practice-icon { font-size: var(--type-2xl); }
-
-/* Settings → Piece leaders (admins). */
-.leader-pieces { display: grid; gap: var(--space-2); }
-.leader-piece { border-left: 3px solid var(--piece, var(--accent)); padding-left: var(--space-3); }
-.leader-piece .hint { margin: 0.15rem 0 0; }
-.leader-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
-.leader-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); overflow-wrap: anywhere; }
-.leader-add { margin-top: var(--space-4); }
-.leader-add h4 { margin: 0 0 var(--space-2); }
-label.button.disabled { opacity: 0.6; pointer-events: none; }
-.music-head-end { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); min-width: 4rem; }
-.cue-edit .cue-remove { margin-left: calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
-.music-settings { display: grid; gap: var(--space-3); margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line); }
 
 /* The stage map under a video or the song: dots glide between the piece's formations. */
 .stage-map { margin: var(--space-2) 0; }
@@ -220,7 +68,6 @@ body.editing-formations { overflow: hidden; }
 .editor-counts { display: flex; align-items: center; gap: var(--space-1); font-size: var(--type-sm); color: var(--muted); white-space: nowrap; }
 .editor-counts .count { min-height: 2rem; min-width: 2.2rem; padding: 0 var(--space-2); }
 .editor-counts .count.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.invisible { visibility: hidden; }
 .editor-pad { flex: 1; min-height: 7rem; }
 /* Nobody picked: the pad offers to start the formation over (grid, copy before, copy after). */
 .editor-pad-idle { display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); padding: var(--space-3);
@@ -306,14 +153,6 @@ body.editing-formations { overflow: hidden; }
 .editor-pick-group.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 .editor-pick-group.on small { color: inherit; }
 .editor-pick-dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; }
-
-/* Looping a part of a video */
-.video-loop-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-1) 0 var(--space-2); font-size: var(--type-sm); }
-.video-loop-icon { color: var(--accent); font-size: var(--type-lg); }
-.video-loop-end { display: inline-flex; align-items: center; gap: 0.1rem; }
-.video-loop-nudge, .video-loop-stop { min-width: 2.2rem; padding: 0 var(--space-2); font-weight: 700; }
-.video-loop-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2.9rem; text-align: center; }
-.video-loop-stop { margin-left: auto; }
 
 /* A dancer's name over their dot: one picked dancer in the editor, or "you" under a video. */
 .stage-name-tag { pointer-events: none; }

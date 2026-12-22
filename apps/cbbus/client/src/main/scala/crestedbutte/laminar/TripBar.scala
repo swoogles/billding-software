@@ -34,7 +34,7 @@ object TripBar:
             cls := tw"flex min-w-0 flex-1 items-center gap-2",
             child <-- trip.label.combineWith(trip.saved.signal, trip.isEmpty).map { (name, saved, empty) =>
               if saved.isEmpty && !empty then
-                Button.quiet(cls := "bottom-bar-name bottom-bar-name--tappable", cls := tw"min-h-11 truncate text-base! font-semibold", title := "Tap to save this trip", name,
+                Button.quiet(cls := "bottom-bar-name bottom-bar-name--tappable", cls := tw"min-h-11 truncate text-base! font-semibold!", title := "Tap to save this trip", name,
                   onClick.stopPropagation --> (_ => naming.set(true)))
               else span(cls := "bottom-bar-name", cls := tw"truncate font-semibold", name)
             },

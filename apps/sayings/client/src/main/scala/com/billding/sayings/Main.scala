@@ -3,7 +3,7 @@ package com.billding.sayings
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{Alert, AppBar, Burst, Button, CopyText, Dates, Dialog, EditInPlace, Http, Page, Photo, Pwa, Router, Share, SwipeCard, Text}
+import com.billding.platform.client.{Alert, AppBar, Burst, Button, CopyText, Dates, Dialog, EditInPlace, FileButton, Http, Page, Photo, Pwa, Router, Share, SwipeCard, Text}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -94,7 +94,6 @@ object Main:
   private val name      = Var(Storage.get(NameKey).getOrElse(""))
   private val kidChoice = Var(Option.empty[String])
   // Bumped to clear the file input after a save (its value can't be bound).
-  private val fileInputKey = Var(0)
 
   def main(args: Array[String]): Unit =
     if dom.window.location.hash.length > 1 then router.go(viewOf(), replace = true)
@@ -182,7 +181,6 @@ object Main:
               bumpCount(f.id, 1)
               draft.set("")
               files.set(Nil)
-              fileInputKey.update(_ + 1)
             },
           )
         }
@@ -369,14 +367,7 @@ object Main:
       )),
       div(
         cls := "row",
-        child <-- fileInputKey.signal.map(_ =>
-          label(
-            cls := "button photo-button",
-            "📷 Photos",
-            input(typ := "file", accept := "image/*", multiple := true, display := "none",
-              onChange.mapToFiles --> (fs => files.set(fs.toList))),
-          )
-        ),
+        FileButton("📷 Photos", "image/*", multiple = true)(files.set),
         child.text <-- files.signal.map(fs => if fs.isEmpty then "" else Phrase.count(fs.size, "photo")),
         Button.primary(
           cls := "save",
