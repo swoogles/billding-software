@@ -117,7 +117,7 @@ object ImportScreen:
           onClick --> (_ => readLink(link.now())),
         ),
       ),
-      p(cls := "import-or", "or"),
+      p(cls := "muted", cls := tw"m-0 flex items-center gap-3 text-sm before:flex-1 before:border-0 before:border-t before:border-(--line) before:content-[''] after:flex-1 after:border-0 after:border-t after:border-(--line) after:content-['']", "or"),
       child <-- picked.signal.map { list =>
         if list.isEmpty then emptyNode
         else
@@ -138,8 +138,8 @@ object ImportScreen:
       ),
       child <-- picked.signal.map(_.size).distinct.map { n =>
         if n == 0 then
-          button(typ := "button", cls := "button photo-pick", disabled <-- busy, onClick --> (_ => fileInput.click()),
-            "Take or choose photos, or a PDF", span(cls := "hint", "A photo for each page of the recipe"))
+          button(typ := "button", cls := "button", cls := tw"min-h-22! flex-col rounded-xl! border-dashed!", disabled <-- busy, onClick --> (_ => fileInput.click()),
+            "Take or choose photos, or a PDF", span(cls := "hint", cls := tw"font-normal", "A photo for each page of the recipe"))
         else
           div(
             cls := tw"flex gap-2",

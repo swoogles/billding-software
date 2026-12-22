@@ -2,7 +2,7 @@ package com.billding.feasts
 
 import com.jamesward.tailwind4s.tw
 import com.billding.cookbook.{Ingredient, Ingredients, Units, Amounts}
-import com.billding.platform.client.Alert
+import com.billding.platform.client.{Alert, FootBar}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
@@ -98,8 +98,9 @@ object RecipeForm:
         field("Source URL", None, input(controlled(value <-- sourceUrl, onInput.mapToValue --> sourceUrl), inputMode := "url", autoCapitalize := "none", htmlAttr("autocorrect", com.raquo.laminar.codecs.StringAsIsCodec) := "off")),
         field("Tags", Some("comma separated"), input(controlled(value <-- tags, onInput.mapToValue --> tags), autoCapitalize := "none", placeholder := "dinner, slow-cooker")),
         child.maybe <-- online.map(on => Option.unless(on)(p(cls := "hint", "No signal right now. You can keep typing; saving waits for a connection."))),
-        div(
-          cls := "sticky-actions",
+        // Save stays in reach no matter how long the form gets.
+        FootBar(
+          cls := tw"flex-wrap",
           div(cls := tw"basis-full empty:hidden", Alert.of(error)),
           button(typ := "button", cls := "button", "Cancel", onClick --> (_ => cancel())),
           button(typ := "submit", cls := "button primary", cls := tw"flex-1", disabled <-- saving, child.text <-- saving.signal.map(if _ then "Saving…" else "Save recipe")),
@@ -124,34 +125,34 @@ object RecipeForm:
         button(typ := "button", cls := RemoveCorner, aria.label <-- item.map(i => s"Remove ${if i.name.isEmpty then "ingredient" else i.name}"), "✕",
           onClick --> (_ => items.update(_.filterNot(_.id == id)))),
         div(
-          cls := "ing-line",
+          cls := tw"flex items-center gap-2",
           input(
-            cls := "amount", inputMode := "decimal", placeholder := "1½", aria.label := "Amount",
+            cls := tw"w-16! flex-none px-2! text-center", inputMode := "decimal", placeholder := "1½", aria.label := "Amount",
             value <-- amountDraft.signal.combineWith(item.map(_.amount)).map((d, a) => d.getOrElse(Amounts.format(a))),
             onInput.mapToValue --> { v => amountDraft.set(Some(v)); update(id)(_.copy(amount = Amounts.parse(v))) },
             onBlur --> (_ => amountDraft.set(None)),
           ),
           select(
-            cls := "unit", aria.label := "Unit",
+            cls := tw"w-25! flex-none px-2!", aria.label := "Unit",
             option(value := "", "—"),
             Units.all.map(u => option(value := u, u)),
             value <-- item.map(_.unit.getOrElse("")),
             onChange.mapToValue --> (u => update(id)(_.copy(unit = Option(u).filter(_.nonEmpty)))),
           ),
           input(
-            cls := "name", placeholder := "yellow onion", autoCapitalize := "none", aria.label := "Ingredient",
+            cls := tw"min-w-0 flex-1 px-2!", placeholder := "yellow onion", autoCapitalize := "none", aria.label := "Ingredient",
             controlled(value <-- item.map(_.name), onInput.mapToValue --> (v => update(id)(_.copy(name = v)))),
           ),
         ),
         div(
-          cls := "ing-line",
+          cls := tw"flex items-center gap-2",
           label(
             cls := "check muted", title := "Put this on the grocery list",
             input(typ := "checkbox", checked <-- item.map(_.onList), onInput.mapToChecked --> (on => update(id)(_.copy(onList = on)))),
             "List",
           ),
           input(
-            cls := "prep", placeholder := "finely diced", autoCapitalize := "none", aria.label := "Preparation",
+            cls := tw"min-w-0 flex-1 px-2!", placeholder := "finely diced", autoCapitalize := "none", aria.label := "Preparation",
             controlled(value <-- item.map(_.prep.getOrElse("")), onInput.mapToValue --> (v => update(id)(_.copy(prep = Option(v).filter(_.nonEmpty))))),
           ),
         ),
@@ -172,7 +173,7 @@ object RecipeForm:
               placeholder := "1 1/2 cups flour, sifted\n2 lbs ground beef"),
             child <-- preview.map(list =>
               if list.isEmpty then emptyNode
-              else ul(cls := "plain", list.map(i => li(cls := tw"flex justify-between gap-3", span(Ingredients.format(i)), span(cls := "muted small", if i.onList then "on list" else "off list"))))
+              else ul(cls := "list", list.map(i => li(cls := tw"border-0 border-b border-(--line) py-2 flex justify-between gap-3", span(Ingredients.format(i)), span(cls := "hint", if i.onList then "on list" else "off list"))))
             ),
             button(
               typ := "button", cls := "button",

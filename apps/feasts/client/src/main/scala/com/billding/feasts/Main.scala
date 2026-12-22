@@ -216,7 +216,7 @@ object Main:
               shown.map { r =>
                 lazy val row: HtmlElement = li(cls := tw"mb-2", SwipeCard(div(
                   cls := "card", cls := tw"relative flex flex-col mb-0!",
-                  link(Route.RecipePage(r.id), cls := "card-link", span(cls := tw"font-semibold", r.title)),
+                  link(Route.RecipePage(r.id), cls := tw"text-inherit! no-underline! after:absolute after:inset-0 after:content-['']", span(cls := tw"font-semibold", r.title)),
                   span(
                     cls := "hint",
                     s"${Phrase.count(r.ingredients.size, "ingredient")}${r.servings.fold("")(s => s" · serves $s")}",
@@ -230,7 +230,7 @@ object Main:
           )
       },
       GroceriesPanel.said.view,
-      link(Route.NewRecipe(), cls := "fab", aria.label := "Add a recipe", "+"),
+      link(Route.NewRecipe(), cls := tw"fixed right-4 bottom-[calc(1rem+var(--safe-bottom))] z-5 grid size-14 place-items-center rounded-full bg-(--accent) text-3xl text-(--on-accent)! no-underline! shadow-lg", aria.label := "Add a recipe", "+"),
     )
 
   private def tagsPage: HtmlElement =
@@ -328,7 +328,7 @@ object Main:
                 ),
                 tagLinks(r.tags, wrapper = "p"),
                 h2("Ingredients"),
-                ul(cls := "plain", r.ingredients.map(i => li(cls := (if i.onList then "" else "muted"), Ingredients.format(i)))),
+                ul(cls := "list", r.ingredients.map(i => li(cls := tw"border-0 border-b border-(--line) py-2", cls := (if i.onList then "" else "muted"), Ingredients.format(i)))),
                 GroceriesPanel(r),
                 if r.steps.nonEmpty then div(h2("Steps"), ol(cls := tw"m-0 pl-5 space-y-3", r.steps.map(s => li(s.text)))) else emptyNode,
                 r.notes.filter(_.nonEmpty).fold(emptyNode)(n => div(h2("Notes"), p(cls := tw"whitespace-pre-wrap", n))),

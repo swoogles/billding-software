@@ -35,7 +35,7 @@ object CookMode:
       Cooking.now.now().find(_.id != id).fold(close())(next => go(Route.Cook(next.id), replace = true))
 
     div(
-      cls := "cook",
+      cls := tw"fixed inset-0 flex flex-col overscroll-contain bg-(--bg) px-4 pt-(--safe-top) pb-[calc(0.75rem+var(--safe-bottom))]",
       onMountUnmountCallback(
         _ => { Cooking.start(id, recipe.title); KeepAwake.hold(); FullScreen.enter(); watchSize.observe(slideBox.ref) },
         _ => {
@@ -66,7 +66,7 @@ object CookMode:
         touchFrom = None
       },
       headerTag(
-        cls := "cook-bar",
+        cls := tw"flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2",
         div(
           cls := tw"flex items-center gap-5",
           button(typ := "button", cls := "text-button", "Close", onClick --> (_ => close())),
@@ -79,7 +79,7 @@ object CookMode:
             span(cls := "hint", cls := tw"basis-full order-4 text-center", title := why, "Screen may go dark. Tap to keep it on.")
           case _ => emptyNode
         },
-        span(cls := "muted small cook-count", child.text <-- slide.signal.map(n =>
+        span(cls := "muted cook-count", cls := tw"text-sm", child.text <-- slide.signal.map(n =>
           if n == 0 then "Ingredients" else if n <= recipe.steps.size then s"Step $n of ${recipe.steps.size}" else "Done"
         )),
       ),
@@ -90,7 +90,7 @@ object CookMode:
               cls := "cook-ingredients",
               onMountCallback(_ => fit()),
               h1(recipe.title),
-              ul(cls := "plain", recipe.ingredients.map(i => li(cls := (if i.onList then "" else "muted"), Ingredients.format(i)))),
+              ul(cls := "list", recipe.ingredients.map(i => li(cls := tw"border-0 border-b border-(--line)", cls := (if i.onList then "" else "muted"), Ingredients.format(i)))),
             )
           case n if n <= recipe.steps.size =>
             val step = recipe.steps(n - 1)
@@ -99,11 +99,11 @@ object CookMode:
               cls := (if used.isEmpty then "cook-card" else "cook-card with-uses"),
               onMountCallback(_ => fit()),
               p(cls := "cook-step", step.text),
-              if used.isEmpty then emptyNode else ul(cls := "cook-uses", used.map(i => li(Ingredients.format(i)))),
+              if used.isEmpty then emptyNode else ul(cls := "list cook-uses", used.map(i => li(Ingredients.format(i)))),
             )
           case _ =>
             div(
-              cls := "cook-done",
+              cls := tw"flex flex-col items-center gap-4 text-center",
               onMountCallback(_ => fit()),
               h1("That's it."),
               button(typ := "button", cls := "button primary", inContext(b => onClick --> { _ => Burst.at(b.ref); finish() }),
@@ -113,9 +113,9 @@ object CookMode:
         },
       ),
       navTag(
-        cls := "cook-nav",
+        cls := tw"grid flex-none grid-cols-[1fr_auto_1fr] items-center gap-4 pt-2",
         button(typ := "button", cls := "button cook-back", "← Back", disabled <-- slide.signal.map(_ == 0), onClick --> (_ => back())),
-        span(cls := "cook-dots", aria.hidden := true, child.text <-- slide.signal.map(n => s"${n + 1} / $total")),
+        span(cls := "muted cook-dots", cls := tw"min-w-14 text-center tabular-nums", aria.hidden := true, child.text <-- slide.signal.map(n => s"${n + 1} / $total")),
         button(typ := "button", cls := "button primary cook-next", "Next →", disabled <-- slide.signal.map(_ == total - 1), onClick --> (_ => forward())),
       ),
     )
@@ -196,10 +196,10 @@ object CookText:
   def controls(): HtmlElement =
     def nudge(by: Double) = pick(Some(shown.now() + by))
     div(
-      cls := "cook-text", role := "group", aria.label := "Text size",
+      cls := tw"ml-auto flex items-center gap-1", role := "group", aria.label := "Text size",
       button(typ := "button", cls := "chip", cls := tw"min-h-11", aria.label := "Smaller text", "A−", onClick --> (_ => nudge(-Step))),
       input(
-        typ := "range", cls := "text-slider", aria.label := "Text size",
+        typ := "range", cls := tw"w-40 accent-(--accent) max-sm:hidden", aria.label := "Text size",
         minAttr := Min.toString, maxAttr := Max.toString, stepAttr := "0.05",
         controlled(value <-- shown.signal.map(_.toString), onInput.mapToValue --> (v => v.toDoubleOption.foreach(x => pick(Some(x))))),
       ),
