@@ -34,6 +34,23 @@ object SmokeSpec extends ZIOSpecDefault:
         assertTrue(page.locator(Cars).count() > 1, before != after, controls > 0)
       }
     },
+    test("a scene is picked from the menu, and a setting follows its slider") {
+      withPage { (page, baseUrl) =>
+        page.navigate(baseUrl)
+        page.waitForSelector(Cars, new Page.WaitForSelectorOptions().setTimeout(15000))
+        page.locator(".controls button", new Page.LocatorOptions().setHasText("Scenes")).click()
+        page.locator(".menu-item", new Page.LocatorOptions().setHasText("ring road, 8 cars")).click()
+        page.waitForFunction(s"() => document.querySelectorAll('$Cars').length === 8", null, new Page.WaitForFunctionOptions().setTimeout(5000))
+        val speed = page.locator(".controls button[aria-expanded]", new Page.LocatorOptions().setHasText("Speed"))
+        speed.click()
+        page.locator("input[type=range]").fill("80")
+        page.waitForTimeout(300)
+        val reads = speed.textContent()
+        speed.click()
+        page.waitForTimeout(200)
+        assertTrue(reads.contains("80"), page.locator("input[type=range]").count() == 0)
+      }
+    },
     test("once saved for offline use, it opens and runs with no network") {
       withPage { (page, baseUrl) =>
         page.navigate(baseUrl)

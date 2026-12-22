@@ -1,6 +1,8 @@
 package com.billding
 
+import com.billding.platform.client.{Button, Card, Menu}
 import com.billding.traffic.TrackRoad
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L._
 
 /**
@@ -107,15 +109,10 @@ case class ControlElements(buttonBehaviors: ButtonBehaviors) {
     buttonBehaviors.setCarTiming
   )
 
-  /** What is currently expanded, if anything. Only ever one thing. */
-  sealed private trait Panel
-  private case class Adjusting(dial: Dial) extends Panel
-  private case object ChoosingScene extends Panel
+  /** The setting that's open, if any. Only ever one. */
+  private val adjusting: Var[Option[Dial]] = Var(None)
 
-  private val openPanel: Var[Option[Panel]] = Var(None)
-
-  private def toggle(panel: Panel): Observer[Any] =
-    Observer(_ => openPanel.update(current => if (current.contains(panel)) None else Some(panel)))
+  private val choosingScene: Var[Boolean] = Var(false)
 
   /**
     * A ring has nowhere for new cars to arrive from, so it has no arrival timing to set.
@@ -134,25 +131,24 @@ case class ControlElements(buttonBehaviors: ButtonBehaviors) {
   val layout: HtmlElement =
     div(
       cls := "controls",
-      // Nothing that would let a stale panel outlive the scene it belonged to.
-      trafficArrives.changes --> Observer[Any](_ => openPanel.set(None)),
+      cls := tw"mx-auto flex max-w-225 flex-col gap-2 px-3 pt-2 pb-5",
+      // Nothing that would let an open setting outlive the scene it belonged to.
+      trafficArrives.changes --> Observer[Any](_ => adjusting.set(None)),
       // Directly under the road, because these two are the road describing itself: they sit
       // nearer the traffic they are counting than any of the controls that shape it.
       div(
-        cls := "tally",
+        cls := tw"flex flex-wrap justify-center gap-x-6 gap-y-1",
         reading("Completed", model.completedText),
         reading("Rate", model.completionRateText)
       ),
-      div(
-        cls := "control-row",
-        action(child.text <-- model.pauseText, buttonBehaviors.togglePause),
-        action("Reset", buttonBehaviors.resetScene),
-        action("Brake a car", buttonBehaviors.brakeOneCar, cls := "disruptive"),
-        action("Force a lane change", buttonBehaviors.forceLaneChange, cls := "disruptive"),
-        action("Scenes", toggle(ChoosingScene), cls.toggle("open") <-- isOpen(ChoosingScene))
+      row(
+        Button(pill, child.text <-- model.pauseText, onClick --> buttonBehaviors.togglePause),
+        Button(pill, "Reset", onClick --> buttonBehaviors.resetScene),
+        Button.danger(pill, "Brake a car", onClick --> buttonBehaviors.brakeOneCar),
+        Button.danger(pill, "Force a lane change", onClick --> buttonBehaviors.forceLaneChange),
+        Button(pill, "Scenes", aria.hasPopup := true, onClick --> (_ => choosingScene.set(true)))
       ),
-      div(
-        cls := "control-row",
+      row(
         readout(speed),
         readout(eagerness),
         readout(politeness),
@@ -160,23 +156,17 @@ case class ControlElements(buttonBehaviors: ButtonBehaviors) {
         child.maybe <-- populationIsYours.map(if (_) Some(readout(density)) else None),
         child.maybe <-- trafficArrives.map(if (_) Some(readout(carTiming)) else None)
       ),
-      child.maybe <-- openPanel.signal.map {
-        case Some(Adjusting(dial)) => Some(slider(dial))
-        case _                     => None
-      },
-      child.maybe <-- openPanel.signal.map {
-        case Some(ChoosingScene) => Some(scenePicker)
-        case _                   => None
-      }
+      child.maybe <-- adjusting.signal.map(_.map(slider)),
+      Menu("Scenes", choosingScene, model.currentSceneName.signal.map(current =>
+        model.preloadedScenes.map(scene =>
+          Menu.Item(if (current.contains(scene.name)) "✓" else "", scene.name, () => buttonBehaviors.loadScene.onNext(scene.name)))))
     )
 
-  private def isOpen(panel: Panel): Signal[Boolean] =
-    openPanel.signal.map(_.contains(panel))
+  private def row(buttons: Modifier[HtmlElement]*): HtmlElement =
+    div(cls := tw"flex flex-wrap justify-center gap-2", buttons)
 
-  private def action(label: Modifier[HtmlElement],
-                     clicked: Observer[Any],
-                     extra: Modifier[HtmlElement]*): HtmlElement =
-    button(cls := "action", label, extra, onClick --> clicked)
+  /** Small type, so the rows stay short on a phone, but still a full-size tap target. */
+  private def pill: Modifier[HtmlElement] = List(cls := "small", cls := tw"min-h-11!")
 
   /**
     * A number the simulation is telling you, as opposed to one you are telling it.
@@ -187,9 +177,9 @@ case class ControlElements(buttonBehaviors: ButtonBehaviors) {
     */
   private def reading(name: String, value: Signal[String]): HtmlElement =
     div(
-      cls := "reading",
-      span(cls := "name", name),
-      span(cls := "value", child.text <-- value)
+      cls := tw"flex items-baseline gap-2",
+      span(cls := "hint", name),
+      span(cls := tw"text-xl font-semibold text-(--accent) tabular-nums", child.text <-- value)
     )
 
   /**
@@ -199,12 +189,14 @@ case class ControlElements(buttonBehaviors: ButtonBehaviors) {
     * glance is all a setting deserves while you are watching the traffic rather than it.
     */
   private def readout(dial: Dial): HtmlElement =
-    button(
-      cls := "readout",
-      cls.toggle("open") <-- isOpen(Adjusting(dial)),
-      onClick --> toggle(Adjusting(dial)),
-      span(cls := "name", dial.name),
-      span(cls := "value", child.text <-- dial.reading)
+    Button(
+      pill,
+      cls := tw"gap-1.5",
+      cls.toggle(tw"border-(--accent)! text-(--accent)!") <-- adjusting.signal.map(_.contains(dial)),
+      aria.expanded <-- adjusting.signal.map(_.contains(dial)),
+      onClick --> (_ => adjusting.update(open => if (open.contains(dial)) None else Some(dial))),
+      span(cls := "muted", cls := tw"font-normal", dial.name),
+      span(cls := tw"tabular-nums", child.text <-- dial.reading)
     )
 
   /**
@@ -214,11 +206,14 @@ case class ControlElements(buttonBehaviors: ButtonBehaviors) {
     * road, and the road is above. Dragging this never moves anything above it.
     */
   private def slider(dial: Dial): HtmlElement =
-    div(
-      cls := "dial",
-      label(cls := "name", dial.name),
+    Card(
+      cls := "on",
+      cls := tw"flex items-center gap-3",
+      span(cls := "muted", cls := tw"text-sm", dial.name),
       input(
         tpe := "range",
+        cls := tw"h-11 min-w-0 flex-1 accent-(--accent)",
+        aria.label := dial.name,
         minAttr := dial.lowest.toString,
         maxAttr := dial.highest.toString,
         stepAttr := dial.step.toString,
@@ -227,20 +222,6 @@ case class ControlElements(buttonBehaviors: ButtonBehaviors) {
           onInput.mapToValue.map(_.toInt) --> dial.set
         )
       ),
-      span(cls := "value", child.text <-- dial.reading)
-    )
-
-  private def scenePicker: HtmlElement =
-    div(
-      cls := "scene-picker",
-      model.preloadedScenes.map { scene =>
-        button(
-          cls := "scene",
-          cls.toggle("current") <-- model.currentSceneName.signal.map(_.contains(scene.name)),
-          scene.name,
-          onClick.mapTo(scene.name) --> buttonBehaviors.loadScene,
-          onClick --> Observer[Any](_ => openPanel.set(None))
-        )
-      }
+      span(cls := tw"min-w-18 text-right font-semibold text-(--accent) tabular-nums", child.text <-- dial.reading)
     )
 }
