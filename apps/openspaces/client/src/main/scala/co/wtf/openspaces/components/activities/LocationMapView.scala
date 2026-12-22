@@ -1,6 +1,8 @@
 package co.wtf.openspaces.components.activities
 
 import com.billding.platform.text.*
+import com.billding.platform.client.{Button, Text}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import scala.scalajs.js
@@ -8,6 +10,7 @@ import scala.scalajs.js.annotation.JSGlobal
 import neotype.unwrap
 
 import co.wtf.openspaces.{AppState, Person, GitHubAvatar}
+import co.wtf.openspaces.components.Ui
 import co.wtf.openspaces.location.SharedLocation
 import co.wtf.openspaces.services.GeolocationService
 
@@ -71,32 +74,23 @@ object LocationMapView:
     val mapId = s"location-map-${scala.util.Random.nextInt(10000)}"
 
     div(
-      cls := "LocationMap",
-      // Header with toggle
+      cls := Ui.Section,
       div(
-        cls := "LocationMap-header",
-        h3(cls := "LocationMap-title", "📍 Find Your People"),
-        span(
-          cls := "LocationMap-count",
-          child.text <-- AppState.sharersCount.map(count =>
-            if count == 0 then "No one sharing"
-            else s"${Phrase.count(count, "person", "people")} sharing"
-          )
-        ),
-        button(
-          cls := "LocationMap-toggle",
-          child.text <-- expanded.signal.map(if _ then "Hide Map" else "Show Map"),
-          onClick --> Observer(_ => expanded.update(!_)),
-        ),
+        cls := tw"flex items-center gap-2",
+        h3(cls := Ui.SectionTitle, cls := tw"flex-1", "📍 Find Your People"),
+        Button.quiet(child.text <-- expanded.signal.map(if _ then "Hide map" else "Show map"), onClick --> (_ => expanded.update(!_))),
       ),
+      Text.hint(child.text <-- AppState.sharersCount.map(count =>
+        if count == 0 then "No one sharing" else s"${Phrase.count(count, "person", "people")} sharing"
+      )),
       // Map container (shown when expanded)
       child <-- expanded.signal.combineWith(AppState.sharersCount).map {
         case (true, count) if count > 0 =>
           div(
-            cls := "LocationMap-container",
+            cls := tw"mt-3",
             div(
               idAttr := mapId,
-              cls := "LocationMap-leaflet",
+              cls := tw"h-75 overflow-hidden rounded-lg",
               // Initialize map on mount with proper event-driven approach
               onMountCallback { ctx =>
                 initializeMapWhenReady(mapId, ctx.thisNode.ref)
@@ -111,11 +105,7 @@ object LocationMapView:
             },
           )
         case (true, 0) =>
-          div(
-            cls := "LocationMap-empty",
-            p("No one is sharing their location right now."),
-            p("Toggle the ", span(cls := "emoji", "📌"), " button in the top bar to share yours!"),
-          )
+          Text.hint("Tap 📌 in the top bar to share where you are.")
         case _ =>
           emptyNode
       },
@@ -234,7 +224,7 @@ object LocationMapView:
         else ""
 
         val popupContent = s"""
-          <div class="LocationPopup">
+          <div>
             <strong>$displayName</strong>$accuracyHtml<br/>
             <small>Updated $ageText</small><br/>
             <a href="https://www.google.com/maps/dir/?api=1&destination=${location.latitude},${location.longitude}" 

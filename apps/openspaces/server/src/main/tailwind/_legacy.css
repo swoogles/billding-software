@@ -5,19 +5,6 @@
     --yes: #38a169; /* connected */
 }
 
-.Card {
-    padding: var(--space-3);
-}
-
-:is(
-    .Card,
-    .LightningTalk-list,
-    .LightningTalk-night) {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--corner-md);
-}
-
 .connection-indicator-dot,
 .connection-banner,
 .connection-banner-content {
@@ -25,40 +12,23 @@
     justify-content: center;
 }
 
-.LightningTalks,
-.HackathonProjects-createForm {
-    display: flex;
-    flex-direction: column;
-}
-
 .connection-banner-content {
     display: flex;
     gap: var(--space-2);
 }
 
-.PageContainer,
-.ViewToggle {
+.PageContainer {
     gap: var(--space-1);
 }
 
-.TopicsContainer,
-.HackathonProjects-createForm,
-.HackathonProjects-createFormButtons {
+.TopicsContainer {
     gap: var(--space-3);
 }
 
-:is(
-    .LightningTalks,
-    .connection-banner) {
+.connection-banner {
     gap: var(--space-4);
 }
 
-.LightningTalk-list,
-.LightningTalk-night,
-.LightningTalk-row,
-.LightningTalk-slot,
-.LightningTalk-main,
-.LightningTalk-metaRow,
 .connection-banner-content {
     gap: var(--space-2);
 }
@@ -72,10 +42,7 @@
     padding: var(--space-3) var(--space-4);
 }
 
-:is(
-    .LightningTalk-meta,
-    .connection-indicator-dot
-) {
+.connection-indicator-dot {
     font-size: var(--type-xs);
 }
 
@@ -89,78 +56,6 @@
 .TopicsContainer {
     display: grid;
     width: 100%;
-}
-
-.LightningTalk-adminControls {
-    display: flex;
-}
-
-.LightningTalk-list,
-.LightningTalk-night {
-    padding: var(--space-3);
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    flex-direction: column;
-}
-
-.LightningTalk-row,
-.LightningTalk-slot {
-    display: grid;
-}
-
-.LightningTalk-row {
-    grid-template-columns: 1fr;
-    border: 1px solid var(--line);
-    border-radius: var(--corner-md);
-    padding: var(--space-2);
-    background: var(--surface);
-}
-
-.LightningTalk-slot {
-    grid-template-columns: auto 1fr;
-}
-
-.LightningTalk-slotNumber {
-    color: var(--accent);
-    font-weight: 800;
-    min-width: 26px;
-}
-
-.LightningTalk-main {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-}
-
-.LightningTalk-main--empty {
-    color: var(--muted);
-    font-style: italic;
-}
-
-.LightningTalk-title {
-    font-weight: 700;
-    line-height: 1.3;
-}
-
-.LightningTalk-meta {
-    color: var(--muted);
-}
-
-.LightningTalk-metaRow {
-    display: inline-flex;
-    max-width: 100%;
-}
-
-.LightningTalk-slot {
-    --entity-card-bg: var(--surface);
-    --entity-card-border-color: var(--color-night-100);
-    --entity-card-radius: 14px;
-    --entity-card-padding: var(--space-3);
-    background: var(--entity-card-bg);
-    border: 1px solid var(--entity-card-border-color);
-    border-radius: var(--entity-card-radius);
-    padding: var(--entity-card-padding);
-    box-shadow: 0 1px 2px rgba(22, 28, 54, 0.06);
 }
 
 .glyphicon {
@@ -300,172 +195,10 @@
     padding-top: var(--space-3);
 }
 
-/* Time header scrolls inline - aligned right to match sticky position */
-
-.LightningTalk-night--schedule {
-    margin-top: var(--space-2);
-}
-
-.HackathonProjects-createForm--compact {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-}
-
-/* What shows behind a card swiped to vote (platform/client's SwipeCard). */
-
-/* Expandable voter list */
-
-/* TopicCard layout: column with main row + expandable voter list */
-
-/* TopicCard-main: horizontal row [VoteIndicator] [Content] [Actions] */
-
-/* Room for the vote down the left. */
-
-/* Compact mode for schedule view - tighter vertical spacing */
-
-/* Warning variant (used for large hackathon groups) */
-
-/* ============================================
-   EntityCard Component Styles
-   ============================================ */
-
-:is(.LightningTalks) {
-    width: 100%;
-    padding: var(--space-3);
-}
-
-.HackathonProjects-createForm {
-    background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 100%);
-    padding: var(--space-4);
-    border-radius: var(--corner-md);
-}
-
-.HackathonProjects-createFormButtons {
-    display: flex;
-}
-
-.ActivitiesView-divider {
-  margin-top: 1.25rem;
-}
-
-/* ==========================================
-   Pending Approval Banner
-   ========================================== */
-
 /* Pending approval: platform.css's .note, set in from the page's edges. */
 .PendingApprovalBanner {
     margin: var(--space-2) var(--space-3) 0;
     font-size: var(--type-sm);
-}
-
-/* ============================================
-   Location Sharing
-   ============================================ */
-
-@keyframes locationPulse {
-    0%, 100% {
-        opacity: 1;
-    }
-    50% {
-        opacity: 0.6;
-    }
-}
-
-/* Location Map Component */
-.LocationMap {
-    margin-bottom: var(--space-4);
-    background: var(--surface);
-    border-radius: var(--corner-md);
-    border: 1px solid var(--line);
-    overflow: hidden;
-}
-
-.LocationMap-header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-    background: linear-gradient(135deg, #2a3358 0%, #4553b8 100%);
-    color: white;
-}
-
-.LocationMap-title {
-    margin: 0;
-    font-size: var(--type-md);
-    font-weight: 600;
-    flex: 1;
-    white-space: nowrap;
-}
-
-.LocationMap-count {
-    font-size: var(--type-sm);
-    opacity: 0.9;
-}
-
-.LocationMap-toggle {
-    padding: var(--space-1) var(--space-3);
-    background: rgba(255, 255, 255, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: var(--corner-sm);
-    color: white;
-    font-size: var(--type-sm);
-    cursor: pointer;
-    transition: background 0.15s ease;
-}
-
-.LocationMap-toggle:hover {
-    background: rgba(255, 255, 255, 0.3);
-}
-
-.LocationMap-container {
-    padding: var(--space-3);
-}
-
-.LocationMap-leaflet {
-    width: 100%;
-    height: 300px;
-    border-radius: var(--corner-sm);
-    overflow: hidden;
-}
-
-.LocationMap-empty {
-    padding: var(--space-5);
-    text-align: center;
-    color: var(--muted);
-}
-
-.LocationMap-empty p {
-    margin: var(--space-2) 0;
-}
-
-.LocationMap-empty .emoji {
-    font-size: 1.2em;
-}
-
-/* Leaflet popup styling */
-.LocationPopup {
-    min-width: 120px;
-}
-
-.LocationPopup strong {
-    display: block;
-    margin-bottom: var(--space-1);
-}
-
-.LocationPopup small {
-    color: var(--muted);
-}
-
-.LocationPopup a {
-    display: inline-block;
-    margin-top: var(--space-2);
-    color: var(--accent);
-    text-decoration: none;
-}
-
-.LocationPopup a:hover {
-    text-decoration: underline;
 }
 
 /* The shared app bar (platform/client's AppBar) on white, as OpenSpaces' header always was. */

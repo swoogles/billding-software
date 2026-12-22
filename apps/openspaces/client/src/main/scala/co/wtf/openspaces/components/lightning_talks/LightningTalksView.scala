@@ -1,12 +1,12 @@
 package co.wtf.openspaces.components.lightning_talks
 
 import com.raquo.laminar.api.L.{*, given}
+import com.billding.platform.client.{Actions, Button, Pill, Text}
 import com.jamesward.tailwind4s.tw
-import neotype.unwrap
 
 import co.wtf.openspaces.*
 import co.wtf.openspaces.lighting_talks.*
-import co.wtf.openspaces.components.lightning_talks.LightningTalkProposalCard
+import co.wtf.openspaces.components.Ui
 
 object LightningTalksView:
 
@@ -24,74 +24,25 @@ object LightningTalksView:
         state.proposalForSpeaker(user)
       }
 
-    val $proposalRows = lightningTalkState.signal.map { state =>
-      state.proposals.values.toList.sortBy(p => (p.createdAtEpochMs, p.id.unwrap))
-    }
-
     div(
-      cls := "LightningTalks",
       // Nothing to show until you sign up for a talk.
       cls := tw"empty:hidden",
-      // Show user's current lightning talk status (if signed up)
-      child.maybe <-- $myProposal.map {
-        case Some(proposal) =>
-          Some(div(
-            cls := "LightningTalks-myStatus",
-            LightningTalkProposalCard(
-              proposal = proposal,
-              metaText = Some(LightningTalkProposalCard.locationLabel(proposal)),
-              rowClass = "LightningTalk-row LightningTalk-row--myProposal",
-            ),
-            p(cls := "muted", "Spots will be randomly assigned...sometime. TBD."),
-            button(
-              cls := "text-button",
-              onClick --> Observer { _ =>
-                if !connectionStatus.checkReady() then
-                  setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
-                else
-                  sendLightningAction(
-                    LightningTalkAction.SetParticipation(
-                      name.now(),
-                      participating = false,
-                    ),
-                  )
-              },
-              "Opt out of lightning talks",
-            ),
-          ))
-        case None =>
-          None // Use unified plus button to sign up
-      },
-      child.maybe <-- showAdminControls.map { show =>
-        Option.when(show)(
-          div(
-            cls := "LightningTalk-adminControls",
-            button(
-              cls := "AdminControls-button AdminControls-button--primary button small primary",
-              "Draw For Next Night",
-              onClick --> Observer { _ =>
-                sendLightningAction(LightningTalkAction.DrawForNextNight(AppState.name.now()))
-              },
-            ),
+      child.maybe <-- $myProposal.map(_.map { proposal =>
+        div(
+          cls := Ui.Section,
+          h3(cls := Ui.SectionTitle, "Your lightning talk"),
+          div(cls := tw"my-2 flex items-center gap-2", Pill(LightningTalkProposalCard.locationLabel(proposal)), LightningTalkProposalCard.slack(proposal)),
+          Text.hint("Spots will be randomly assigned...sometime. TBD."),
+          Button.quiet(
+            "Opt out of lightning talks",
+            onClick --> { _ =>
+              if !connectionStatus.checkReady() then setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
+              else sendLightningAction(LightningTalkAction.SetParticipation(name.now(), participating = false))
+            },
           ),
         )
-      },
-      // All proposals section (simple audit view). TODO Restore as Admin only maybe?
-      // div(
-      //   cls := "LightningTalk-list",
-      //   h4(cls := "TopicSection-title", "All Interested Parties"),
-      //   child <-- $proposalRows.map { proposals =>
-      //     if proposals.isEmpty then
-      //       div(cls := "TopicSection-empty", "No lightning talk proposals yet.")
-      //     else
-      //       div(
-      //         proposals.map { proposal =>
-      //           LightningTalkProposalCard(
-      //             proposal = proposal,
-      //             metaText = Some(LightningTalkProposalCard.locationLabel(proposal)),
-      //           )
-      //         },
-      //       )
-      //   },
-      // ),
+      }),
+      child.maybe <-- showAdminControls.map(Option.when(_)(
+        Actions(Button("Draw For Next Night", onClick --> (_ => sendLightningAction(LightningTalkAction.DrawForNextNight(AppState.name.now())))))
+      )),
     )

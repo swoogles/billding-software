@@ -18,7 +18,7 @@ import co.wtf.openspaces.lighting_talks.{LightningTalkNight, LightningTalkPropos
 import co.wtf.openspaces.activities.{Activity, ActivityAction, ActivityState}
 import co.wtf.openspaces.FrontEnd.connectionStatus
 import co.wtf.openspaces.components.lightning_talks.LightningTalkProposalCard
-import co.wtf.openspaces.components.activities.{ActivityCard, NewActivityForm}
+import co.wtf.openspaces.components.activities.ActivityCard
 import co.wtf.openspaces.components.discussions.TopicCard
 import co.wtf.openspaces.components.schedule.{ScheduleJump, ScheduleSlotComponent}
 import co.wtf.openspaces.ConnectionStatusUI
@@ -400,31 +400,7 @@ object LinearScheduleView:
                   cls := SlotPanel,
                   dataAttr("time") := "8:00 PM Lightning Talks",
                   div(cls := "LinearTimeHeader LinearTimeHeader--lightning", cls := tw"mb-2 text-left text-sm font-bold text-sunrise-600", "⚡ 8:00 PM Lightning Talks"),
-                  div(
-                    cls := "LightningTalk-night LightningTalk-night--schedule",
-                    (1 to 10).toList.map { slotNumber =>
-                      val assigned = lightningSlotMap.get(slotNumber)
-                      div(
-                        assigned match
-                          case Some(proposal) =>
-                            LightningTalkProposalCard(
-                              proposal = proposal,
-                              metaText = None,
-                              rowClass = "LightningTalk-slot",
-                              slotNumber = Some(slotNumber),
-                            )
-                          case None =>
-                            div(
-                              cls := "LightningTalk-slot",
-                              div(cls := "LightningTalk-slotNumber", s"#$slotNumber"),
-                              div(
-                                cls := "LightningTalk-main LightningTalk-main--empty",
-                                "Open slot",
-                              ),
-                            ),
-                      )
-                    },
-                  ),
+                  LightningTalkProposalCard.night((1 to 10).map(slot => slot -> lightningSlotMap.get(slot))),
                 )
               },
             )

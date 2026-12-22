@@ -52,18 +52,18 @@ object ActivitiesView:
 
     div(
       cls := "ActivitiesView",
-      // Location sharing map at the top
-      LocationMapView(),
-      LightningTalksView(
-        lightningTalkState = lightningTalkState,
-        name = name,
-        showAdminControls = showAdminControls,
-        sendLightningAction = sendLightningAction,
-        setErrorMsg = setErrorMsg,
-        connectionStatus = connectionStatus,
-      ),
       div(
-        cls := "ActivitiesView-divider",
+        cls := tw"flex flex-col gap-4 px-3 pt-3",
+        // Location sharing map at the top
+        LocationMapView(),
+        LightningTalksView(
+          lightningTalkState = lightningTalkState,
+          name = name,
+          showAdminControls = showAdminControls,
+          sendLightningAction = sendLightningAction,
+          setErrorMsg = setErrorMsg,
+          connectionStatus = connectionStatus,
+        ),
       ),
       VotingQueueView[Activity, ActivityId](
         items = $activities,
