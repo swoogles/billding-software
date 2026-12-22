@@ -1,5 +1,6 @@
 package co.wtf.openspaces.mcp
 
+import com.billding.platform.hosting.AppView
 import co.wtf.openspaces.{Person, RoomSlot, ScheduleSnapshot}
 import co.wtf.openspaces.activities.ActivityService
 import co.wtf.openspaces.auth.AuthenticatedTicketService
@@ -43,31 +44,15 @@ final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
       prefersBorder = Some(true),
     )
 
-  /** The view: the app's stylesheet and script, by absolute URL, since a host may block `<base>`. */
+  /** The view, with the web app's stylesheet. */
   val html: String =
-    s"""<!doctype html>
-       |<html lang="en">
-       |<head>
-       |<meta charset="utf-8">
-       |<meta name="viewport" content="width=device-width, initial-scale=1">
-       |<base href="$base/">
-       |<title>OpenSpaces schedule</title>
-       |<link rel="stylesheet" href="$base/app.css">
-       |<style>
-       |  .AgentView-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; }
-       |  .AgentView-title { font-weight: 700; font-size: 1.1rem; }
-       |  .AgentView-open { white-space: nowrap; }
-       |  .AgentView-live { margin-left: 8px; font-size: 0.75rem; font-weight: 600; color: #16a34a; }
-       |  .AgentView-notice { margin: 0 16px 12px; padding: 8px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.15); }
-       |  .AgentView-notice--error { background: rgba(220, 60, 60, 0.15); }
-       |</style>
-       |</head>
-       |<body>
-       |<div id="app" data-prefix="$toolPrefix" data-app-url="$base/"></div>
-       |<script src="$base/agentview.js"></script>
-       |</body>
-       |</html>
-       |""".stripMargin
+    AppView.page(base, "OpenSpaces schedule", List("/app.css"), data = Map("prefix" -> toolPrefix), css =
+      """  .AgentView-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; }
+        |  .AgentView-title { font-weight: 700; font-size: 1.1rem; }
+        |  .AgentView-open { white-space: nowrap; }
+        |  .AgentView-live { margin-left: 8px; font-size: 0.75rem; font-weight: 600; color: #16a34a; }
+        |  .AgentView-notice { margin: 0 16px 12px; }
+        |  .AgentView-notice--error { background: rgba(220, 60, 60, 0.15); }""".stripMargin)
 
   val view: McpResourceHandler =
     McpApps.resourceHandler(viewUri, "openspaces-schedule", resourceMeta, Some("The OpenSpaces schedule, as the web app shows it"))(

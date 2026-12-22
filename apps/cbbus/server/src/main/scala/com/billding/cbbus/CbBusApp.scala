@@ -18,36 +18,16 @@ object CbBusApp extends HostedApp:
   override val agentTools = CbBusTools.all
   override val agentViews = List(AppView("next-bus", "The trip as the CB Buses app shows it, with other departure times", nextBusView))
 
-  /** The page `next_bus`'s view runs: the PWA's stylesheets and `agentview.js`, nothing else.
-    * Script and stylesheets use absolute URLs: a host may block `<base>`, which then leaves the
-    * view blank (Claude on Android did). `data-app-url` tells the script where the app lives. */
+  /** The page `next_bus`'s view runs, with the PWA's stylesheets. */
   private def nextBusView(base: String): String =
-    s"""<!doctype html>
-       |<html lang="en">
-       |<head>
-       |<meta charset="utf-8">
-       |<meta name="viewport" content="width=device-width, initial-scale=1">
-       |<base href="$base/">
-       |<title>CB Buses</title>
-       |<link rel="stylesheet" href="$base/styling/popup_nojs.css">
-       |<link rel="stylesheet" href="$base/platform.css">
-       |<link rel="stylesheet" href="$base/app.css">
-       |<style>
-       |  /* The app fills the screen; a view is as tall as its content, or reporting its size would grow it forever. */
-       |  html, body, #app { margin: 0; min-height: 0 !important; height: auto !important; }
-       |  .AgentView { padding: 8px 12px 12px; }
-       |  .AgentView-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
-       |  .AgentView-hint { font-size: 0.8rem; opacity: 0.7; }
-       |  .AgentView-save { white-space: nowrap; text-decoration: none; }
-       |  .AgentView-notice { padding: 8px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.15); }
-       |</style>
-       |</head>
-       |<body>
-       |<div id="app" data-app-url="$base"></div>
-       |<script src="$base/agentview.js"></script>
-       |</body>
-       |</html>
-       |""".stripMargin
+    AppView.page(base, "CB Buses", List("/styling/popup_nojs.css", "/platform.css", "/app.css"), css =
+      """  /* The app fills the screen; a view is as tall as its content, or reporting its size would grow it forever. */
+        |  html, body, #app { margin: 0; min-height: 0 !important; height: auto !important; }
+        |  .AgentView { padding: 8px 12px 12px; }
+        |  .AgentView-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+        |  .AgentView-hint { font-size: 0.8rem; opacity: 0.7; }
+        |  .AgentView-save { white-space: nowrap; text-decoration: none; }""".stripMargin)
+
   override val agentReads = List(
     AppRead.data("northbound_timetable", "Scheduled departures by stop toward Crested Butte, Mountain time.")(timetable(crestedbutte.RTA.Northbound.fullSchedule)),
     AppRead.data("southbound_timetable", "Scheduled departures by stop toward Gunnison, Mountain time.")(timetable(crestedbutte.RTA.Southbound.fullSchedule)),

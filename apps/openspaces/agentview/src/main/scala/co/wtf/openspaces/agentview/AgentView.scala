@@ -1,5 +1,6 @@
 package co.wtf.openspaces.agentview
 
+import com.billding.platform.client.AgentHost
 import co.wtf.openspaces.{ConnectionStatusUI, Person, RoomSlot, ScheduleSnapshot, Ticket, WebSocketMessageFromClient, WebSocketMessageFromServer}
 import co.wtf.openspaces.WebSocketMessageFromServer.{ActivityActionConfirmedMessage, DiscussionActionConfirmedMessage, LightningTalkActionConfirmedMessage}
 import co.wtf.openspaces.activities.ActivityState
@@ -41,14 +42,13 @@ object AgentView:
     def clearError(): Unit = error.set(None)
     def checkReady(): Boolean = false
 
-  private def tool(name: String): Json.Str =
-    Json.Str(Option(dom.document.getElementById("app").getAttribute("data-prefix")).getOrElse("") + name)
+  private def tool(name: String): String = AgentHost.data("prefix").getOrElse("") + name
 
   def main(args: Array[String]): Unit =
     val snapshot = Var(Option.empty[ScheduleSnapshot])
     val status = Var[Status](Status.Connecting)
-    val bridge = HostBridge(dom.window.parent)
-    val appUrl = Option(dom.document.getElementById("app").getAttribute("data-app-url")).getOrElse(dom.document.baseURI)
+    val host = AgentHost()
+    val appUrl = AgentHost.appUrl + "/"
 
     val viewer = Var(Person(""))
     // Seeded from the snapshot, then kept current by the live updates the web app also gets.
@@ -78,8 +78,7 @@ object AgentView:
             cls := "AgentView-open",
             href := appUrl,
             "Open the app",
-            // A sandboxed view can't navigate: ask the host to open the link.
-            onClick.preventDefault --> (_ => bridge.request("ui/open-link", Json.Obj("url" -> Json.Str(appUrl)))),
+            onClick.preventDefault --> (_ => host.openLink(appUrl)),
           ),
         ),
         child.maybe <-- ReadOnly.userErrorSignal.map(_.map(message => div(cls := "AgentView-notice", message))),
@@ -102,21 +101,12 @@ object AgentView:
         ),
       )
 
-    renderOnDomContentLoaded(dom.document.getElementById("app"), app)
+    renderOnDomContentLoaded(AgentHost.root, app)
 
     val loaded =
       for
-        _      <- bridge.request(
-                    "ui/initialize",
-                    Json.Obj(
-                      "appCapabilities" -> Json.Obj("availableDisplayModes" -> Json.Arr(Json.Str("inline"), Json.Str("fullscreen"))),
-                      "appInfo"         -> Json.Obj("name" -> Json.Str("openspaces-schedule"), "version" -> Json.Str("1.0.0")),
-                      "protocolVersion" -> Json.Str("2026-01-26"),
-                    ),
-                  )
-        _       = bridge.notify("ui/notifications/initialized", Json.Obj())
-        _       = reportSize(bridge) // only after the handshake, as the spec requires
-        result <- bridge.request("tools/call", Json.Obj("name" -> tool("schedule_state"), "arguments" -> Json.Obj()))
+        _      <- host.start("openspaces-schedule", "inline", "fullscreen")
+        result <- host.callTool(tool("schedule_state"))
       yield decode(result)
 
     loaded.onComplete {
@@ -127,7 +117,7 @@ object AgentView:
         activities.set(value.activityState)
         lightningTalks.set(value.lightningTalkState)
         status.set(Status.Ready)
-        follow(bridge, apply, live, attempt = 0)
+        follow(host, apply, live, attempt = 0)
       case Success(Left(message)) => status.set(Status.Failed(message))
       case Failure(error)         => status.set(Status.Failed(error.getMessage))
     }
@@ -135,14 +125,14 @@ object AgentView:
   /** Follow the app's WebSocket with a ticket from `live_ticket`, as the web app does; on a drop,
     * get a new ticket and reconnect, backing off up to 30 seconds. Only listens.
     */
-  private def follow(bridge: HostBridge, apply: WebSocketMessageFromServer => Unit, live: Var[Boolean], attempt: Int): Unit =
+  private def follow(host: AgentHost, apply: WebSocketMessageFromServer => Unit, live: Var[Boolean], attempt: Int): Unit =
     def retry(): Unit =
       live.set(false)
       val delay = math.min(30000, 2000 * (1 << math.min(attempt, 4)))
-      dom.window.setTimeout(() => follow(bridge, apply, live, attempt + 1), delay)
-    bridge
-      .request("tools/call", Json.Obj("name" -> tool("live_ticket"), "arguments" -> Json.Obj()))
-      .map(_.asObject.flatMap(_.get("structuredContent")).flatMap(_.as[LiveTicket].toOption))
+      dom.window.setTimeout(() => follow(host, apply, live, attempt + 1), delay)
+    host
+      .callTool(tool("live_ticket"))
+      .map(_.flatMap(_.as[LiveTicket].toOption))
       .onComplete {
         case Success(Some(ticket)) =>
           val socket = new dom.WebSocket(ticket.url)
@@ -155,22 +145,7 @@ object AgentView:
         case _ => retry()
       }
 
-  /** A `tools/call` result's `structuredContent`, as the shared snapshot type. */
-  private def decode(result: Json): Either[String, ScheduleSnapshot] =
-    result.asObject.flatMap(_.get("structuredContent")) match
+  private def decode(result: Option[Json]): Either[String, ScheduleSnapshot] =
+    result match
       case None          => Left("the schedule_state result had no structured content")
       case Some(content) => content.as[ScheduleSnapshot]
-
-  /** Hosts size a flexible view from these notifications (spec: Container Dimensions). The body
-    * is observed because its height follows the content; the root element's follows the frame.
-    */
-  private def reportSize(bridge: HostBridge): Unit =
-    var last = (0, 0)
-    val observer = new dom.ResizeObserver((_, _) =>
-      val element = dom.document.documentElement
-      val size = (element.scrollWidth, element.scrollHeight)
-      if size != last then
-        last = size
-        bridge.notify("ui/notifications/size-changed", Json.Obj("width" -> Json.Num(size._1), "height" -> Json.Num(size._2)))
-    )
-    observer.observe(dom.document.body)

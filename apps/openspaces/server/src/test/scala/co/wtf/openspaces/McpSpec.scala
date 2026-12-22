@@ -140,7 +140,7 @@ object McpSpec extends ZIOSpecDefault:
           // resolve against the sandbox's origin.
           html.contains("<script src=\"https://openspaces.test/agentview.js\"></script>"),
           html.contains("href=\"https://openspaces.test/app.css\""),
-          html.contains("data-app-url=\"https://openspaces.test/\""),
+          html.contains("data-app-url=\"https://openspaces.test\""),
           domains.contains(Json.Str("https://openspaces.test")),
           item.flatMap(i => field(i, "_meta", "ui", "csp", "connectDomains")).contains(Json.Arr(Json.Str("wss://openspaces.test"))),
         )
