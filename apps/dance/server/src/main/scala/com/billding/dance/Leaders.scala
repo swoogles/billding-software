@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
 import com.billding.platform.hosting.{Emails, Refused, SignedInUser}
@@ -19,35 +20,25 @@ import javax.sql.DataSource
 final class Leaders(ds: DataSource):
   private val db = Sql(ds, "dance")
 
-  def leadsOf(email: String): Task[Set[String]] = db("leaders-of") { c =>
-    val q = c.prepareStatement("SELECT piece FROM piece_leaders WHERE email = ?")
-    q.setString(1, Emails.canonical(email))
-    val rs = q.executeQuery()
-    Iterator.continually(rs).takeWhile(_.next()).map(_.getString(1)).toSet
+  def leadsOf(email: String): Task[Set[String]] = db.connect("leaders-of") {
+    sql"SELECT piece FROM piece_leaders WHERE email = ${Emails.canonical(email)}".query[String].run().toSet
   }
 
-  def all: Task[List[PieceLeader]] = db("leaders-all") { c =>
-    val rs = c.createStatement().executeQuery("SELECT piece, email FROM piece_leaders ORDER BY piece, added_at")
-    Iterator.continually(rs).takeWhile(_.next()).map(r => PieceLeader(r.getString(1), r.getString(2))).toList
+  def all: Task[List[PieceLeader]] = db.connect("leaders-all") {
+    sql"SELECT piece, email FROM piece_leaders ORDER BY piece, added_at".query[(String, String)].run().toList.map(PieceLeader(_, _))
   }
 
-  def add(l: PieceLeader, by: String): Task[Unit] = db("leaders-add") { c =>
-    val q = c.prepareStatement("INSERT INTO piece_leaders (piece, email, added_by) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
-    q.setString(1, l.piece); q.setString(2, l.email); q.setString(3, by)
-    q.executeUpdate(): Unit
-  }
+  def add(l: PieceLeader, by: String): Task[Unit] = db.connect("leaders-add") {
+    sql"INSERT INTO piece_leaders (piece, email, added_by) VALUES (${l.piece}, ${l.email}, $by) ON CONFLICT DO NOTHING".update.run()
+  }.unit
 
-  def remove(l: PieceLeader): Task[Boolean] = db("leaders-remove") { c =>
-    val q = c.prepareStatement("DELETE FROM piece_leaders WHERE piece = ? AND email = ?")
-    q.setString(1, l.piece); q.setString(2, l.email)
-    q.executeUpdate() > 0
+  def remove(l: PieceLeader): Task[Boolean] = db.connect("leaders-remove") {
+    sql"DELETE FROM piece_leaders WHERE piece = ${l.piece} AND email = ${l.email}".update.run() > 0
   }
 
   /** Everyone who has signed in here, or saved their picks before this was kept. */
-  def people: Task[List[String]] = db("leaders-people") { c =>
-    val rs = c.createStatement().executeQuery(
-      "SELECT email FROM dancers_seen UNION SELECT email FROM people ORDER BY 1")
-    Iterator.continually(rs).takeWhile(_.next()).map(r => Emails.canonical(r.getString(1))).toList.distinct
+  def people: Task[List[String]] = db.connect("leaders-people") {
+    sql"SELECT email FROM dancers_seen UNION SELECT email FROM people ORDER BY 1".query[String].run().toList.map(Emails.canonical).distinct
   }
 
   private val noted = ConcurrentHashMap.newKeySet[String]()
@@ -56,12 +47,9 @@ final class Leaders(ds: DataSource):
   def seen(email: String): UIO[Unit] =
     val who = Emails.canonical(email)
     if !noted.add(who) then ZIO.unit
-    else db("leaders-seen") { c =>
-      val q = c.prepareStatement(
-        "INSERT INTO dancers_seen (email) VALUES (?) ON CONFLICT (email) DO UPDATE SET last_seen = now()")
-      q.setString(1, who)
-      q.executeUpdate(): Unit
-    }.catchAll(_ => ZIO.succeed(noted.remove(who)).unit)
+    else db.connect("leaders-seen") {
+      sql"INSERT INTO dancers_seen (email) VALUES ($who) ON CONFLICT (email) DO UPDATE SET last_seen = now()".update.run()
+    }.unit.catchAll(_ => ZIO.succeed(noted.remove(who)).unit)
 
   /** The pieces this person may post for. */
   def pieces(r: Request): Task[Set[String]] =

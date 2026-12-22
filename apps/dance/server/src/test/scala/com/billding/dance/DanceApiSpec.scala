@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.testkit.TestDatabase
 import com.billding.platform.hosting.{Access, SignedInUser}
@@ -95,13 +96,13 @@ object DanceApiSpec extends ZIOSpecDefault:
         for
           ds     <- TestDatabase.pool(DanceApp.Schema)
           videos  = Videos(ds)
-          _      <- Sql(ds, "dance")("old-youtube") { c =>
-                      c.createStatement().executeUpdate(
-                        "INSERT INTO videos (id, piece, title, youtube, added_by) VALUES ('yt', 'uprising', 'Old', 'example0001', 'ana@example.com')")
+          _      <- Sql(ds, "dance").connect("old-youtube") {
+                      sql"INSERT INTO videos (id, piece, title, youtube, added_by) VALUES ('yt', 'uprising', 'Old', 'example0001', 'ana@example.com')"
+                        .update.run()
                     }
           _      <- uploaded(videos, "earlier")
-          _      <- Sql(ds, "dance")("age-clip") { c =>
-                      c.createStatement().executeUpdate("UPDATE videos SET created_at = now() - interval '7 days' WHERE id = 'earlier'")
+          _      <- Sql(ds, "dance").connect("age-clip") {
+                      sql"UPDATE videos SET created_at = now() - interval '7 days' WHERE id = 'earlier'".update.run()
                     }
           _      <- uploaded(videos, "today", made = false)
           listed <- videos.all(leads = Set.empty)

@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
 import com.billding.platform.hosting.SignedInUser
@@ -18,130 +19,86 @@ import javax.sql.DataSource
 final class Videos(ds: DataSource):
   private val db = Sql(ds, "dance")
 
-  private val Columns = "id, piece, title, file_key, size, song_offset, state, note"
+  import Videos.{Columns, Row, Retied}
 
-  private def read(r: java.sql.ResultSet): Video =
-    val offset = Option(r.getObject("song_offset")).map(_.asInstanceOf[Number].doubleValue)
-    val version = Option(r.getString("file_key")).fold("")(k => Integer.toHexString(k.hashCode))
-    Video(r.getString("id"), r.getString("piece"), r.getString("title"), version, r.getLong("size"), offset,
-      processing = r.getString("state") == "processing", note = r.getString("note"))
-
-  def all(leads: Set[String]): Task[VideoList] = db("videos-all") { c =>
-    val rs = c.createStatement().executeQuery(
-      s"""SELECT $Columns, created_at > now() - interval '7 days' AS recent
-         |FROM videos WHERE removed_at IS NULL AND original_key IS NOT NULL ORDER BY position, created_at""".stripMargin)
-    val recent = Set.newBuilder[String]
-    val videos = Iterator.continually(rs).takeWhile(_.next()).map { r =>
-      val video = read(r)
-      if r.getBoolean("recent") then recent += video.id
-      video
-    }.toList
-    VideoList(videos, leads.nonEmpty, recent.result(), leads)
+  def all(leads: Set[String]): Task[VideoList] = db.connect("videos-all") {
+    val rows = sql"""SELECT $Columns, created_at > now() - interval '7 days' AS recent
+                     FROM videos WHERE removed_at IS NULL AND original_key IS NOT NULL ORDER BY position, created_at"""
+      .query[(Row, Boolean)].run().toList
+    VideoList(rows.map(_._1.video), leads.nonEmpty, rows.collect { case (r, true) => r.id }.toSet, leads)
   }
 
-  def get(id: String): Task[Option[Video]] = db("videos-get") { c =>
-    val q = c.prepareStatement(s"SELECT $Columns FROM videos WHERE id = ? AND removed_at IS NULL AND original_key IS NOT NULL")
-    q.setString(1, id)
-    val rs = q.executeQuery()
-    Option.when(rs.next())(read(rs))
+  def get(id: String): Task[Option[Video]] = db.connect("videos-get") {
+    sql"SELECT $Columns FROM videos WHERE id = $id AND removed_at IS NULL AND original_key IS NOT NULL".query[Row].run().headOption.map(_.video)
   }
 
   /** The keys of the video dancers download, and its poster, once it's made. */
-  def files(id: String): Task[Option[(Option[String], Option[String])]] = db("videos-files") { c =>
-    val q = c.prepareStatement("SELECT file_key, poster_key FROM videos WHERE id = ? AND removed_at IS NULL")
-    q.setString(1, id)
-    val rs = q.executeQuery()
-    Option.when(rs.next())((Option(rs.getString(1)), Option(rs.getString(2))))
+  def files(id: String): Task[Option[(Option[String], Option[String])]] = db.connect("videos-files") {
+    sql"SELECT file_key, poster_key FROM videos WHERE id = $id AND removed_at IS NULL".query[(Option[String], Option[String])].run().headOption
   }
 
   /** The piece a video (removed or not) is for. */
-  def pieceOf(id: String): Task[Option[String]] = db("videos-piece") { c =>
-    val q = c.prepareStatement("SELECT piece FROM videos WHERE id = ?")
-    q.setString(1, id)
-    val rs = q.executeQuery()
-    Option.when(rs.next())(rs.getString(1))
+  def pieceOf(id: String): Task[Option[String]] = db.connect("videos-piece") {
+    sql"SELECT piece FROM videos WHERE id = $id".query[String].run().headOption
   }
 
   /** A new upload, waiting for VideoJobs. */
-  def add(id: String, piece: String, title: String, originalKey: String, by: String): Task[Unit] = db("videos-add") { c =>
-    val q = c.prepareStatement(
-      """INSERT INTO videos (id, piece, title, original_key, state, added_by, position)
-        |VALUES (?, ?, ?, ?, 'processing', ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM videos))""".stripMargin)
-    List(id, piece, title, originalKey, by).zipWithIndex.foreach((s, i) => q.setString(i + 1, s))
-    q.executeUpdate(): Unit
-  }
+  def add(id: String, piece: String, title: String, originalKey: String, by: String): Task[Unit] = db.connect("videos-add") {
+    sql"""INSERT INTO videos (id, piece, title, original_key, state, added_by, position)
+          VALUES ($id, $piece, $title, $originalKey, 'processing', $by, (SELECT COALESCE(MAX(position), 0) + 1 FROM videos))""".update.run()
+  }.unit
 
   /** Waiting to be made: the id, piece and original's key. */
-  def waiting: Task[List[(String, String, String)]] = db("videos-waiting") { c =>
-    val rs = c.createStatement().executeQuery(
-      "SELECT id, piece, original_key FROM videos WHERE state = 'processing' AND removed_at IS NULL AND original_key IS NOT NULL ORDER BY created_at")
-    Iterator.continually(rs).takeWhile(_.next()).map(r => (r.getString(1), r.getString(2), r.getString(3))).toList
+  def waiting: Task[List[(String, String, String)]] = db.connect("videos-waiting") {
+    sql"""SELECT id, piece, original_key FROM videos
+          WHERE state = 'processing' AND removed_at IS NULL AND original_key IS NOT NULL ORDER BY created_at"""
+      .query[(String, String, String)].run().toList
   }
 
   def made(id: String, fileKey: String, posterKey: String, size: Long, offset: Option[Double], note: String): Task[Unit] =
-    db("videos-made") { c =>
-      val q = c.prepareStatement(
-        "UPDATE videos SET file_key = ?, poster_key = ?, size = ?, song_offset = ?, note = ?, matcher = ?, state = 'ready', updated_at = now() WHERE id = ?")
-      q.setString(1, fileKey); q.setString(2, posterKey); q.setLong(3, size)
-      q.setObject(4, offset.map(Double.box).orNull, java.sql.Types.DOUBLE); q.setString(5, note)
-      q.setInt(6, AudioSync.Version); q.setString(7, id)
-      q.executeUpdate(): Unit
-    }
+    db.connect("videos-made") {
+      sql"""UPDATE videos SET file_key = $fileKey, poster_key = $posterKey, size = $size, song_offset = $offset, note = $note,
+              matcher = ${AudioSync.Version}, state = 'ready', updated_at = now()
+            WHERE id = $id""".update.run()
+    }.unit
 
   /** Videos an older matcher couldn't line up go back in the queue, to be made again. */
-  def retryUnmatched: Task[Int] = db("videos-retry") { c =>
-    val q = c.prepareStatement(
-      """UPDATE videos SET state = 'processing', updated_at = now()
-        |WHERE state = 'ready' AND song_offset IS NULL AND matcher < ? AND removed_at IS NULL AND original_key IS NOT NULL
-        |  AND piece IN (SELECT piece FROM piece_songs)""".stripMargin)
-    q.setInt(1, AudioSync.Version)
-    q.executeUpdate()
+  def retryUnmatched: Task[Int] = db.connect("videos-retry") {
+    sql"""UPDATE videos SET state = 'processing', updated_at = now()
+          WHERE state = 'ready' AND song_offset IS NULL AND matcher < ${AudioSync.Version} AND removed_at IS NULL AND original_key IS NOT NULL
+            AND piece IN (SELECT piece FROM piece_songs)""".update.run()
   }
 
   /** A video that was already made keeps its copy (a retry that failed); a new one is marked failed. */
-  def failed(id: String, note: String): Task[Unit] = db("videos-failed") { c =>
-    val q = c.prepareStatement(
-      """UPDATE videos SET state = CASE WHEN file_key IS NULL THEN 'failed' ELSE 'ready' END,
-        |  note = CASE WHEN file_key IS NULL THEN ? ELSE note END, updated_at = now() WHERE id = ?""".stripMargin)
-    q.setString(1, note); q.setString(2, id)
-    q.executeUpdate(): Unit
-  }
+  def failed(id: String, note: String): Task[Unit] = db.connect("videos-failed") {
+    sql"""UPDATE videos SET state = CASE WHEN file_key IS NULL THEN 'failed' ELSE 'ready' END,
+            note = CASE WHEN file_key IS NULL THEN $note ELSE note END, updated_at = now() WHERE id = $id""".update.run()
+  }.unit
 
   /** Whether there was such a video to change. */
-  def update(id: String, edit: VideoEdit): Task[Boolean] = db("videos-update") { c =>
-    val q = c.prepareStatement("UPDATE videos SET piece = ?, title = ?, updated_at = now() WHERE id = ? AND removed_at IS NULL")
-    q.setString(1, edit.piece); q.setString(2, edit.title.trim); q.setString(3, id)
-    q.executeUpdate() > 0
+  def update(id: String, edit: VideoEdit): Task[Boolean] = db.connect("videos-update") {
+    sql"UPDATE videos SET piece = ${edit.piece}, title = ${edit.title.trim}, updated_at = now() WHERE id = $id AND removed_at IS NULL"
+      .update.run() > 0
   }
 
   /** The two trade places in the order; false unless both are there. Ties (equal positions) are
     * broken first, so a swap always moves them.
     */
-  def swap(a: String, b: String): Task[Boolean] = db.tx("videos-swap") { c =>
-    c.createStatement().executeUpdate(
-      """UPDATE videos SET position = ordered.n
-        |FROM (SELECT id, row_number() OVER (ORDER BY position, created_at) AS n FROM videos) AS ordered
-        |WHERE videos.id = ordered.id AND videos.position <> ordered.n""".stripMargin)
-    val q = c.prepareStatement(
-      """UPDATE videos SET position = other.position
-        |FROM videos AS other
-        |WHERE (videos.id, other.id) IN ((?, ?), (?, ?))
-        |  AND videos.removed_at IS NULL AND other.removed_at IS NULL""".stripMargin)
-    q.setString(1, a); q.setString(2, b); q.setString(3, b); q.setString(4, a)
-    q.executeUpdate() == 2
+  def swap(a: String, b: String): Task[Boolean] = db.transact("videos-swap") {
+    sql"$Retied".update.run()
+    sql"""UPDATE videos SET position = other.position
+          FROM videos AS other
+          WHERE (videos.id, other.id) IN (($a, $b), ($b, $a))
+            AND videos.removed_at IS NULL AND other.removed_at IS NULL""".update.run() == 2
   }
 
   /** Hidden, not gone: [[restore]] brings it back where it was. The files stay in the bucket. */
-  def remove(id: String): Task[Boolean] = db("videos-remove") { c =>
-    val q = c.prepareStatement("UPDATE videos SET removed_at = now() WHERE id = ? AND removed_at IS NULL")
-    q.setString(1, id)
-    q.executeUpdate() > 0
+  def remove(id: String): Task[Boolean] = db.connect("videos-remove") {
+    sql"UPDATE videos SET removed_at = now() WHERE id = $id AND removed_at IS NULL".update.run() > 0
   }
 
-  def restore(id: String): Task[Boolean] = db("videos-restore") { c =>
-    val q = c.prepareStatement("UPDATE videos SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL")
-    q.setString(1, id)
-    q.executeUpdate() > 0
+  def restore(id: String): Task[Boolean] = db.connect("videos-restore") {
+    sql"UPDATE videos SET removed_at = NULL WHERE id = $id AND removed_at IS NOT NULL".update.run() > 0
   }
 
 /** Makes each uploaded video, one at a time (a phone's 4K recording is a lot of work for the
@@ -190,6 +147,23 @@ final class VideoJobs(videos: Videos, songs: Songs, store: ObjectStore, mixer: S
     }
 
 object Videos:
+  private val Columns = SqlLiteral("id, piece, title, file_key, size, song_offset, state, note")
+
+  /** A `videos` row, in [[Columns]] order. */
+  private final case class Row(
+    id: String, piece: String, title: String, fileKey: Option[String], size: Long, songOffset: Option[Double], state: String, note: String,
+  ) derives DbCodec:
+    def video: Video =
+      Video(id, piece, title, fileKey.fold("")(k => Integer.toHexString(k.hashCode)), size, songOffset,
+        processing = state == "processing", note = note)
+
+  /** Positions renumbered 1, 2, 3... in their current order, so no two are equal. */
+  private val Retied = SqlLiteral(
+    """UPDATE videos SET position = ordered.n
+       FROM (SELECT id, row_number() OVER (ORDER BY position, created_at) AS n FROM videos) AS ordered
+       WHERE videos.id = ordered.id AND videos.position <> ordered.n"""
+  )
+
   def routes(videos: Videos, leaders: Leaders, storage: Option[(ObjectStore, VideoJobs)]): Routes[Any, Response] =
     def editor(stage: String, r: Request)(f: (String, Set[String]) => Task[Response]) = leaders.only(stage, r, "videos")(f)
 

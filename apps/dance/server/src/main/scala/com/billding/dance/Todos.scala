@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
 import zio.*
@@ -14,40 +15,32 @@ import javax.sql.DataSource
 final class Todos(ds: DataSource):
   private val db = Sql(ds, "dance")
 
-  def all: Task[List[Todo]] = db("todos-all") { c =>
-    val rs = c.createStatement().executeQuery("SELECT id, text, piece FROM todos WHERE removed_at IS NULL ORDER BY created_at")
-    Iterator.continually(rs).takeWhile(_.next()).map(r => Todo(r.getString(1), r.getString(2), Option(r.getString(3)))).toList
+  def all: Task[List[Todo]] = db.connect("todos-all") {
+    sql"SELECT id, text, piece FROM todos WHERE removed_at IS NULL ORDER BY created_at".query[(String, String, Option[String])].run().toList
+      .map(Todo(_, _, _))
   }
 
-  def add(t: Todo, by: String): Task[Unit] = db("todos-add") { c =>
-    val q = c.prepareStatement("INSERT INTO todos (id, text, piece, added_by) VALUES (?, ?, ?, ?)")
-    q.setString(1, t.id); q.setString(2, t.text); q.setString(3, t.piece.orNull); q.setString(4, by)
-    q.executeUpdate(): Unit
-  }
+  def add(t: Todo, by: String): Task[Unit] = db.connect("todos-add") {
+    sql"INSERT INTO todos (id, text, piece, added_by) VALUES (${t.id}, ${t.text}, ${t.piece}, $by)".update.run()
+  }.unit
 
   /** Whether there is such a to-do (removed or not), and its piece. */
-  def pieceOf(id: String): Task[Option[Option[String]]] = db("todos-piece") { c =>
-    val q = c.prepareStatement("SELECT piece FROM todos WHERE id = ?")
-    q.setString(1, id)
-    val rs = q.executeQuery()
-    Option.when(rs.next())(Option(rs.getString(1)))
+  def pieceOf(id: String): Task[Option[Option[String]]] = db.connect("todos-piece") {
+    sql"SELECT piece FROM todos WHERE id = $id".query[Option[String]].run().headOption
   }
 
-  def update(t: Todo): Task[Boolean] = db("todos-update") { c =>
-    val q = c.prepareStatement("UPDATE todos SET text = ?, piece = ?, updated_at = now() WHERE id = ? AND removed_at IS NULL")
-    q.setString(1, t.text); q.setString(2, t.piece.orNull); q.setString(3, t.id)
-    q.executeUpdate() > 0
-  }
-
-  private def mark(stage: String, sql: String)(id: String): Task[Boolean] = db(stage) { c =>
-    val q = c.prepareStatement(sql)
-    q.setString(1, id)
-    q.executeUpdate() > 0
+  def update(t: Todo): Task[Boolean] = db.connect("todos-update") {
+    sql"UPDATE todos SET text = ${t.text}, piece = ${t.piece}, updated_at = now() WHERE id = ${t.id} AND removed_at IS NULL".update.run() > 0
   }
 
   /** Hidden, not gone: [[restore]] brings it back where it was. */
-  val remove: String => Task[Boolean]  = mark("todos-remove", "UPDATE todos SET removed_at = now() WHERE id = ? AND removed_at IS NULL")
-  val restore: String => Task[Boolean] = mark("todos-restore", "UPDATE todos SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL")
+  def remove(id: String): Task[Boolean] = db.connect("todos-remove") {
+    sql"UPDATE todos SET removed_at = now() WHERE id = $id AND removed_at IS NULL".update.run() > 0
+  }
+
+  def restore(id: String): Task[Boolean] = db.connect("todos-restore") {
+    sql"UPDATE todos SET removed_at = NULL WHERE id = $id AND removed_at IS NOT NULL".update.run() > 0
+  }
 
 object Todos:
   def routes(todos: Todos, leaders: Leaders): Routes[Any, Response] =

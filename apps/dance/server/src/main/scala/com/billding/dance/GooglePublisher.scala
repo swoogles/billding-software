@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import zio.*
 import java.nio.charset.StandardCharsets.UTF_8
@@ -34,17 +35,13 @@ private[dance] final class GooglePublisher(ds: DataSource, google: GoogleCalenda
     val bytes = Base64.getDecoder.decode(value)
     String(cipher(Cipher.DECRYPT_MODE, bytes.take(12)).doFinal(bytes.drop(12)), UTF_8)
 
-  def read: Task[Map[String, String]] = db("google-status") { c =>
-    val rs = c.createStatement().executeQuery("SELECT name, value FROM google_calendars")
-    Iterator.continually(rs).takeWhile(_.next()).map(r => r.getString(1) -> r.getString(2)).toMap
+  def read: Task[Map[String, String]] = db.connect("google-status") {
+    sql"SELECT name, value FROM google_calendars".query[(String, String)].run().toMap
   }
 
-  private def save(name: String, value: String): Task[Unit] = db("google-save") { c =>
-    val q = c.prepareStatement("INSERT INTO google_calendars (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value")
-    q.setString(1, name)
-    q.setString(2, value)
-    q.executeUpdate(): Unit
-  }
+  private def save(name: String, value: String): Task[Unit] = db.connect("google-save") {
+    sql"INSERT INTO google_calendars (name, value) VALUES ($name, $value) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value".update.run()
+  }.unit
 
   def ready(state: Map[String, String]): Boolean =
     state.contains("refresh") && feeds.forall(f => state.contains(f.file))

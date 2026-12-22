@@ -1,5 +1,7 @@
 package com.billding.dance
 
+import com.augustnagro.magnum.*
+import com.billding.platform.db.Pg
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
 import zio.*
@@ -14,25 +16,20 @@ import javax.sql.DataSource
 final class CueSheets(ds: DataSource):
   private val db = Sql(ds, "dance")
 
-  def get(piece: String): Task[CueSheet] = db("cues-get") { c =>
-    val q = c.prepareStatement("SELECT body::text FROM cue_sheets WHERE piece = ?")
-    q.setString(1, piece)
-    val rs = q.executeQuery()
-    Option.when(rs.next())(rs.getString(1))
-  }.flatMap {
-    case None       => ZIO.succeed(CueSheet.defaultFor(piece))
-    case Some(json) => ZIO.fromEither(json.fromJson[CueSheet]).mapError(e => IllegalStateException(s"a stored cue sheet doesn't read: $e"))
+  import CueSheets.given
+
+  def get(piece: String): Task[CueSheet] = db.connect("cues-get") {
+    sql"SELECT body FROM cue_sheets WHERE piece = $piece".query[CueSheet].run().headOption.getOrElse(CueSheet.defaultFor(piece))
   }
 
-  def put(piece: String, sheet: CueSheet, by: String): Task[Unit] = db("cues-put") { c =>
-    val q = c.prepareStatement(
-      """INSERT INTO cue_sheets (piece, body, updated_by) VALUES (?, ?::jsonb, ?)
-        |ON CONFLICT (piece) DO UPDATE SET body = EXCLUDED.body, updated_by = EXCLUDED.updated_by, updated_at = now()""".stripMargin)
-    q.setString(1, piece); q.setString(2, sheet.toJson); q.setString(3, by)
-    q.executeUpdate(): Unit
-  }
+  def put(piece: String, sheet: CueSheet, by: String): Task[Unit] = db.connect("cues-put") {
+    sql"""INSERT INTO cue_sheets (piece, body, updated_by) VALUES ($piece, $sheet, $by)
+          ON CONFLICT (piece) DO UPDATE SET body = EXCLUDED.body, updated_by = EXCLUDED.updated_by, updated_at = now()""".update.run()
+  }.unit
 
 object CueSheets:
+  private given sheets: DbCodec[CueSheet] = Pg.jsonb
+
   def routes(sheets: CueSheets, songs: Songs, leaders: Leaders): Routes[Any, Response] =
     def known(piece: String) =
       ZIO.fromOption(Butte.piece(piece)).orElse(refuse(Status.NotFound, s"There's no piece called $piece."))

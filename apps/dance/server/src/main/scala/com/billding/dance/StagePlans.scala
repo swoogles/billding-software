@@ -1,5 +1,7 @@
 package com.billding.dance
 
+import com.augustnagro.magnum.*
+import com.billding.platform.db.Pg
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
 import zio.*
@@ -12,71 +14,55 @@ import javax.sql.DataSource
 final class StagePlans(ds: DataSource):
   private val db = Sql(ds, "dance")
 
-  def get(piece: String): Task[Option[StagePlan]] = db("stage-get") { c =>
-    val q = c.prepareStatement("SELECT body::text FROM stage_plans WHERE piece = ?")
-    q.setString(1, piece)
-    val rs = q.executeQuery()
-    Option.when(rs.next())(rs.getString(1))
-  }.flatMap(ZIO.foreach(_)(json =>
-    ZIO.fromEither(json.fromJson[StagePlan]).mapError(e => IllegalStateException(s"a stored stage plan doesn't read: $e"))))
+  import StagePlans.given
 
-  def put(piece: String, plan: StagePlan, by: String): Task[Unit] = db("stage-put") { c =>
-    val q = c.prepareStatement(
-      """INSERT INTO stage_plans (piece, body, updated_by) VALUES (?, ?::jsonb, ?)
-        |ON CONFLICT (piece) DO UPDATE SET body = EXCLUDED.body, updated_by = EXCLUDED.updated_by, updated_at = now()""".stripMargin)
-    q.setString(1, piece); q.setString(2, plan.toJson); q.setString(3, by)
-    q.executeUpdate(): Unit
+  def get(piece: String): Task[Option[StagePlan]] = db.connect("stage-get") {
+    sql"SELECT body FROM stage_plans WHERE piece = $piece".query[StagePlan].run().headOption
   }
 
-  def remove(piece: String): Task[Unit] = db("stage-remove") { c =>
-    val q = c.prepareStatement("DELETE FROM stage_plans WHERE piece = ?")
-    q.setString(1, piece)
-    q.executeUpdate(): Unit
-  }
+  def put(piece: String, plan: StagePlan, by: String): Task[Unit] = db.connect("stage-put") {
+    sql"""INSERT INTO stage_plans (piece, body, updated_by) VALUES ($piece, $plan, $by)
+          ON CONFLICT (piece) DO UPDATE SET body = EXCLUDED.body, updated_by = EXCLUDED.updated_by, updated_at = now()""".update.run()
+  }.unit
+
+  def remove(piece: String): Task[Unit] = db.connect("stage-remove")(sql"DELETE FROM stage_plans WHERE piece = $piece".update.run()).unit
 
   /** The leaders' per-section formations, if they've started any. */
-  def blocking(piece: String): Task[Option[Blocking]] = db("blocking-get") { c =>
-    val q = c.prepareStatement("SELECT body::text FROM stage_blocking WHERE piece = ?")
-    q.setString(1, piece)
-    val rs = q.executeQuery()
-    Option.when(rs.next())(rs.getString(1))
-  }.flatMap(ZIO.foreach(_)(json =>
-    ZIO.fromEither(json.fromJson[Blocking]).mapError(e => IllegalStateException(s"stored formations don't read: $e"))))
-
-  def putBlocking(piece: String, b: Blocking, by: String): Task[Unit] = db("blocking-put") { c =>
-    val q = c.prepareStatement(
-      """INSERT INTO stage_blocking (piece, body, updated_by) VALUES (?, ?::jsonb, ?)
-        |ON CONFLICT (piece) DO UPDATE SET body = EXCLUDED.body, updated_by = EXCLUDED.updated_by, updated_at = now()""".stripMargin)
-    q.setString(1, piece); q.setString(2, b.toJson); q.setString(3, by)
-    q.executeUpdate(): Unit
+  def blocking(piece: String): Task[Option[Blocking]] = db.connect("blocking-get") {
+    sql"SELECT body FROM stage_blocking WHERE piece = $piece".query[Blocking].run().headOption
   }
+
+  def putBlocking(piece: String, b: Blocking, by: String): Task[Unit] = db.connect("blocking-put") {
+    sql"""INSERT INTO stage_blocking (piece, body, updated_by) VALUES ($piece, $b, $by)
+          ON CONFLICT (piece) DO UPDATE SET body = EXCLUDED.body, updated_by = EXCLUDED.updated_by, updated_at = now()""".update.run()
+  }.unit
 
   /** One section, leaving the others alone, so leaders editing different sections don't clash.
     * None empties it.
     */
-  def putSection(piece: String, cue: String, s: Option[SectionSpots], by: String): Task[Unit] = db("blocking-section") { c =>
-    val q = s match
+  def putSection(piece: String, cue: String, s: Option[SectionSpots], by: String): Task[Unit] = db.connect("blocking-section") {
+    s match
       case Some(spots) =>
-        val q = c.prepareStatement(
-          "UPDATE stage_blocking SET body = jsonb_set(body, ARRAY['sections', ?]::text[], ?::jsonb, true), updated_by = ?, updated_at = now() WHERE piece = ?")
-        q.setString(1, cue); q.setString(2, spots.toJson); q.setString(3, by); q.setString(4, piece); q
+        sql"""UPDATE stage_blocking SET body = jsonb_set(body, ARRAY['sections', $cue]::text[], $spots, true), updated_by = $by, updated_at = now()
+              WHERE piece = $piece""".update.run()
       case None =>
-        val q = c.prepareStatement(
-          "UPDATE stage_blocking SET body = body #- ARRAY['sections', ?]::text[], updated_by = ?, updated_at = now() WHERE piece = ?")
-        q.setString(1, cue); q.setString(2, by); q.setString(3, piece); q
-    q.executeUpdate(): Unit
-  }
+        sql"""UPDATE stage_blocking SET body = body #- ARRAY['sections', $cue]::text[], updated_by = $by, updated_at = now()
+              WHERE piece = $piece""".update.run()
+  }.unit
 
   /** The dancers' names, leaving the formations alone. */
-  def putNames(piece: String, names: Map[String, String], by: String): Task[Unit] = db("blocking-names") { c =>
-    val q = c.prepareStatement(
-      "UPDATE stage_blocking SET body = jsonb_set(body, ARRAY['names']::text[], ?::jsonb, true), updated_by = ?, updated_at = now() WHERE piece = ?")
-    q.setString(1, names.toJson); q.setString(2, by); q.setString(3, piece)
-    q.executeUpdate(): Unit
-  }
+  def putNames(piece: String, names: Map[String, String], by: String): Task[Unit] = db.connect("blocking-names") {
+    sql"""UPDATE stage_blocking SET body = jsonb_set(body, ARRAY['names']::text[], $names, true), updated_by = $by, updated_at = now()
+          WHERE piece = $piece""".update.run()
+  }.unit
 
 object StagePlans:
   val MaxBytes: Int = 1024 * 1024
+
+  private given plans: DbCodec[StagePlan]       = Pg.jsonb
+  private given blockings: DbCodec[Blocking]    = Pg.jsonb
+  private given spots: DbCodec[SectionSpots]    = Pg.jsonb
+  private given names: DbCodec[Map[String, String]] = Pg.jsonb
 
   def routes(plans: StagePlans, cues: CueSheets, leaders: Leaders): Routes[Any, Response] =
     def known(piece: String) =
