@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.jamesward.tailwind4s.tw
 import com.billding.platform.text.{EmailAddress, Links, Phrase}
 import com.billding.cookbook.Ingredients
 import com.billding.platform.client.{AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share}
@@ -125,7 +126,7 @@ object Main:
         case false => p(cls := "muted", "Loading…")
         case true =>
           recipes.now().getOrElse(Nil).find(_.id == id) match
-            case None    => div(p(cls := "muted", "That recipe is gone."), link(Route.Home(None, ""), cls := "link", "All recipes"))
+            case None    => div(p(cls := "muted", "That recipe is gone."), link(Route.Home(None, ""), cls := "text-button", "All recipes"))
             case Some(r) => page(r)
       }
     )
@@ -134,7 +135,7 @@ object Main:
     div(
       AppBar.withWordmark(
         link(Route.Home(None, ""), cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 28, heightAttr := 28), " Family Feasts"),
-        FullScreen.button("link"),
+        FullScreen.button("text-button full-screen"),
       ).amend(CookMode.cookingBar(inCookMode = false)),
       mainTag(
         child.maybe <-- Online.signal.map(on =>
@@ -164,8 +165,8 @@ object Main:
   private def tagLinks(tags: List[String], current: Option[String] = None, wrapper: String = "span"): Modifier[HtmlElement] =
     if tags.isEmpty then emptyMod
     else
-      val links = tags.map(t => link(Route.Home(Some(t), ""), cls := "tag", if current.contains(t) then aria.current := "page" else emptyMod, t))
-      if wrapper == "p" then p(cls := "tags", links) else span(cls := "tags", links)
+      val links = tags.map(t => link(Route.Home(Some(t), ""), cls := "chip", if current.contains(t) then aria.current := "page" else emptyMod, t))
+      if wrapper == "p" then p(cls := "chips", links) else span(cls := "chips", cls := tw"relative z-1", links)
 
   // ---- Pages ----
 
@@ -197,10 +198,10 @@ object Main:
                 cls := "filter-bar", role := "status",
                 span(
                   s"${Phrase.count(shown.size, "recipe")} tagged ",
-                  button(typ := "button", cls := "tag tag-clear", aria.current := "page", aria.label := s"Stop filtering by $t",
-                    onClick --> (_ => go(Route.Home(None, query))), t, " ", span(aria.hidden := true, "✕")),
+                  button(typ := "button", cls := "chip", aria.current := "page", aria.label := s"Stop filtering by $t",
+                    onClick --> (_ => go(Route.Home(None, query))), t, span(aria.hidden := true, cls := tw"ml-1", "✕")),
                 ),
-                span(cls := "filter-links", link(Route.Tags, cls := "link", "All tags")),
+                span(cls := "filter-links", link(Route.Tags, cls := "text-button", "All tags")),
               )
             ),
             if list.isEmpty then p(cls := "muted", "No recipes yet.") else emptyNode,
@@ -208,14 +209,14 @@ object Main:
               p(
                 cls := "muted no-match",
                 span(s"Nothing ${tag.fold("")(t => s"tagged “$t” ")}matches “$query”."),
-                tag.fold(emptyNode)(_ => button(typ := "button", cls := "link", "Search all recipes", onClick --> (_ => go(Route.Home(None, query))))),
+                tag.fold(emptyNode)(_ => button(typ := "button", cls := "text-button", "Search all recipes", onClick --> (_ => go(Route.Home(None, query))))),
               )
             else emptyNode,
             ul(
-              cls := "cards",
+              cls := tw"list-none m-0 p-0",
               shown.map { r =>
                 li(
-                  cls := "card",
+                  cls := "card", cls := tw"relative flex flex-col",
                   link(Route.RecipePage(r.id), cls := "card-link", span(cls := "card-title", r.title)),
                   span(
                     cls := "card-meta",
@@ -232,15 +233,15 @@ object Main:
 
   private def tagsPage: HtmlElement =
     div(
-      div(cls := "filter-bar", h1("Tags"), link(Route.Home(None, ""), cls := "link", "All recipes")),
+      div(cls := "filter-bar", h1("Tags"), link(Route.Home(None, ""), cls := "text-button", "All recipes")),
       child <-- recipes.signal.map {
         case None => p(cls := "muted", "Loading…")
         case Some(list) =>
           val counts = list.flatMap(_.tags.distinct).groupMapReduce(identity)(_ => 1)(_ + _).toList.sortBy(_._1.toLowerCase)
           if counts.isEmpty then p(cls := "muted", "No recipes have tags yet.")
           else
-            ul(cls := "tag-index", counts.map((t, n) =>
-              li(link(Route.Home(Some(t), ""), cls := "tag", t, span(cls := "tag-count", aria.label := Phrase.count(n, "recipe"), n.toString)))
+            ul(cls := "chips", cls := tw"list-none p-0", counts.map((t, n) =>
+              li(link(Route.Home(Some(t), ""), cls := "chip", t, span(cls := tw"ml-2 opacity-60", aria.label := Phrase.count(n, "recipe"), n.toString)))
             ))
       },
     )
@@ -314,7 +315,7 @@ object Main:
         case None => p(cls := "muted", "Loading…")
         case Some(list) =>
           list.find(_.id == id) match
-            case None => div(p(cls := "muted", "That recipe is gone."), link(Route.Home(None, ""), cls := "link", "All recipes"))
+            case None => div(p(cls := "muted", "That recipe is gone."), link(Route.Home(None, ""), cls := "text-button", "All recipes"))
             case Some(r) =>
               div(
                 h1(r.title),

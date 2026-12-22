@@ -74,7 +74,7 @@ main .alert { margin-left: 0; margin-right: 0; }
 :where(input:not([type]), input[type='text'], input[type='url'], input[type='email'], input[type='search'], input[type='date'], input[type='datetime-local'], input[type='time'],
 input[type='number'], input[type='password'], input[type='tel'], textarea, select) {
   width: 100%; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-radius: var(--corner-md); border: 1px solid var(--line);
-  background: var(--surface); color: var(--fg); font: inherit; }
+  background: var(--surface); color: var(--fg); font: inherit; font-weight: 400; }
 :where(textarea) { min-height: 7rem; resize: vertical; }
 label.field { display: block; font-weight: 700; margin: var(--space-4) 0 var(--space-1); }
 .link-row { display: flex; gap: var(--space-2); }

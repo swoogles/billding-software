@@ -33,38 +33,10 @@ p { margin: 0 0 var(--space-3); }
 
 /* Recipe cards -------------------------------------------------------- */
 
-.cards,
 .plain {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.cards li + li {
-  margin-top: var(--space-2);
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4) var(--space-4);
-  min-height: var(--tap);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--corner-md);
-  text-decoration: none;
-  color: inherit;
-}
-
-.card:active {
-  transform: scale(0.99);
-}
-
-/* The card is a list item holding two kinds of link, which cannot nest. The
-   recipe link's ::after covers the whole card; tags are lifted above it. */
-.card {
-  position: relative;
 }
 
 .card-link {
@@ -72,16 +44,12 @@ p { margin: 0 0 var(--space-3); }
   text-decoration: none;
 }
 
+/* The recipe's link covers its whole card; the tags' links are lifted above it. */
 .card-link::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-}
-
-.card .tags {
-  position: relative;
-  z-index: 1;
 }
 
 .filter-bar {
@@ -100,22 +68,6 @@ p { margin: 0 0 var(--space-3); }
   flex: none;
 }
 
-.tag-index {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.tag-index .tag {
-  gap: var(--space-2);
-  min-height: var(--tap);
-  padding: var(--space-1) var(--space-4);
-  font-size: var(--type-md);
-}
-
 .filter-bar h1 {
   margin: 0;
   color: var(--fg);
@@ -123,10 +75,6 @@ p { margin: 0 0 var(--space-3); }
 
 .filter-bar > :first-child {
   white-space: nowrap;
-}
-
-.tag-count {
-  color: var(--muted);
 }
 
 .card-title {
@@ -139,54 +87,12 @@ p { margin: 0 0 var(--space-3); }
   font-size: var(--type-sm);
 }
 
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: var(--space-1);
-}
-
-.tag {
-  font-size: var(--type-xs);
-  padding: 0.15rem var(--space-2);
-  border-radius: var(--corner-pill);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-}
-
-/* A tag that is a link gets a thumb-sized target without looking bigger. */
-a.tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  text-decoration: none;
-}
-
-/* The current tag in the filter bar: tap it to drop the filter. */
-button.tag-clear {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  border: 0;
-  font: inherit;
-  font-size: var(--type-sm);
-  cursor: pointer;
-}
-
 .no-match {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--space-4);
   row-gap: var(--space-2);
-}
-
-.tag[aria-current='page'] {
-  background: var(--accent);
-  color: var(--on-accent);
 }
 
 .plain li {
@@ -209,49 +115,6 @@ button.tag-clear {
 
 .notes {
   white-space: pre-wrap;
-}
-
-/* Controls ------------------------------------------------------------ */
-
-.button,
-button {
-  font: inherit;
-  min-height: var(--tap);
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--corner-pill);
-  background: var(--surface);
-  color: inherit;
-  cursor: pointer;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* platform.css colors it. Bold again after the font reset above; it takes the rest of its row. */
-.button.primary {
-  font-weight: 600;
-  flex: 1;
-}
-
-button:disabled {
-  opacity: 0.55;
-}
-
-.link {
-  background: none;
-  border: none;
-  color: var(--accent);
-  padding: 0 var(--space-1);
-  min-height: var(--tap);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
 }
 
 /* Floating "add" button, thumb-reachable, clear of the home indicator. */
@@ -289,26 +152,6 @@ button:disabled {
   gap: var(--space-1);
   font-weight: 600;
   font-size: var(--type-md);
-}
-
-input,
-textarea {
-  font: inherit;
-  /* 16px or larger, or iOS zooms the page on focus. */
-  font-size: var(--type-md);
-  font-weight: 400;
-  padding: var(--space-3) var(--space-3);
-  min-height: var(--tap);
-  width: 100%;
-  background: var(--surface);
-  color: inherit;
-  border: 1px solid var(--line);
-  border-radius: var(--corner-sm);
-}
-
-textarea {
-  resize: vertical;
-  line-height: 1.45;
 }
 
 .preview ul {
@@ -417,15 +260,6 @@ textarea {
   flex-direction: column;
   margin-top: var(--space-5);
   border-top: 1px solid var(--line);
-}
-
-.text-button {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--accent);
 }
 
 .import-steps {
@@ -568,6 +402,7 @@ textarea {
   background: none;
   color: var(--muted);
   border-radius: var(--corner-sm);
+  cursor: pointer;
 }
 
 .ing-remove:hover {
@@ -883,6 +718,7 @@ textarea {
   color: var(--text);
   font: inherit;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .cook-text .text-step {
@@ -1039,11 +875,6 @@ textarea {
   position: relative;
 }
 
-.bar-links .link {
-  display: inline-flex;
-  align-items: center;
-}
-
 /* The cooking bar wraps onto its own row under the header. */
 .bar {
   flex-wrap: wrap;
@@ -1111,6 +942,7 @@ textarea {
   background: none;
   color: inherit;
   font-size: var(--type-sm);
+  cursor: pointer;
 }
 
 .cook-bar .cooking-chip a {
@@ -1192,7 +1024,7 @@ textarea {
 
 /* No room on a phone, and phones can't do it anyway. */
 @media (max-width: 40rem) {
-  .bar-links button.link {
+  .bar-links .full-screen {
     display: none;
   }
 }

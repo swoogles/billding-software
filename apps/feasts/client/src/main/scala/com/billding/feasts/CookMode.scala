@@ -68,8 +68,8 @@ object CookMode:
         cls := "cook-bar",
         div(
           cls := "cook-left",
-          button(typ := "button", cls := "link", "Close", onClick --> (_ => close())),
-          FullScreen.button("link"),
+          button(typ := "button", cls := "text-button", "Close", onClick --> (_ => close())),
+          FullScreen.button("text-button"),
         ),
         cookingBar(inCookMode = true, current = Some(id)),
         CookText.controls(),

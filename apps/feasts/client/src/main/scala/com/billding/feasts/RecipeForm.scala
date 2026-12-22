@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.jamesward.tailwind4s.tw
 import com.billding.cookbook.{Ingredient, Ingredients, Units, Amounts}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -98,7 +99,7 @@ object RecipeForm:
         div(
           cls := "sticky-actions",
           button(typ := "button", cls := "button", "Cancel", onClick --> (_ => cancel())),
-          button(typ := "submit", cls := "button primary", disabled <-- saving, child.text <-- saving.signal.map(if _ then "Saving…" else "Save recipe")),
+          button(typ := "submit", cls := "button primary", cls := tw"flex-1", disabled <-- saving, child.text <-- saving.signal.map(if _ then "Saving…" else "Save recipe")),
         ),
       ),
     )
@@ -158,7 +159,7 @@ object RecipeForm:
       div(
         cls := "ing-head",
         h2("Ingredients"),
-        button(typ := "button", cls := "link", child.text <-- pasting.signal.map(if _ then "Close paste" else "Paste a list"),
+        button(typ := "button", cls := "text-button", child.text <-- pasting.signal.map(if _ then "Close paste" else "Paste a list"),
           onClick --> (_ => pasting.update(!_))),
       ),
       child.maybe <-- pasting.signal.map(on =>
