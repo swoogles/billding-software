@@ -1,5 +1,6 @@
 package co.wtf.openspaces.services
 
+import com.billding.platform.client.Burst
 import org.scalajs.dom
 
 import co.wtf.openspaces.{AppState, TopicId}
@@ -71,7 +72,7 @@ object AudioService:
     // Play sound
     playVoteSound(position)
 
-    // Remove from celebrating after animation completes (400ms)
+    // Remove from celebrating after animation completes
     dom.window.setTimeout(() => {
       AppState.celebratingTopics.update(_ - topicId)
-    }, 450)
+    }, Burst.Ms)

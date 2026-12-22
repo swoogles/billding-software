@@ -18,6 +18,9 @@ object SwipeCard:
   /** What dragging that way does, and the icon that grows behind the card meanwhile. */
   final case class Side(icon: String, run: () => Unit)
 
+  /** Wiggles the card every few seconds while `on`, to show it can be dragged. */
+  def hint(on: Signal[Boolean]): Modifier[HtmlElement] = cls("swipe-hint") <-- on
+
   private val Threshold = 0.35 // of the width, as in platform.css
   private val Own       = "input, textarea, select, button, a, label, [contenteditable='true'], [data-no-swipe='true']"
 

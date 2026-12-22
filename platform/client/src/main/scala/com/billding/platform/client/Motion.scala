@@ -73,3 +73,25 @@ final class SwipeAway(onAway: () => Unit, locked: Signal[Boolean] = Val(false)) 
       },
       onTouchCancel --> { _ => way = Way.UpDown; moved.set(0) },
     ): Unit
+
+/** A small celebration: the element gives a little bounce and dots fly out of its middle, for half
+  * a second. Say when with a signal, and set it back to `None` once it's over ([[Burst.Ms]]). The
+  * element has to be positioned (`position: relative`), as a card is.
+  *
+  * {{{ div(cls := "card", Burst(voted.signal.map(if _ then Some(Burst.Warm) else None)), …) }}}
+  */
+object Burst:
+  enum Tone:
+    case Warm, Grey
+  export Tone.*
+
+  val Ms = 450
+
+  def apply(now: Signal[Option[Tone]]): Modifier[HtmlElement] =
+    val tone = now.distinct
+    List(
+      cls("burst") <-- tone.map(_.isDefined),
+      child.maybe <-- tone.map(_.map(t =>
+        div(cls := "burst-dots", cls("burst-dots--grey") := t == Tone.Grey, aria.hidden := true, List.fill(6)(span()))
+      )),
+    )

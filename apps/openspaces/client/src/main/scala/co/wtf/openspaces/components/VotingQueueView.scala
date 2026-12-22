@@ -2,6 +2,7 @@ package co.wtf.openspaces.components
 
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
+import com.billding.platform.client.SwipeCard
 import com.jamesward.tailwind4s.tw
 
 import co.wtf.openspaces.Person
@@ -102,7 +103,7 @@ object VotingQueueView:
               }
 
               div(
-                cls <-- shouldWiggle.map(if _ then "SwipeHintWiggle" else ""),
+                SwipeCard.hint(shouldWiggle),
                 renderCard(item, signal, Some(transition)),
               )
           },

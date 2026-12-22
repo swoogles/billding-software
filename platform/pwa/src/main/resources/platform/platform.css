@@ -185,6 +185,27 @@ dialog.dialog .actions { justify-content: flex-end; margin: var(--space-4) 0 0; 
 .swipe-mark { position: absolute; top: 8px; bottom: 8px; z-index: 3; width: 3px; border-radius: 2px; pointer-events: none; }
 .swipe-mark--left { left: 35%; background: var(--swipe-left-mark, var(--muted)); }
 .swipe-mark--right { right: 35%; background: var(--swipe-right-mark, var(--accent)); }
+.swipe-hint { animation: swipe-hint 4s ease-in-out infinite; }
+@keyframes swipe-hint { 0%, 15%, 100% { transform: none; } 2.5% { transform: translateX(-8px); } 5% { transform: translateX(6px); }
+  7.5% { transform: translateX(-4px); } 10% { transform: translateX(3px); } 12.5% { transform: translateX(-2px); } }
+
+/* Burst (platform/client): a bounce, and six dots flying out of the middle. */
+.burst { animation: burst 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); z-index: 10; }
+@keyframes burst { 0%, 100% { transform: none; } 15% { transform: scale(1.03); } 30% { transform: scale(0.98); } 50% { transform: scale(1.02); } 70% { transform: scale(0.995); } }
+.burst-dots { --dot-1: #f87171; --dot-2: #fb923c; --dot-3: #fbbf24; position: absolute; inset: 0; z-index: 100; pointer-events: none; }
+.burst-dots--grey { --dot-1: #94a3b8; --dot-2: #64748b; --dot-3: #475569; }
+.burst-dots span { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; border-radius: 50%; animation: burst-dot 0.5s ease-out forwards; }
+@keyframes burst-dot { from { transform: none; } to { opacity: 0; transform: var(--to) scale(0); } }
+.burst-dots :nth-child(3n + 1) { background: var(--dot-1); }
+.burst-dots :nth-child(3n + 2) { background: var(--dot-2); }
+.burst-dots :nth-child(3n) { background: var(--dot-3); }
+.burst-dots :nth-child(1) { --to: translate(-30px, -30px); }
+.burst-dots :nth-child(2) { --to: translate(30px, -30px); }
+.burst-dots :nth-child(3) { --to: translate(-35px, 0); }
+.burst-dots :nth-child(4) { --to: translate(35px, 0); }
+.burst-dots :nth-child(5) { --to: translate(-25px, 25px); }
+.burst-dots :nth-child(6) { --to: translate(25px, 25px); }
+@media (prefers-reduced-motion: reduce) { .swipe-hint, .burst { animation: none; } .burst-dots { display: none; } }
 
 /* Settings (platform/client): sections, switches and a table of checkboxes inside the sheet. */
 .settings-section { padding: var(--space-3) 0; border-top: 1px solid var(--line); }

@@ -1,9 +1,8 @@
 package co.wtf.openspaces.components.discussions
 
-import com.billding.platform.client.Dialog
+import com.billding.platform.client.{Burst, Dialog, SwipeCard}
 
 import animus.*
-import com.billding.platform.client.SwipeCard
 import com.raquo.laminar.api.L.{*, given}
 
 import co.wtf.openspaces.{Person, Topic, TopicId}
@@ -60,13 +59,11 @@ object TopicCard:
           cls := voteBackgroundClass,
           if compact then cls := "TopicCard--compact" else emptyMod,
           if topic.lockedTimeslot then cls := "TopicCard--locked" else emptyMod,
-          // Celebration animation class when vote is confirmed
-          cls <-- AppState.celebratingTopics.signal.map { celebrating =>
-            celebrating.get(topic.id) match
-              case Some(VotePosition.Interested) => "vote-celebrating vote-celebrating--interested"
-              case Some(VotePosition.NotInterested) => "vote-celebrating vote-celebrating--notinterested"
-              case None => ""
-          },
+          // Celebrates the vote once it's confirmed
+          Burst(AppState.celebratingTopics.signal.map(_.get(topic.id).map {
+            case VotePosition.Interested    => Burst.Warm
+            case VotePosition.NotInterested => Burst.Grey
+          })),
           transition match
             case Some(value) => 
               // Use percentage-based translateY for height-relative animation:
@@ -83,19 +80,8 @@ object TopicCard:
                 value.height,
                 transform <-- $translateY.map(pct => s"translateY($pct%)")
               )
-            case None => cls:="not-animating-anymore"
+            case None => emptyMod
           ,
-          // Particle elements for celebration effect
-          children <-- AppState.celebratingTopics.signal.map { celebrating =>
-            if celebrating.contains(topic.id) then
-              Seq(
-                div(
-                  cls := "vote-particles",
-                  (1 to 6).map(_ => div(cls := "vote-particle")),
-                )
-              )
-            else Seq.empty
-          },
           // Main row: vote indicator + content + actions
           div(
             cls := "TopicCard-main",
@@ -345,7 +331,7 @@ object DiscussionSubview:
 
               div(
                 // Apply wiggle class to the wrapper when needed
-                cls <-- shouldWiggle.map(if _ then "SwipeHintWiggle" else ""),
+                SwipeCard.hint(shouldWiggle),
                 child <-- TopicCard(
                   name,
                   topicUpdates,
