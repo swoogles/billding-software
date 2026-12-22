@@ -3,6 +3,7 @@ package co.wtf.openspaces.components.discussions
 import com.billding.platform.client.Dialog
 
 import animus.*
+import com.billding.platform.client.SwipeCard
 import com.raquo.laminar.api.L.{*, given}
 
 import co.wtf.openspaces.{Person, Topic, TopicId}
@@ -12,7 +13,7 @@ import co.wtf.openspaces.discussions.DiscussionAction
 import co.wtf.openspaces.discussions.Feedback
 import co.wtf.openspaces.AppState
 import co.wtf.openspaces.*
-import co.wtf.openspaces.components.{ExpandableVoterList, InlineEditableTitle, SwipeableCard}
+import co.wtf.openspaces.components.{ExpandableVoterList, InlineEditableTitle}
 import io.laminext.websocket.*
 import neotype.unwrap
 
@@ -267,11 +268,10 @@ object TopicCard:
 
         val swipeableContent =
           if enableSwipe then
-            SwipeableCard(
-              cardContent = cardContent,
-              onAction = Observer(handleSwipeVote),
-              leftAction = Some(SwipeableCard.Action(VotePosition.NotInterested, "✗")),
-              rightAction = Some(SwipeableCard.Action(VotePosition.Interested, "♥")),
+            SwipeCard(
+              cardContent,
+              left = Some(SwipeCard.Side("✗", () => handleSwipeVote(VotePosition.NotInterested))),
+              right = Some(SwipeCard.Side("♥", () => handleSwipeVote(VotePosition.Interested))),
             )
           else
             cardContent

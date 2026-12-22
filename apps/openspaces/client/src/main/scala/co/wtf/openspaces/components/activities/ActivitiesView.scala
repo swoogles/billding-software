@@ -12,7 +12,7 @@ import scala.scalajs.js
 
 import co.wtf.openspaces.*
 import co.wtf.openspaces.activities.*
-import co.wtf.openspaces.components.{EntityCard, InterestedPartyAvatars, SwipeableCard, VotingQueueView}
+import co.wtf.openspaces.components.{EntityCard, InterestedPartyAvatars, VotingQueueView}
 import co.wtf.openspaces.components.VotableInstances.given
 import co.wtf.openspaces.components.lightning_talks.LightningTalksView
 import co.wtf.openspaces.lighting_talks.*

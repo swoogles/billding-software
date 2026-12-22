@@ -705,32 +705,18 @@ object Main:
         formData.append("audio", blob, "recording.webm")
         formData.append("duration", recordingTime.now().toString)
         
-        val init = new dom.RequestInit {}
-        init.method = dom.HttpMethod.POST
-        init.body = formData
-        
-        dom.fetch(s"/api/discussions/$discussionId/segments", init).toFuture
-          .flatMap { response =>
-            if response.ok then
-              response.json().toFuture.map { _ =>
-                audioUrl.now().foreach(dom.URL.revokeObjectURL)
-                audioUrl.set(None)
-                audioBlob.set(None)
-                recordingTime.set(0)
-                recordingState.set(RecordingState.Idle)
-                loadSegments(discussionId)
-              }
-            else
-              response.text().toFuture.map { errorText =>
-                val why = errorText.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"Something went wrong (${response.status}).")
-                errorMessage.set(Some(s"Couldn't upload the recording. $why"))
-                recordingState.set(RecordingState.Recorded)
-              }
-          }
-          .recover { case e: Throwable =>
-            errorMessage.set(Some("Couldn't upload the recording. Check your connection and try again."))
+        Http.postForm[zio.json.ast.Json](s"/api/discussions/$discussionId/segments", formData).foreach {
+          case Right(_) =>
+            audioUrl.now().foreach(dom.URL.revokeObjectURL)
+            audioUrl.set(None)
+            audioBlob.set(None)
+            recordingTime.set(0)
+            recordingState.set(RecordingState.Idle)
+            loadSegments(discussionId)
+          case Left(why) =>
+            errorMessage.set(Some(s"Couldn't upload the recording. $why"))
             recordingState.set(RecordingState.Recorded)
-          }
+        }
       case (None, _) =>
         errorMessage.set(Some("No recording to submit"))
       case (_, None) =>

@@ -32,6 +32,12 @@ object Main:
   final case class Shares(seeing: List[Ref], sharingWith: List[Ref]) derives JsonCodec
   final case class NewKid(name: String, birthDate: Option[String]) derives JsonCodec
 
+  /** The family just started or joined: sent whole when started, as `familyId` when by invite. */
+  final case class Joined(familyId: String)
+  object Joined:
+    given JsonDecoder[Joined] = JsonDecoder.derived[ByInvite].map(i => Joined(i.familyId)).orElse(JsonDecoder[Family].map(f => Joined(f.id)))
+    private final case class ByInvite(familyId: String)
+
   // ---- Where we are ----
 
   enum View:
@@ -98,29 +104,11 @@ object Main:
 
   // ---- Talking to the server ----
 
-  private def failure(response: dom.Response): Future[Nothing] =
-    response.text().toFuture.recover(_ => "").flatMap { text =>
-      val message = text.fromJson[Map[String, String]].toOption.flatMap(_.get("error")).getOrElse(s"error ${response.status}")
-      Future.failed(Exception(message.capitalize))
-    }
-
-  private def request(method: dom.HttpMethod, url: String, json: Option[String] = None): Future[String] =
-    val init = new dom.RequestInit {}
-    init.method = method
-    json.foreach { j =>
-      init.headers = js.Dictionary("Content-Type" -> "application/json")
-      init.body = j
-    }
-    dom.fetch(url, init).toFuture.flatMap(r => if r.ok then r.text().toFuture else failure(r))
-
-  private def get[A: JsonDecoder](url: String): Future[A] =
-    request(dom.HttpMethod.GET, url).flatMap(t => Http.read[A](t).fold(e => Future.failed(Exception(e)), Future.successful))
-
   private def fam(path: String): Option[String] = current.map(f => s"/api/families/${f.id}$path")
 
   private def loadMe(andThen: () => Unit = () => ()): Unit =
-    get[Me]("/api/me").onComplete(_.fold(
-      e => error.set(Some(s"Couldn't load your families: ${e.getMessage}")),
+    Http.get[Me]("/api/me").foreach(_.fold(
+      e => error.set(Some(s"Couldn't load your families: $e")),
       m => {
         me.set(Some(m))
         if !familyId.now().exists(id => m.families.exists(_.id == id)) then familyId.set(m.families.headOption.map(_.id))
@@ -128,6 +116,8 @@ object Main:
         andThen()
       },
     ))
+
+  private def enter(joined: Joined): Unit = loadMe(() => { chooseFamily(joined.familyId); goHome() })
 
   private def chooseFamily(id: String): Unit =
     familyId.set(Some(id))
@@ -148,18 +138,15 @@ object Main:
 
   private def loadRandom(): Unit =
     fam("/random" + random.now().fold("")(s => s"?not=${s.id}")).foreach(url =>
-      request(dom.HttpMethod.GET, url).onComplete(_.fold(
-        e => error.set(Some(s"Couldn't load a saying: ${e.getMessage}")),
-        t => Http.read[Saying](t).fold(e => error.set(Some(e)), s => random.set(Some(s))),
-      ))
+      Http.get[Option[Saying]](url).foreach(_.fold(e => error.set(Some(s"Couldn't load a saying: $e")), random.set))
     )
 
   private def loadAll(): Unit =
     current.filterNot(f => loadedFor.contains(f.id)).foreach { f =>
       loading.set(true)
-      get[List[Saying]](s"/api/families/${f.id}/entries").onComplete { result =>
+      Http.get[List[Saying]](s"/api/families/${f.id}/entries").foreach { result =>
         loading.set(false)
-        result.fold(e => error.set(Some(s"Couldn't load the sayings: ${e.getMessage}")), all => { loadedFor = Some(f.id); sayings.set(all) })
+        result.fold(e => error.set(Some(s"Couldn't load the sayings: $e")), all => { loadedFor = Some(f.id); sayings.set(all) })
       }
     }
 
@@ -172,12 +159,6 @@ object Main:
       form
     }
 
-  private def postForm(url: String, form: dom.FormData): Future[String] =
-    val init = new dom.RequestInit {}
-    init.method = dom.HttpMethod.POST
-    init.body = form
-    dom.fetch(url, init).toFuture.flatMap(r => if r.ok then r.text().toFuture else failure(r))
-
   private def save(): Unit =
     val text = draft.now().trim
     for f <- current if text.nonEmpty || files.now().nonEmpty do
@@ -188,12 +169,12 @@ object Main:
       form.append("authorName", name.now().trim)
       kidChoice.now().foreach(k => form.append("kidId", k))
       withPhotos(form, files.now())
-        .flatMap(postForm(s"/api/families/${f.id}/entries", _))
-        .onComplete { result =>
+        .flatMap(Http.postForm[Saying](s"/api/families/${f.id}/entries", _))
+        .foreach { result =>
           saving.set(false)
           result.fold(
-            e => error.set(Some(s"Not saved: ${e.getMessage}")),
-            created => created.fromJson[Saying].foreach { saying =>
+            e => error.set(Some(s"Not saved: $e")),
+            saying => {
               if loadedFor.contains(f.id) then sayings.update(saying :: _)
               justSaved.set(Some(saying))
               bumpCount(f.id, 1)
@@ -214,14 +195,14 @@ object Main:
   private def addPhotos(saying: Saying, chosen: List[dom.File]): Unit =
     for f <- current if chosen.nonEmpty do
       withPhotos(dom.FormData(), chosen)
-        .flatMap(postForm(s"/api/families/${f.id}/entries/${saying.id}/photos", _))
-        .onComplete(_.fold(e => error.set(Some(s"Photo not added: ${e.getMessage}")), t => t.fromJson[Saying].foreach(replace)))
+        .flatMap(Http.postForm[Saying](s"/api/families/${f.id}/entries/${saying.id}/photos", _))
+        .foreach(_.fold(e => error.set(Some(s"Photo not added: $e")), replace))
 
   private def delete(saying: Saying): Unit =
     for f <- current do
       Dialog.confirm("Delete this saying? This can't be undone.", yes = "Delete", danger = true):
-        request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/entries/${saying.id}")
-          .onComplete(_.fold(e => error.set(Some(s"Not deleted: ${e.getMessage}")), _ => {
+        Http.remove(s"/api/families/${f.id}/entries/${saying.id}")
+          .foreach(_.fold(e => error.set(Some(s"Not deleted: $e")), _ => {
             sayings.update(_.filterNot(_.id == saying.id))
             bumpCount(f.id, -1)
             if random.now().exists(_.id == saying.id) then loadRandom()
@@ -333,7 +314,7 @@ object Main:
     val list  = Var(Option.empty[Either[String, List[Saying]]])
     val query = Var("")
     current.foreach(f =>
-      get[List[Saying]](s"/api/families/${f.id}/seeing/$otherId/entries").onComplete(r => list.set(Some(r.toEither.left.map(_.getMessage))))
+      Http.get[List[Saying]](s"/api/families/${f.id}/seeing/$otherId/entries").foreach(r => list.set(Some(r)))
     )
     div(
       router.link(View.Settings, cls := "back", "← Family settings"),
@@ -476,17 +457,17 @@ object Main:
     val fresh   = Var(Option.empty[(Invite, String)]) // a link just made, and what it's for
     val problem = Var(Option.empty[String])
     def reload(): Unit =
-      get[List[Member]](s"/api/families/${f.id}/members").foreach(members.set)
-      get[List[Invite]](s"/api/families/${f.id}/invites").foreach(invites.set)
-      get[Shares](s"/api/families/${f.id}/shares").foreach(shares.set)
-    def act(work: Future[?], after: () => Unit = () => ()): Unit =
+      Http.get[List[Member]](s"/api/families/${f.id}/members").foreach(_.foreach(members.set))
+      Http.get[List[Invite]](s"/api/families/${f.id}/invites").foreach(_.foreach(invites.set))
+      Http.get[Shares](s"/api/families/${f.id}/shares").foreach(_.foreach(shares.set))
+    def act(work: Future[Either[String, Unit]], after: () => Unit = () => ()): Unit =
       problem.set(None)
-      work.onComplete(_.fold(e => problem.set(Some(e.getMessage)), _ => { reload(); after() }))
+      work.foreach(_.fold(e => problem.set(Some(e)), _ => { reload(); after() }))
     def makeLink(kind: String, what: String): Unit =
       problem.set(None)
-      request(dom.HttpMethod.POST, s"/api/families/${f.id}/invites", Some(Map("kind" -> kind).toJson)).onComplete(_.fold(
-        e => problem.set(Some(e.getMessage)),
-        t => t.fromJson[Invite].foreach { i => fresh.set(Some((i, what))); reload() },
+      Http.post[Invite](s"/api/families/${f.id}/invites", Map("kind" -> kind).toJson).foreach(_.fold(
+        e => problem.set(Some(e)),
+        i => { fresh.set(Some((i, what))); reload() },
       ))
     reload()
 
@@ -502,7 +483,7 @@ object Main:
           cls := "row",
           input(typ := "text", cls := "field", aria.label := "Family name", maxLength := 60, controlled(value <-- familyName, onInput.mapToValue --> familyName)),
           button(cls := "button small", "Save", disabled <-- familyName.signal.map(n => n.trim.isEmpty || n.trim == f.name), onClick --> (_ =>
-            act(request(dom.HttpMethod.PUT, s"/api/families/${f.id}", Some(Map("name" -> familyName.now().trim).toJson)), () => loadMe())
+            act(Http.run("PUT", s"/api/families/${f.id}", Some(Map("name" -> familyName.now().trim).toJson)), () => loadMe())
           )),
         ),
         p(cls := "muted", "Shown to families you share with."),
@@ -510,8 +491,8 @@ object Main:
 
       sectionTag(
         h2("Kids"),
-        f.kids.map(k => kidRow(Some(k), f, (body, method, url) => act(request(method, url, body), () => loadMe()))),
-        kidRow(None, f, (body, method, url) => act(request(method, url, body), () => loadMe())),
+        f.kids.map(k => kidRow(Some(k), f, (body, method, url) => act(Http.run(method, url, body), () => loadMe()))),
+        kidRow(None, f, (body, method, url) => act(Http.run(method, url, body), () => loadMe())),
       ),
 
       sectionTag(
@@ -523,7 +504,7 @@ object Main:
             button(cls := "text-button", if m.me then "Leave" else "Remove", onClick --> { _ =>
               val ask = if m.me then s"Leave ${f.name}? You'll need a new invite to come back." else s"Remove ${m.email} from ${f.name}?"
               Dialog.confirm(ask, yes = if m.me then "Leave" else "Remove", danger = true):
-                act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/members/${Router.encode(m.email)}"),
+                act(Http.remove(s"/api/families/${f.id}/members/${Router.encode(m.email)}"),
                   () => if m.me then { familyId.set(None); Storage.remove(FamilyKey); goHome(); loadMe() })
             }),
           )
@@ -547,7 +528,7 @@ object Main:
                   li(cls := "person", router.link(View.Theirs(o.id), s"${o.name} (${o.count})"),
                     button(cls := "text-button", "Stop including", onClick --> (_ =>
                       Dialog.confirm(s"Stop seeing ${o.name}'s sayings? They'd need to send a new link to undo this.", yes = "Stop including", danger = true):
-                        act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/seeing/${o.id}"), () => loadRandom())
+                        act(Http.remove(s"/api/families/${f.id}/shares/seeing/${o.id}"), () => loadRandom())
                     ))))),
               ),
             if s.sharingWith.isEmpty then emptyNode
@@ -558,7 +539,7 @@ object Main:
                   li(cls := "person", span(o.name),
                     button(cls := "text-button", "Stop sharing", onClick --> (_ =>
                       Dialog.confirm(s"Stop sharing your sayings with ${o.name}?", yes = "Stop sharing", danger = true):
-                        act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/shares/sharing/${o.id}"))
+                        act(Http.remove(s"/api/families/${f.id}/shares/sharing/${o.id}"))
                     ))))),
               ),
           )
@@ -579,7 +560,7 @@ object Main:
                 case "share"      => "See our sayings"
                 case _            => "Start a family"
               , span(cls := "muted", s" · until ${new js.Date(i.expiresAt).toLocaleDateString()}")),
-              button(cls := "text-button", "Cancel", onClick --> (_ => act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/invites/${i.token}")))),
+              button(cls := "text-button", "Cancel", onClick --> (_ => act(Http.remove(s"/api/families/${f.id}/invites/${i.token}")))),
             ))),
         )
       )),
@@ -600,7 +581,7 @@ object Main:
     )
 
   /** One kid's name and birthday, saved on its own; `None` is the row for adding one. */
-  private def kidRow(kid: Option[Kid], f: Family, send: (Option[String], dom.HttpMethod, String) => Unit): HtmlElement =
+  private def kidRow(kid: Option[Kid], f: Family, send: (Option[String], String, String) => Unit): HtmlElement =
     val kidName = Var(kid.fold("")(_.name))
     val born    = Var(kid.flatMap(_.birthDate).getOrElse(""))
     val changed = kidName.signal.combineWith(born.signal).map((n, b) => n.trim.nonEmpty && kid.forall(k => n.trim != k.name || b != k.birthDate.getOrElse("")))
@@ -612,13 +593,13 @@ object Main:
       input(typ := "date", cls := "field date", aria.label := "Birthday", controlled(value <-- born, onInput.mapToValue --> born)),
       button(cls := "button small", if kid.isEmpty then "Add" else "Save", disabled <-- changed.map(!_), onClick --> { _ =>
         kid match
-          case Some(k) => send(body, dom.HttpMethod.PUT, s"/api/families/${f.id}/kids/${k.id}")
-          case None    => send(body, dom.HttpMethod.POST, s"/api/families/${f.id}/kids"); kidName.set(""); born.set("")
+          case Some(k) => send(body, "PUT", s"/api/families/${f.id}/kids/${k.id}")
+          case None    => send(body, "POST", s"/api/families/${f.id}/kids"); kidName.set(""); born.set("")
       }),
       kid.fold(emptyNode)(k =>
         button(cls := "text-button", "Remove", onClick --> (_ =>
           Dialog.confirm(s"Remove ${k.name}? Their sayings stay, without a name or age.", yes = "Remove", danger = true):
-            send(None, dom.HttpMethod.DELETE, s"/api/families/${f.id}/kids/${k.id}")
+            send(None, "DELETE", s"/api/families/${f.id}/kids/${k.id}")
         ))
       ),
     )
@@ -639,16 +620,9 @@ object Main:
       busy.set(true)
       problem.set(None)
       val url = token.fold("/api/families")(t => s"/api/invites/$t/accept")
-      request(dom.HttpMethod.POST, url, Some(body)).onComplete { r =>
+      Http.post[Joined](url, body).foreach { r =>
         busy.set(false)
-        r.fold(
-          e => problem.set(Some(e.getMessage)),
-          t => {
-            val id = t.fromJson[Map[String, String]].toOption.flatMap(_.get("familyId"))
-              .orElse(t.fromJson[Family].toOption.map(_.id))
-            loadMe(() => { id.foreach(chooseFamily); goHome() })
-          },
-        )
+        r.fold(e => problem.set(Some(e)), enter)
       }
     div(
       cls := "new-family",
@@ -690,19 +664,13 @@ object Main:
     val busy    = Var(false)
     val problem = Var(Option.empty[String])
     val into    = Var(Option.empty[String])
-    get[InviteInfo](s"/api/invites/$token").onComplete(r => info.set(Some(r.toEither.left.map(_.getMessage))))
+    Http.get[InviteInfo](s"/api/invites/$token").foreach(r => info.set(Some(r)))
     def accept(body: String): Unit =
       busy.set(true)
       problem.set(None)
-      request(dom.HttpMethod.POST, s"/api/invites/$token/accept", Some(body)).onComplete { r =>
+      Http.post[Joined](s"/api/invites/$token/accept", body).foreach { r =>
         busy.set(false)
-        r.fold(
-          e => problem.set(Some(e.getMessage)),
-          t => {
-            val id = t.fromJson[Map[String, String]].toOption.flatMap(_.get("familyId"))
-            loadMe(() => { id.foreach(chooseFamily); goHome() })
-          },
-        )
+        r.fold(e => problem.set(Some(e)), enter)
       }
     val home = a(href := "/", "Go to Sayings", onClick.preventDefault --> (_ => goHome()))
     div(

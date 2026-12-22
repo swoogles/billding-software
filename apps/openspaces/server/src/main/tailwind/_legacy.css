@@ -130,7 +130,6 @@ html {
     .connection-indicator-dot,
     .connection-banner,
     .connection-banner-content,
-    .SwipeReveal,
     .VoteIndicator,
     .emptySlotWithActiveDiscussion
 ) {
@@ -1112,106 +1111,16 @@ button {
     gap: var(--pad-sm);
 }
 
-.SwipeableCardContainer {
-    position: relative;
-    overflow: hidden;
-    border-radius: var(--radius-sm);
-    touch-action: pan-y; 
-}
+/* What shows behind a card swiped to vote (platform/client's SwipeCard). */
+.swipe-card { --swipe-left: linear-gradient(90deg, var(--color-border), var(--color-bg-surface)); --swipe-right: var(--color-success-light);
+    --swipe-left-mark: var(--color-border-strong); --swipe-right-mark: var(--color-success);
+    --swipe-left-icon: var(--color-text-muted); --swipe-right-icon: var(--color-success-muted); border-radius: var(--radius-sm); }
 
-.SwipeableCardContent {
-    position: relative;
-    z-index: 2;
-    user-select: none;
-    cursor: grab;
-}
-
-.SwipeableCardContent:active {
-    cursor: grabbing;
-}
-
-.SwipeableCardContent--animating {
-    transition: transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-.SwipeReveal {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 100%;
-    display: flex;
-    pointer-events: none;
-    z-index: 1;
-    transition: opacity 0.1s ease;
-}
-
-.SwipeReveal--left {
-    left: 0;
-    background: linear-gradient(90deg, var(--color-border) 0%, var(--color-bg-surface) 100%);
-    justify-content: flex-end;
-    padding-right: calc(var(--pad-lg) + var(--pad-xs));
-}
-
-.SwipeReveal--right {
-    right: 0;
-    background: linear-gradient(270deg, var(--color-success-light) 0%, var(--color-success-light) 100%);
-    justify-content: flex-start;
-    padding-left: calc(var(--pad-lg) + var(--pad-xs));
-}
-
-.SwipeRevealIcon {
-    font-size: var(--font-size-hero);
-    opacity: 0.9;
-    transition: transform 0.15s ease;
-}
-
-.SwipeReveal--left .SwipeRevealIcon {
-    color: var(--color-text-muted);
-}
-
-.SwipeReveal--right .SwipeRevealIcon {
-    color: var(--color-success-muted);
-}
-
-.SwipeThresholdIndicator {
-    position: absolute;
-    top: 8px;
-    bottom: 8px;
-    width: 3px;
-    border-radius: 2px;
-    pointer-events: none;
-    z-index: 3;
-    transition: opacity 0.1s ease;
-}
-
-.SwipeThresholdIndicator--left {
-    left: 35%;
-    background-color: var(--color-border-strong);
-}
-
-.SwipeThresholdIndicator--right {
-    right: 35%;
-    background-color: var(--color-success);
-}
-
-.SwipeableCardContainer[data-past-threshold="true"] .SwipeableCardContent {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.SwipeableCardContainer * {
-    -webkit-user-select: none;
-    -moz-user-select: none;
-    -ms-user-select: none;
-    user-select: none;
-}
-
-.SwipeableCardContainer .MainActive,
-.SwipeableCardContainer .RoomSlot {
+.swipe-card .MainActive,
+.swipe-card .RoomSlot {
     -webkit-user-select: text;
-    -moz-user-select: text;
-    -ms-user-select: text;
     user-select: text;
-    pointer-events: none; 
+    pointer-events: none;
 }
 
 .VoteIndicator {

@@ -158,6 +158,12 @@ object Http:
   /** A POST with no body either way (an action such as restore, answered 204 No Content). */
   def act(path: String): Future[Either[String, Unit]] = send(path, "POST", None)(_ => Right(()))
 
+  /** Photos, recordings and other files, with whatever else the form says. */
+  def postForm[A: JsonDecoder](path: String, form: dom.FormData): Future[Either[String, A]] = send(path, "POST", Some(form))(odd(_))
+
+  /** Any other request, when only whether it worked matters. */
+  def run(method: String, path: String, body: Option[String] = None): Future[Either[String, Unit]] = send(path, method, body)(_ => Right(()))
+
   /** A GET or PUT for a page visitors can read: `None` when the server says to sign in first (401). */
   def getIfSignedIn[A: JsonDecoder](path: String): Future[Either[String, Option[A]]] = unlessSignedOut(path, "GET", None)
 
@@ -182,18 +188,20 @@ object Http:
       else "The server's reply was odd. Close the app fully, reopen it and try again."
     }
 
-  private def send[A](path: String, method: String, body: Option[String])(reply: String => Either[String, A]): Future[Either[String, A]] =
+  private def send[A](path: String, method: String, body: Option[String | dom.FormData])(reply: String => Either[String, A]): Future[Either[String, A]] =
     exchange(path, method, body)(reply, _ => None)
 
   /** `instead` may answer a failure status itself; otherwise it's the server's words. */
-  private def exchange[A](path: String, method: String, body: Option[String])(
+  private def exchange[A](path: String, method: String, body: Option[String | dom.FormData])(
     reply: String => Either[String, A], instead: Int => Option[Either[String, A]],
   ): Future[Either[String, A]] =
     val init = new dom.RequestInit {}
     init.method = method.asInstanceOf[dom.HttpMethod]
-    body.foreach { b =>
-      init.headers = js.Dictionary("Content-Type" -> "application/json")
-      init.body = b
+    body.foreach {
+      case json: String =>
+        init.headers = js.Dictionary("Content-Type" -> "application/json")
+        init.body = json
+      case form: dom.FormData => init.body = form // the browser says what it is, boundary and all
     }
     dom.fetch(path, init).toFuture
       .flatMap(r => r.text().toFuture.map(text => (r.ok, r.status, text)))

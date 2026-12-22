@@ -442,7 +442,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           }
 
           // Find the first topic card and perform a swipe right gesture to vote "Interested"
-          // SwipeableCard requires dragging past 35% of card width
+          // SwipeCard requires dragging past 35% of card width
           _ <- ZIO.attemptBlocking {
             val topicCard = page.locator(".TopicCard").first()
             // The list may redraw while the card animates in, replacing it. So scroll to whichever is

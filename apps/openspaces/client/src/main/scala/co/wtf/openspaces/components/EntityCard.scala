@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components
 
 import animus.*
+import com.billding.platform.client.SwipeCard
 import com.raquo.laminar.api.L.{*, given}
 import co.wtf.openspaces.{AppState, Person}
 
@@ -16,9 +17,6 @@ import co.wtf.openspaces.{AppState, Person}
   * while allowing different entity types to customize their content.
   */
 object EntityCard:
-  /** Swipe action type - entities must provide their own enum but map to this for rendering */
-  enum SwipeDirection:
-    case Left, Right
 
   case class Config(
     /** Unique ID for tracking expanded state across cards */
@@ -129,14 +127,6 @@ object EntityCard:
     val hasSwipeActions = onSwipeLeft.isDefined || onSwipeRight.isDefined
 
     if hasSwipeActions then
-      SwipeableCard[SwipeDirection](
-        cardContent = cardContent,
-        onAction = Observer {
-          case SwipeDirection.Left => onSwipeLeft.foreach(_())
-          case SwipeDirection.Right => onSwipeRight.foreach(_())
-        },
-        leftAction = onSwipeLeft.map(_ => SwipeableCard.Action(SwipeDirection.Left, leftIcon)),
-        rightAction = onSwipeRight.map(_ => SwipeableCard.Action(SwipeDirection.Right, rightIcon)),
-      )
+      SwipeCard(cardContent, onSwipeLeft.map(SwipeCard.Side(leftIcon, _)), onSwipeRight.map(SwipeCard.Side(rightIcon, _)))
     else
       cardContent

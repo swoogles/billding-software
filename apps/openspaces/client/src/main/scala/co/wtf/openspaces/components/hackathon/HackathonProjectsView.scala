@@ -10,7 +10,7 @@ import neotype.*
 import org.scalajs.dom
 
 import co.wtf.openspaces.*
-import co.wtf.openspaces.components.{EntityCard, InterestedPartyAvatars, SwipeableCard}
+import co.wtf.openspaces.components.{EntityCard, InterestedPartyAvatars}
 import co.wtf.openspaces.hackathon.*
 
 /** Hackathon Projects view for Wednesday hackday.

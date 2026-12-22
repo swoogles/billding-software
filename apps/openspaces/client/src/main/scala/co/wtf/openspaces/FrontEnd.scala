@@ -711,7 +711,6 @@ object FrontEnd extends ZIOAppDefault{
 
 // AdminControls extracted to components/AdminControls.scala
 // TopicSubmission extracted to components/TopicSubmission.scala
-// SwipeableCard extracted to components/SwipeableCard.scala
 
   private def handleDiscussionActionConfirmed(
     event: DiscussionActionConfirmed,

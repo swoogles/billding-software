@@ -168,6 +168,20 @@ dialog.dialog .actions { justify-content: flex-end; margin: 1rem 0 0; }
   background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .wheel--locked .wheel-picked { border-color: var(--muted); }
 
+/* SwipeCard (platform/client): dragged aside to answer. An app sets the colors behind it. */
+.swipe-card { position: relative; overflow: hidden; border-radius: 12px; touch-action: pan-y; }
+.swipe-card * { -webkit-user-select: none; user-select: none; }
+.swipe-content { position: relative; z-index: 2; cursor: grab; }
+.swipe-content:active { cursor: grabbing; }
+.swipe-content--settling { transition: transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+.swipe-behind { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; padding: 0 20px; pointer-events: none; }
+.swipe-behind--left { justify-content: flex-end; background: var(--swipe-left, var(--line)); color: var(--swipe-left-icon, var(--muted)); }
+.swipe-behind--right { background: var(--swipe-right, color-mix(in srgb, var(--accent) 20%, transparent)); color: var(--swipe-right-icon, var(--accent)); }
+.swipe-icon { font-size: 2.5rem; opacity: 0.9; }
+.swipe-mark { position: absolute; top: 8px; bottom: 8px; z-index: 3; width: 3px; border-radius: 2px; pointer-events: none; }
+.swipe-mark--left { left: 35%; background: var(--swipe-left-mark, var(--muted)); }
+.swipe-mark--right { right: 35%; background: var(--swipe-right-mark, var(--accent)); }
+
 /* Settings (platform/client): sections, switches and a table of checkboxes inside the sheet. */
 .settings-section { padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .settings-section:first-child { border-top: 0; padding-top: 0.25rem; }

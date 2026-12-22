@@ -100,7 +100,7 @@
 - Replace `LightningTalksView` usage with new composite `ActivitiesView`:
   - top section: existing Lightning controls unchanged
   - bottom section: Activity create + swipeable cards + interest actions
-- Use existing `SwipeableCard` for Activity cards, typed action enum.
+- Use existing `SwipeCard` (platform/client) for Activity cards.
 - Keep strict typing; no dynamic JS.
 
 ### Schedule rendering + common trait
