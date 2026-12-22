@@ -99,6 +99,28 @@ object Text:
   def note(mods: Modifier[HtmlElement]*): HtmlElement  = p(cls := "note", mods)
   def error(mods: Modifier[HtmlElement]*): HtmlElement = p(cls := "error", role := "alert", mods)
 
+/** Something to pass on or paste elsewhere (a link, a key), with a button that copies it and says
+  * so. Where the clipboard refuses, it's selected for copying by hand.
+  */
+object CopyText:
+  def apply(text: String, label: String = "Copy"): HtmlElement =
+    val copied = Var(false)
+    val shown  = code(text)
+    div(
+      cls := "copy-text",
+      shown,
+      Button(
+        child.text <-- copied.signal.map(if _ then "Copied" else label),
+        onClick --> { _ =>
+          Share.copy(text).foreach { done =>
+            copied.set(done)
+            if done then dom.window.setTimeout(() => copied.set(false), 2500): Unit
+            else dom.window.getSelection().selectAllChildren(shown.ref)
+          }(using scala.concurrent.ExecutionContext.global)
+        },
+      ),
+    )
+
 /** A message across the page with, usually, one thing to do about it: offline and Retry, an error and
   * ✕. `bad` is for what went wrong.
   *

@@ -67,6 +67,7 @@ object MobileOfflineSpec extends ZIOSpecDefault {
         loadSelector(page, baseUrl)
         planSingleSegment(page)
         val earliest = draftPlan(page)
+        page.waitForTimeout(600) // the new ride slides open; a drag before then misses its wheel
         advanceWheel(page)
         val later = draftPlan(page)
         page.locator(".bottom-bar-name--tappable").click()
@@ -77,9 +78,7 @@ object MobileOfflineSpec extends ZIOSpecDefault {
         val unchanged = page.evaluate("() => localStorage.getItem('savedplan:' + localStorage.getItem('current:savedplanid'))").toString == saved
         assertTrue(later != earliest, unchanged, draftPlan(page) == earliest)
       }
-      // Known to fail, here and in the original cb-bus repo: the drag doesn't move the wheel to a
-      // later departure (later == earliest). `failing` flags it the day it starts passing.
-    } @@ TestAspect.failing,
+    },
     test("damaged current-plan data does not erase saved trips") {
       withApp { (page, baseUrl) =>
         loadSelector(page, baseUrl)

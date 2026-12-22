@@ -3,7 +3,7 @@ package com.billding.sayings
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{Alert, AppBar, Burst, Button, Dates, Dialog, EditInPlace, Http, Page, Photo, Pwa, Router, Share, Text}
+import com.billding.platform.client.{Alert, AppBar, Burst, Button, CopyText, Dates, Dialog, EditInPlace, Http, Page, Photo, Pwa, Router, Share, SwipeCard, Text}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -278,7 +278,10 @@ object Main:
         h2("From the archive"),
         Button(cls := "small", "Another", onClick --> (_ => loadRandom())),
       ),
-      child <-- random.signal.map(_.fold[HtmlElement](p(cls := "muted", "Nothing written down yet."))(card)),
+      child <-- random.signal.map(_.fold[HtmlElement](p(cls := "muted", "Nothing written down yet.")) { s =>
+        val another = Some(SwipeCard.Side("↻", () => loadRandom()))
+        SwipeCard(card(s), left = another, right = another, teach = "random-saying")
+      }),
       router.link(View.All,
         cls := "button see-all",
         child.text <-- family.map(_.fold("See all the sayings")(f => if f.count < 2 then "See all the sayings" else s"See all ${f.count} sayings")),
@@ -426,21 +429,13 @@ object Main:
 
   /** A link someone else opens: the phone's share sheet where there is one, else copied. */
   private def linkBox(invite: Invite, what: String): HtmlElement =
-    val copied = Var(false)
     val days   = math.max(1, math.round((new js.Date(invite.expiresAt).getTime() - js.Date.now()) / 86400000.0).toInt)
     div(
       cls := "linkbox",
       p(cls := "muted", s"$what It works once, for the next $days days."),
-      input(typ := "text", readOnly := true, value := invite.url, onFocus --> (e => e.target.asInstanceOf[dom.html.Input].select())),
-      div(
-        cls := "row",
-        if Share.supported then
-          Button.primary(cls := "save", "Share…", onClick --> (_ => Share.sheet("Sayings", invite.url, what)))
-        else emptyNode,
-        Button(cls := "small", child.text <-- copied.signal.map(if _ then "Copied" else "Copy link"), onClick --> (_ =>
-          Share.copyOrShow(invite.url).foreach(copied.set)
-        )),
-      ),
+      CopyText(invite.url, "Copy link"),
+      if Share.supported then Button.primary("Share…", onClick --> (_ => Share.sheet("Sayings", invite.url, what)))
+      else emptyNode,
     )
 
   // ---- Settings ----
@@ -499,7 +494,7 @@ object Main:
             span(m.email, if m.me then span(cls := "muted", " (you)") else emptyNode),
             Button.quiet(if m.me then "Leave" else "Remove", onClick --> { _ =>
               val ask = if m.me then s"Leave ${f.name}? You'll need a new invite to come back." else s"Remove ${m.email} from ${f.name}?"
-              Dialog.confirm(ask, yes = if m.me then "Leave" else "Remove", danger = true):
+              Dialog.confirm(ask, yes = if m.me then "Leave" else "Remove", danger = true, typeFirst = if m.me then "leave" else ""):
                 act(Http.remove(s"/api/families/${f.id}/members/${Router.encode(m.email)}"),
                   () => if m.me then { familyId.set(None); Storage.remove(FamilyKey); goHome(); loadMe() })
             }),

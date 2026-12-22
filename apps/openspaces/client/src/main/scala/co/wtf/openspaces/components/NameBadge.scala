@@ -36,7 +36,7 @@ object NameBadge:
         // Connect Slack, until it's linked (then it's in Settings)
         SlackLinkButton(name.signal.map(_.unwrap), AppState.slackLinked.signal),
         // Location sharing toggle button
-        button(
+        if !GeolocationService.isAvailable then emptyNode else button(
           typ := "button",
           cls := "bar-icon location-toggle",
           cls("location-toggle--active") <-- AppState.locationSharingEnabled.signal,
@@ -53,14 +53,11 @@ object NameBadge:
             if sharing then "📍" else "📌"
           },
           onClick --> Observer { _ =>
-            if GeolocationService.isAvailable then
-              GeolocationService.toggleSharing(
-                sendLocationAction,
-                // On stop, send StopSharing action
-                sendLocationAction(LocationAction.StopSharing(AppState.name.now()))
-              )
-            else
-              dom.window.alert("Location services are not available in this browser.")
+            GeolocationService.toggleSharing(
+              sendLocationAction,
+              // On stop, send StopSharing action
+              sendLocationAction(LocationAction.StopSharing(AppState.name.now()))
+            )
           },
         ),
       ),

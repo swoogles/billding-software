@@ -1,6 +1,6 @@
 package crestedbutte.laminar
 
-import com.billding.platform.client.{AppBar, Every, Pwa}
+import com.billding.platform.client.{Alert, AppBar, Every, Pwa}
 import com.billding.time.WallTime
 import com.raquo.laminar.api.L.*
 import crestedbutte.pwa.Persistence
@@ -21,6 +21,6 @@ object FullApp:
       AppBar.public("CB Buses", canUpdate = db.storageProblem.signal.map(_.isEmpty))(),
       Pwa.Offline.readiness,
       BusLocation.indicator,
-      child.maybe <-- db.storageProblem.signal.map(_.map(message => p(cls := "note", role := "alert", message))),
+      child.maybe <-- db.storageProblem.signal.map(_.map(Alert.bad(_))),
       div(cls := "bill-box", idAttr := "container", TripView(now.signal, db, () => LocalDate.now(clock).toString)),
     )

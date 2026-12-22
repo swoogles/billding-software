@@ -31,7 +31,6 @@
 .hero .label { font-size: var(--type-md); font-weight: 600; opacity: 0.95; }
 .hero .sub { margin-top: var(--space-1); font-size: var(--type-sm); opacity: 0.85; }
 
-.card.pick-prompt { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .card.pick-prompt .actions { margin-bottom: 0; }
 
 .card.pieces { margin-top: var(--space-3); }

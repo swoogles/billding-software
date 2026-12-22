@@ -68,7 +68,27 @@ object FeastsE2eSpec extends ZIOSpecDefault:
               val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
               page.setDefaultTimeout(8000)
               Chromium.countBursts(page)
+              // From the recipes: a swipe right puts its usual items on Groceries, and stays here.
+              page.navigate(base)
+              val card = page.locator(".swipe-card")
+              card.waitFor()
+              val taught = card.getAttribute("class").contains("swipe-hint")
+              Chromium.swipe(page, card, 0.45)
+              page.getByText("4 items for Lasagna on Groceries").waitFor()
+              val swiped = Chromium.bursts(page) == 1 && page.url.stripSuffix("/") == base.stripSuffix("/")
+              page.waitForTimeout(400) // it springs back
+              Chromium.swipe(page, card, 0.45)
+              page.getByText("Lasagna is already on Groceries.").waitFor()
+              shot(page, "m4-0-swiped.png")
+              page.locator(".undo-button").click()
+              // Swiped once, so it no longer wiggles; and a tap still opens it.
+              page.reload()
+              card.waitFor()
+              val learned = !card.getAttribute("class").contains("swipe-hint")
+              card.click()
+              page.waitForURL(s"**/recipes/$id")
               page.navigate(s"$base/recipes/$id#groceries")
+              page.reload()
               page.getByText("Add 4 to Groceries").waitFor()
               page.locator(".toggle", new Page.LocatorOptions().setHasText("yellow onion")).click()
               page.getByText("Add 3 to Groceries").waitFor()
@@ -99,13 +119,14 @@ object FeastsE2eSpec extends ZIOSpecDefault:
               page.getByText("Nothing on Groceries yet").waitFor()
               page.locator(".undo-button").click()
               page.getByText("15 oz · Lasagna").waitFor()
-              (count, burst)
+              (count, burst, List(taught, swiped, learned))
             }
           }
           rows <- store.view(GroceriesId, "bill@example.com").map(_.toList.flatMap(_.sections.flatMap(_.rows)).map(_.name).toSet)
         yield assertTrue(
           seen._1.contains("3 items"),
           seen._2 == 1,
+          seen._3 == List(true, true, true),
           rows == Set("lasagna noodles", "ricotta", "crushed tomatoes"),
         )
       }

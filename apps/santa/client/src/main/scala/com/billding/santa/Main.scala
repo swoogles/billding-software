@@ -208,6 +208,9 @@ object Board:
   def marks(p: PersonStatus): HtmlElement =
     span(cls := "marks", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought"))
 
+  /** Letter sent, wish list in, gift bought: nothing left for this person. */
+  def finished(p: PersonStatus): Boolean = p.emailed && p.hasWishes && p.bought
+
   def view(d: DrawStatus): HtmlElement =
     val wishes = d.people.count(_.hasWishes)
     val bought = d.people.count(_.bought)
@@ -215,7 +218,7 @@ object Board:
       cls := "board",
       h3(s"Everyone's progress, ${d.year}"),
       Text.muted(s"$wishes of ${d.people.size} wish lists in · $bought of ${d.people.size} gifts bought. Nobody sees who has whom."),
-      ul(cls := "people", d.people.map(p => li(cls := "card person", div(cls := "person-head", strong(p.name), marks(p))))),
+      ul(cls := "people", d.people.map(p => li(cls := "card person", cls("on") := finished(p), div(cls := "person-head", strong(p.name), marks(p))))),
     )
 
 /** A year's Secret Santa, from the draw to Christmas Day. */
@@ -422,7 +425,7 @@ final class Organize(id: String):
     val text    = Var(p.wishes.getOrElse(""))
     val saving  = Var(false)
     val notice  = Notice()
-    li(cls := "card person", dataAttr("email") := p.email,
+    li(cls := "card person", cls("on") := Board.finished(p), dataAttr("email") := p.email,
       div(cls := "person-head",
         strong(p.name),
         Board.marks(p),

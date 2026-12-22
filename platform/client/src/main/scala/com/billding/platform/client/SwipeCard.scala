@@ -11,8 +11,13 @@ import scala.scalajs.js
   * {{{ SwipeCard(card, left = Some(SwipeCard.Side("✗", () => no())), right = Some(SwipeCard.Side("♥", () => yes()))) }}}
   *
   * Links, buttons and fields inside keep their own touches, and so does anything marked
-  * `data-no-swipe="true"`. Styled by platform.css; `--swipe-left`/`--swipe-right` are what shows
-  * behind each side. To drag a row away for good, see [[SwipeAway]].
+  * `data-no-swipe="true"`. `overLinks` is for a card that is itself a link (Feasts' recipes): a drag
+  * that starts on one swipes, and a tap still follows it. With `teach`, a key to remember it by, the
+  * card wiggles a couple of times when it's shown, until someone on this device has swiped one.
+  *
+  * Dragging can't be the only way to do it: keep a button for the same thing. Styled by platform.css;
+  * `--swipe-left`/`--swipe-right` are what shows behind each side. To drag a row away for good, see
+  * [[SwipeAway]].
   */
 object SwipeCard:
   /** What dragging that way does, and the icon that grows behind the card meanwhile. */
@@ -22,25 +27,31 @@ object SwipeCard:
   def hint(on: Signal[Boolean]): Modifier[HtmlElement] = cls("swipe-hint") <-- on
 
   private val Threshold = 0.35 // of the width, as in platform.css
-  private val Own       = "input, textarea, select, button, a, label, [contenteditable='true'], [data-no-swipe='true']"
+  private val Own       = "input, textarea, select, button, label, [contenteditable='true'], [data-no-swipe='true']"
 
-  def apply(content: HtmlElement, left: Option[Side] = None, right: Option[Side] = None): HtmlElement =
+  def apply(content: HtmlElement, left: Option[Side] = None, right: Option[Side] = None, overLinks: Boolean = false, teach: String = ""): HtmlElement =
     val offset  = Var(0.0)
     val settles = Var(false) // springing back
     var from    = Option.empty[Double]
     var width   = 1.0
+    var dragged = false // so letting go of a link doesn't follow it
+    val own     = if overLinks then Own else s"$Own, a"
 
     def progress(px: Double) = px / (width * Threshold)
 
     def press(e: dom.Event, x: Double): Unit =
-      val own = e.target match
-        case el: dom.Element => el.closest(Own) != null
+      dragged = false
+      val theirs = e.target match
+        case el: dom.Element => el.closest(own) != null
         case _               => false
-      if !own && !settles.now() then
+      if !theirs && !settles.now() then
         from = Some(x)
         width = e.currentTarget.asInstanceOf[dom.Element].getBoundingClientRect().width.max(1)
 
-    def drag(x: Double): Unit = from.foreach(start => offset.set(x - start))
+    def drag(x: Double): Unit = from.foreach { start =>
+      offset.set(x - start)
+      if math.abs(x - start) > 10 then dragged = true
+    }
 
     def springBack(): Unit = if from.isDefined then
       from = None
@@ -51,7 +62,10 @@ object SwipeCard:
     def release(): Unit =
       val p = if from.isDefined then progress(offset.now()) else 0.0
       springBack()
-      (if p <= -1 then left else if p >= 1 then right else None).foreach(_.run())
+      (if p <= -1 then left else if p >= 1 then right else None).foreach { side =>
+        if teach.nonEmpty then Storage.set(s"swiped:$teach", "yes")
+        side.run()
+      }
 
     /** What shows behind the card as it moves toward `side`. `sign` is that way: -1 left, 1 right. */
     def behind(side: Option[Side], name: String, sign: Int): Seq[HtmlElement] = side.toSeq.flatMap { s =>
@@ -65,6 +79,11 @@ object SwipeCard:
 
     div(
       cls := "swipe-card",
+      cls("swipe-hint swipe-hint--brief") := teach.nonEmpty && Storage.get(s"swiped:$teach").isEmpty,
+      if overLinks then List(
+        onDragStart.preventDefault --> (_ => ()), // the browser's own dragging of links
+        onClick.useCapture --> (e => if dragged then { e.preventDefault(); e.stopPropagation() }),
+      ) else emptyMod,
       behind(left, "left", -1),
       behind(right, "right", 1),
       div(

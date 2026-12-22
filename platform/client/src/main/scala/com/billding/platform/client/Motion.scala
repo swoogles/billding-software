@@ -82,6 +82,7 @@ final class SwipeAway(onAway: () => Unit, locked: Signal[Boolean] = Val(false)) 
   *
   * `Burst.at(element)` sends out just the dots, from where the element is now: for one that's
   * clipped by its parent, or about to leave the page (call it before the change that removes it).
+  * `Burst.finish(element)` is the bigger one, three along it, for the end of something longer.
   */
 object Burst:
   enum Tone:
@@ -102,15 +103,24 @@ object Burst:
   /** Dots from the middle of `el`, on a layer over the page that takes no taps and clears itself. */
   def at(el: dom.Element, tone: Tone = Tone.Warm): Unit =
     if !dom.window.matchMedia("(prefers-reduced-motion: reduce)").matches then
-      val box  = el.getBoundingClientRect()
-      val dots = dom.document.createElement("div").asInstanceOf[dom.html.Element]
-      dots.className = if tone == Tone.Grey then "burst-dots burst-dots--page burst-dots--grey" else "burst-dots burst-dots--page"
-      dots.setAttribute("aria-hidden", "true")
-      dots.style.left = s"${box.left + box.width / 2}px"
-      dots.style.top = s"${box.top + box.height / 2}px"
-      (1 to 6).foreach(_ => dots.appendChild(dom.document.createElement("span")))
-      dom.document.body.appendChild(dots)
-      js.timers.setTimeout(DotsMs)(dots.remove()): Unit
+      val box = el.getBoundingClientRect()
+      dotsAt(box.left + box.width / 2, box.top + box.height / 2, tone)
+
+  def finish(el: dom.Element): Unit =
+    if !dom.window.matchMedia("(prefers-reduced-motion: reduce)").matches then
+      val box = el.getBoundingClientRect() // now: `el` may be gone by the later ones
+      List(0.5, 0.15, 0.85).zipWithIndex.foreach((across, i) =>
+        js.timers.setTimeout(i * 140.0)(dotsAt(box.left + box.width * across, box.top + box.height / 2, Tone.Warm)))
+
+  private def dotsAt(x: Double, y: Double, tone: Tone): Unit =
+    val dots = dom.document.createElement("div").asInstanceOf[dom.html.Element]
+    dots.className = if tone == Tone.Grey then "burst-dots burst-dots--page burst-dots--grey" else "burst-dots burst-dots--page"
+    dots.setAttribute("aria-hidden", "true")
+    dots.style.left = s"${x}px"
+    dots.style.top = s"${y}px"
+    (1 to 6).foreach(_ => dots.appendChild(dom.document.createElement("span")))
+    dom.document.body.appendChild(dots)
+    js.timers.setTimeout(DotsMs)(dots.remove()): Unit
 
   /** How long the dots fly (platform.css's `burst-dot`). */
   private val DotsMs = 500

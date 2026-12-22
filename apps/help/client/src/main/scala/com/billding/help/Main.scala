@@ -14,7 +14,7 @@ object Main:
   private val tab = Var(Tab.Now)
   private val state = Var(Option.empty[State])
   private val group = Var(Option.empty[Int])
-  private val result = Var(Option.empty[(String, Option[Highlight])])
+  private val result = Var(Option.empty[(String, Int)]) // the word, and which card goes with it
   private val daily = Var(false)
   private val busy = Var(false)
   private val error = Var("")
@@ -134,10 +134,10 @@ object Main:
       change(s, Change.Record(CheckIn(g, 0, Some(word)))) { saved =>
         naming.set(false)
         justSaved = true
-        result.set(Some(saved.moments.head.word -> saved.library.suggest(Some(g), saved.moments.size)))
+        result.set(Some(saved.moments.head.word -> saved.moments.size))
       }
     div(cls := "check", child <-- group.signal.combineWith(result.signal, reroll.signal, naming.signal).map {
-      case (Some(g), Some((word, suggestion)), _, _) =>
+      case (Some(g), Some((word, turn)), _, _) =>
         val moment = s.moments.head
         val first = justSaved
         val after = if first then Ripple.after else emptyMod
@@ -150,7 +150,7 @@ object Main:
               if note.ref.value.trim.isEmpty then error.set("Write a few words first.")
               else state.now().foreach(now => change(now, Change.Note(moment.at, prompt, note.ref.value))(_ => ()))
             }))(n => div(p(cls := "kept", n), Text.hint("Kept with this check-in.")))),
-          suggestion.map(c => quote(s, c)).getOrElse(div(cls := "quote", "You can take a moment here.")).amend(after),
+          suggested(s, Some(g), turn, to => result.set(Some(word -> to))).getOrElse(div(cls := "quote", "You can take a moment here.")).amend(after),
           primary("Done")(go(Tab.Now)).amend(after),
           Button.quiet("Undo check-in", after, disabled <-- busy.signal, onClick --> (_ =>
             state.now().foreach(now => change(now, Change.Forget(moment.at))(_ => go(Tab.Now))))),
@@ -194,6 +194,15 @@ object Main:
 
   private def quote(s: State, c: Highlight) =
     div(cls := "quote", source(s, c), div(c.text))
+
+  /** A card that suits how they feel. With others that do, dragging it aside or "Another card" shows the next. */
+  private def suggested(s: State, group: Option[Int], turn: Int, show: Int => Unit): Option[HtmlElement] =
+    s.library.suggest(group, turn).map { c =>
+      if s.library.suited(group).size < 2 then quote(s, c)
+      else
+        val next = Some(SwipeCard.Side("↻", () => show(turn + 1)))
+        div(SwipeCard(quote(s, c), left = next, right = next), Button.quiet("Another card", onClick --> (_ => show(turn + 1))))
+    }
 
   private def dailyCard(s: State) =
     Card(cls := "daily", div(cls := "between", strong("Have a moment?"),

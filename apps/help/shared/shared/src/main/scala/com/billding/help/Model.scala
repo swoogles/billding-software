@@ -26,9 +26,13 @@ final case class Library(
       cards.size <= 500 && cards.forall(c => short(c.text, 220) && c.group.forall(i => i >= 0 && i < 4) &&
         c.document.forall(id => documents.exists(_.id == id)))
 
-  def suggest(group: Option[Int], seed: Int): Option[Highlight] =
+  /** The cards that suit a feeling: its own, or else those for any. */
+  def suited(group: Option[Int]): List[Highlight] =
     val exact = cards.filter(_.group == group)
-    val choices = if group.isEmpty then cards else if exact.nonEmpty then exact else cards.filter(_.group.isEmpty)
+    if group.isEmpty then cards else if exact.nonEmpty then exact else cards.filter(_.group.isEmpty)
+
+  def suggest(group: Option[Int], seed: Int): Option[Highlight] =
+    val choices = suited(group)
     Option.when(choices.nonEmpty)(choices((seed & Int.MaxValue) % choices.size))
 
 object Library:

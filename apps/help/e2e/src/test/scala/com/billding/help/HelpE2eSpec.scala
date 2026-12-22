@@ -177,6 +177,18 @@ object HelpE2eSpec extends ZIOSpecDefault:
         page.locator(".choice").first().waitFor()
         val fits = page.evaluate("document.body.scrollWidth <= innerWidth && document.querySelector('.choices').getBoundingClientRect().bottom < document.querySelector('nav').getBoundingClientRect().top")
         shot("small")
+        // Two cards suit this one: a swipe shows the other, and the button goes back round.
+        page.locator(".choice").first().click()
+        page.locator(".choice").first().click()
+        val card = page.locator(".swipe-card .quote")
+        card.waitFor()
+        page.waitForTimeout(1500) // the ripple brings it in
+        val first = card.innerText()
+        shot("suggested")
+        Chromium.swipe(page, card, -0.45)
+        page.waitForFunction("was => document.querySelector('.swipe-card .quote').innerText !== was", first)
+        tap("Another card")
+        page.waitForFunction("was => document.querySelector('.swipe-card .quote').innerText === was", first)
         assertTrue(rippled, once, manual, four == 4, tel == "tel:+12025550134", six == 6, history.contains(worried), history.contains("Too many tabs open."), !history.contains("Fizzy"), fits == true)
       }
     },

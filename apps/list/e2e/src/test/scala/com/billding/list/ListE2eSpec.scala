@@ -33,6 +33,7 @@ object ListE2eSpec extends ZIOSpecDefault:
             Chromium.use { browser =>
               val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
               page.setDefaultTimeout(8000)
+              Chromium.countBursts(page)
               page.navigate(base)
               page.getByText("Nothing on Groceries yet").waitFor()
               val field = page.getByLabel("Add items")
@@ -61,8 +62,10 @@ object ListE2eSpec extends ZIOSpecDefault:
               page.waitForTimeout(400) // the sheet slides away
               shot(page, "m3-3-shopping.png")
 
+              val before = Chromium.bursts(page)
               page.getByText("Done shopping (1)").click()
               page.getByText("1 item put away").waitFor()
+              page.waitForFunction(s"window.__bursts === ${before + 3}") // the big finish
               page.locator(".checklist-name", new Page.LocatorOptions().setHasText("milk")).waitFor(
                 new com.microsoft.playwright.Locator.WaitForOptions().setState(com.microsoft.playwright.options.WaitForSelectorState.DETACHED)
               )
@@ -303,7 +306,7 @@ object ListE2eSpec extends ZIOSpecDefault:
               page.locator(".settings-open").click()
               val sheet = page.locator(".sheet--open")
               sheet.getByText("Make a Shortcut key").click()
-              val keyText = sheet.locator(".shortcut-key-text")
+              val keyText = sheet.locator(".shortcut-key code")
               keyText.waitFor()
               keyText.scrollIntoViewIfNeeded()
               page.waitForTimeout(400)
@@ -329,7 +332,7 @@ object ListE2eSpec extends ZIOSpecDefault:
               page.reload()
               page.locator(".list-title", new Page.LocatorOptions().setHasText("Add with Siri")).waitFor()
               page.getByText("Make a new key").waitFor()
-              val keyShown = page.locator(".shortcut-key-text").count()
+              val keyShown = page.locator(".shortcut-key code").count()
               shot(page, "p1-2-siri.png")
               Files.createDirectories(shots)
               page.screenshot(new Page.ScreenshotOptions().setPath(shots.resolve("p1-3-siri-full.png")).setFullPage(true))
@@ -493,7 +496,14 @@ object ListE2eSpec extends ZIOSpecDefault:
               shot(page, "p6-3-overview.png")
               // Remembered: a reload opens on the overview again.
               page.reload()
-              page.locator(".list-card", new Page.LocatorOptions().setHasText("Weekend")).waitFor()
+              page.locator(".list-card", new Page.LocatorOptions().setHasText("Weekend")).click()
+              page.getByLabel("About Weekend").click()
+              page.getByLabel("Rename this list").click()
+              page.locator("input[aria-label='Rename this list']").fill("This weekend")
+              page.waitForTimeout(400)
+              shot(page, "p6-6-rename.png")
+              page.keyboard().press("Enter")
+              page.locator(".list-title", new Page.LocatorOptions().setHasText("This weekend")).waitFor()
               assertTrue(
                 eggsChecked == 0,
                 giftPath.startsWith("/lists/"),
@@ -619,7 +629,7 @@ object ListE2eSpec extends ZIOSpecDefault:
               page.locator(".settings-open").click()
               val sheet = page.locator(".sheet--open")
               sheet.getByText("Make a Shortcut key").click()
-              val key = sheet.locator(".shortcut-key-text").textContent().trim
+              val key = sheet.locator(".shortcut-key code").textContent().trim
               page.keyboard().press("Escape")
               val client = java.net.http.HttpClient.newHttpClient()
               val req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(s"$base/shortcut/add"))

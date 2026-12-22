@@ -3,7 +3,7 @@ package com.billding.feasts
 import com.jamesward.tailwind4s.tw
 import com.billding.platform.text.*
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{Alert, Burst, Button, Http, Router, Toggle, Undo}
+import com.billding.platform.client.{Alert, Burst, Button, Http, Router, Toast, Toggle, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -26,6 +26,30 @@ object GroceriesPanel:
     s"${loc.protocol}//${loc.host.replaceFirst("^feasts\\.", "list.")}/"
 
   private def path(id: String) = s"/api/recipes/${Router.encode(id)}/groceries"
+
+  /** Why a swipe added nothing. */
+  val said = Toast(3000)
+
+  /** What's usually bought for `r`, onto Groceries in one go (a swipe on its card), unless it has
+    * something there already, which may have been picked by hand. `from` is what bursts.
+    */
+  def addUsual(r: Recipe, from: dom.Element)(problem: String => Unit): Unit =
+    val usual = r.ingredients.filter(i => i.onList && Ingredients.forGroceries(i).nonEmpty).map(_.id)
+    if usual.isEmpty then said.show(s"Nothing in ${r.title} is marked for Groceries.")
+    else
+      Http.get[GroceryStatus](path(r.id)).foreach {
+        case Left(e)                 => problem(e)
+        case Right(s) if s.items > 0 => said.show(s"${r.title} is already on Groceries.")
+        case Right(_) =>
+          Http.post[GroceryStatus](path(r.id), AddGroceries(usual).toJson).foreach {
+            case Left(e) => problem(e)
+            case Right(s) =>
+              Burst.at(from)
+              Undo.offer(s"${Phrase.count(s.items, "item")} for ${r.title} on Groceries")(
+                Http.delete[GroceryStatus](path(r.id)).foreach(_.left.foreach(problem))
+              )
+          }
+      }
 
   def apply(r: Recipe): HtmlElement =
     val usable  = r.ingredients.filter(i => Ingredients.forGroceries(i).nonEmpty)

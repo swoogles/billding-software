@@ -2,7 +2,7 @@ package com.billding.list
 
 import com.billding.platform.text.*
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, BackOnScreen, Button, Cached, Checklist, Dialog, Field, Geolocation, Http, LiveUpdates, NewId, Outbox, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
+import com.billding.platform.client.{AppBar, Ask, BackOnScreen, Burst, Button, Cached, Checklist, CopyText, Dialog, EditInPlace, Field, Geolocation, Http, LiveUpdates, NewId, Outbox, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -278,7 +278,6 @@ object Main:
   private val newListKind = Var(Kind.Todo)
   private val storesOpen  = Var(false)
   private val newList     = Var("")
-  private val renameDraft = Var("")
   private val newStore    = Var("")
 
   def main(args: Array[String]): Unit =
@@ -384,7 +383,6 @@ object Main:
   private val shortcutKey = Var(Option.empty[ShortcutKeyStatus])
   /** A key just made: shown until the page is left, never fetched again. */
   private val freshKey    = Var(Option.empty[String])
-  private val keyCopied   = Var(false)
 
   private def loadShortcutKey(): Unit =
     Http.get[ShortcutKeyStatus]("/api/shortcut-key").foreach(_.foreach(s => shortcutKey.set(Some(s))))
@@ -392,7 +390,7 @@ object Main:
   private def makeShortcutKey(): Unit =
     Http.post[NewShortcutKey]("/api/shortcut-key", "").foreach {
       case Right(k) =>
-        freshKey.set(Some(k.key)); keyCopied.set(false)
+        freshKey.set(Some(k.key))
         loadShortcutKey()
       case Left(e) => toast.show(e)
     }
@@ -402,9 +400,6 @@ object Main:
       case Right(s) => freshKey.set(None); shortcutKey.set(Some(s)); toast.show("Shortcut key turned off")
       case Left(e)  => toast.show(e)
     }
-
-  private def copy(text: String)(done: => Unit): Unit =
-    Share.copy(text).foreach(if _ then done else toast.show("Select the text and copy it."))
 
   private def shortcutUrl: String = dom.window.location.origin + ShortcutPath
 
@@ -416,11 +411,7 @@ object Main:
         div(
           cls := "shortcut-key",
           p(cls := tw"m-0 font-semibold", "Your Shortcut key"),
-          code(cls := "shortcut-key-text", key),
-          Button.primary(
-            child.text <-- keyCopied.signal.map(if _ then "Copied" else "Copy key"),
-            onClick --> (_ => copy(key)(keyCopied.set(true))),
-          ),
+          CopyText(key, "Copy key"),
           Text.hint("Copy it now: it won't be shown again. It can only add to your lists. Keep it to yourself."),
         )
       )),
@@ -513,12 +504,6 @@ object Main:
   /** /siri: making the iOS Shortcut by hand, step by step, with the address and the key at hand. */
   private def siriScreen: HtmlElement =
     def step(title: String, body: Modifier[HtmlElement]*) = li(cls := "siri-step", strong(cls := "siri-step-title", title), body)
-    def copyRow(label: String, value: String) =
-      div(
-        cls := "siri-copy",
-        code(value),
-        Button(label, onClick --> (_ => copy(value)(toast.show("Copied")))),
-      )
     mainTag(
       cls := "list-main siri",
       div(
@@ -536,7 +521,7 @@ object Main:
         cls := "siri-steps",
         step("Open the Shortcuts app and tap +."),
         step("Add “Dictate Text”.", Text.hint("Search the actions for it. Leave Stop Listening on After Pause.")),
-        step("Add “Get Contents of URL”, and paste this as its URL:", copyRow("Copy", shortcutUrl)),
+        step("Add “Get Contents of URL”, and paste this as its URL:", CopyText(shortcutUrl)),
         step("Tap the arrow on that action to see more, then:",
           ul(
             li("Method: ", strong("POST")),
@@ -565,7 +550,7 @@ object Main:
         step("In Shortcuts, tap Automation, then + (New Automation), and pick “Arrive”."),
         step("Choose the store's location, and “Run Immediately” (or “Run After Confirmation”)."),
         step("Add “Open URLs” with this address, the store's name as List knows it at the end:",
-          copyRow("Copy", s"${dom.window.location.origin}/?shopping=Clark's%20Market")),
+          CopyText(s"${dom.window.location.origin}/?shopping=Clark's%20Market")),
       ),
       Text.hint("List opens with that store ready: one tap on Start begins the trip (and the heads-up to the family). In List itself, “📍 I'm at this store” while shopping saves where a store is, so Start shopping picks the nearest one whenever you allow location."),
       h2("Turning it off"),
@@ -621,7 +606,7 @@ object Main:
           )),
           child.maybe <-- view.map(_.filterNot(_.list.groceries).map(_.list.name)).distinct.map(_.map(name =>
             button(typ := "button", cls := "list-more", aria.label := s"About $name", "⋯",
-              onClick --> (_ => { renameDraft.set(name); listOpen.set(true) }))
+              onClick --> (_ => listOpen.set(true)))
           )),
         ),
       ),
@@ -658,7 +643,7 @@ object Main:
         div(cls := tw"mt-6 flex justify-center",
           k match
             case Kind.Packing      => Button(s"Uncheck all ($n)", onClick --> (_ => uncheckAll()))
-            case k if Kind.storeLike(k) => Button.primary(s"Done shopping ($n)", onClick --> (_ => doneShopping()))
+            case k if Kind.storeLike(k) => Button.primary(s"Done shopping ($n)", inContext(b => onClick --> { _ => Burst.finish(b.ref); doneShopping() }))
             case Kind.Todo         => Button.quiet(s"Clear done ($n)", onClick --> (_ => doneShopping()))
             case _                 => Button.quiet(s"Clear checked ($n)", onClick --> (_ => doneShopping())),
         )
@@ -852,15 +837,7 @@ object Main:
       () => listOpen.set(false),
       child.maybe <-- view.map(_.filterNot(_.list.groceries).map(_.list)).map(_.map(l =>
         div(
-          form(
-            cls := tw"flex items-end gap-2",
-            onSubmit.preventDefault --> { _ =>
-              val name = renameDraft.now().trim
-              if name.nonEmpty then { renameList(l.id, name); listOpen.set(false) }
-            },
-            div(cls := tw"flex-1", Field("Name", input(typ := "text", maxLength := 60, controlled(value <-- renameDraft, onInput.mapToValue --> renameDraft)))),
-            button(typ := "submit", cls := "button", "Save"),
-          ),
+          EditInPlace(l.name, "Rename this list", cls := tw"text-lg font-semibold")(name => renameList(l.id, name.take(60))),
           div(cls := tw"mt-4 mb-1 text-sm font-semibold", "Kind"),
           kindChips(Val(l.kind), k => setKind(l.id, k)),
           Text.hint(kindHint(l.kind)),

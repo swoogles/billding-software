@@ -68,9 +68,16 @@ object SayingsE2eSpec extends ZIOSpecDefault:
               ana.waitForFunction("window.__bursts === 1")
               Chromium.shot(ana, "home.png")
 
+              // From the archive, next time: a swipe either way asks for another one.
+              ana.reload()
+              ana.locator(".swipe-card").waitFor()
+              Chromium.shot(ana, "archive.png")
+              ana.waitForResponse("**/random*", () => Chromium.swipe(ana, ana.locator(".swipe-card"), -0.45))
+              ana.waitForTimeout(400)
+
               ana.getByLabel("Family settings").click()
               ana.getByText("Invite someone to the family").click()
-              val link = ana.locator(".linkbox input").inputValue()
+              val link = ana.locator(".linkbox code").textContent()
               Chromium.shot(ana, "settings.png")
 
               // Someone else, with the link; then the same link again, which is used up.

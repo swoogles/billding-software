@@ -3,7 +3,7 @@ package com.billding.feasts
 import com.jamesward.tailwind4s.tw
 import com.billding.platform.text.{EmailAddress, Links, Phrase}
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{Alert, AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share}
+import com.billding.platform.client.{Alert, AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share, SwipeCard}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -214,19 +214,22 @@ object Main:
             ul(
               cls := tw"list-none m-0 p-0",
               shown.map { r =>
-                li(
-                  cls := "card", cls := tw"relative flex flex-col",
+                lazy val row: HtmlElement = li(cls := tw"mb-2", SwipeCard(div(
+                  cls := "card", cls := tw"relative flex flex-col mb-0!",
                   link(Route.RecipePage(r.id), cls := "card-link", span(cls := tw"font-semibold", r.title)),
                   span(
                     cls := "hint",
                     s"${Phrase.count(r.ingredients.size, "ingredient")}${r.servings.fold("")(s => s" · serves $s")}",
                   ),
                   tagLinks(r.tags, tag),
-                )
+                ), right = Some(SwipeCard.Side("🛒", () => GroceriesPanel.addUsual(r, row.ref)(e => error.set(Some(e))))), overLinks = true,
+                  teach = if shown.headOption.contains(r) then "recipe-groceries" else ""))
+                row
               },
             ),
           )
       },
+      GroceriesPanel.said.view,
       link(Route.NewRecipe(), cls := "fab", aria.label := "Add a recipe", "+"),
     )
 

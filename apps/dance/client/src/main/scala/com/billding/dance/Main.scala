@@ -211,7 +211,7 @@ object Main:
 
     /** Before someone has said which pieces they're in. */
     private def pickPrompt: HtmlElement =
-      Card(cls := "pick-prompt",
+      Card(cls := "on pick-prompt",
         h3("Which pieces are you in?"),
         Text.muted("Pick yours and the page shows just their dates, videos and to-dos."),
         Actions(
@@ -268,7 +268,7 @@ object Main:
         case None => emptyNode
         case Some(e) =>
           val on = ms(e.start) <= t
-          div(cls := "card next",
+          div(cls := "card on next",
             div(cls := "eyebrow", if on then "Happening now" else s"Next up · ${relative(t, ms(e.start))}"),
             h3(e.title),
             p(s"${day(ms(e.start))} · ${hours(e)}"),
