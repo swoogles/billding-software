@@ -702,11 +702,10 @@ object ActivityDismissalRepository:
   val layer: ZLayer[DataSource, Nothing, ActivityDismissalRepository] =
     ZLayer.fromFunction(ds => ActivityDismissalRepositoryLive(ds))
 
-// Confirmed action log (for visualization and replay)
+// Confirmed action log (an audit trail)
 
 trait ConfirmedActionRepository:
   def append(entityType: String, actionType: String, payload: String, actor: Option[String]): Task[ConfirmedActionRow]
-  def findAll: Task[Vector[ConfirmedActionRow]]
   def deleteByActors(actors: List[String]): Task[Int]
   def truncate: Task[Unit]
 
@@ -720,14 +719,6 @@ class ConfirmedActionRepositoryLive(ds: DataSource) extends ConfirmedActionRepos
         RETURNING id
       """.query[Long].run().head
       ConfirmedActionRow(id, now, entityType, actionType, payload, actor)
-
-  def findAll: Task[Vector[ConfirmedActionRow]] =
-    transactZIO(ds):
-      sql"""SELECT id, created_at, entity_type, action_type, payload::text, actor
-            FROM confirmed_actions
-            ORDER BY id"""
-        .query[ConfirmedActionRow]
-        .run()
 
   def deleteByActors(actors: List[String]): Task[Int] =
     transactZIO(ds):

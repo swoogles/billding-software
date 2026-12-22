@@ -75,14 +75,15 @@ object McpWriteSpec extends ZIOSpecDefault:
       )
     },
     test("propose_topic adds a topic facilitated by the caller, and every open app hears of it") {
-      for
-        // Other tests share this SessionService and broadcast too, so wait for this one's.
-        heard   <- ZIO.serviceWithZIO[SessionService](_.serverUpdates.filter {
+      ZIO.scoped(for
+        // Listening before the call is made. Other tests share this SessionService and broadcast
+        // too, so wait for this one's.
+        updates <- ZIO.serviceWithZIO[SessionService](s => zio.stream.ZStream.fromHubScoped(s.updates))
+        heard   <- updates.filter {
                      case WebSocketMessageFromServer.DiscussionActionConfirmedMessage(DiscussionActionConfirmed.AddResult(d)) =>
                        d.topic.unwrap == "Testing with MCP"
                      case _ => false
-                   }.take(1).runHead).fork
-        _       <- ZIO.yieldNow.repeatN(20)
+                   }.runHead.fork
         json    <- call("propose_topic", Json.Obj("title" -> Json.Str("Testing with MCP")), "carol")
         message <- heard.join.timeout(5.seconds).map(_.flatten)
         all     <- topics
@@ -95,7 +96,7 @@ object McpWriteSpec extends ZIOSpecDefault:
           case WebSocketMessageFromServer.DiscussionActionConfirmedMessage(DiscussionActionConfirmed.AddResult(d)) => d.topic.unwrap == "Testing with MCP"
           case _ => false
         },
-      )
+      ))
     },
     test("propose_topic checks the title like the app does") {
       for json <- call("propose_topic", Json.Obj("title" -> Json.Str("Hi")), "carol")

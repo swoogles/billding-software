@@ -16,9 +16,8 @@ import co.wtf.openspaces.hackathon.*
 
 // Import extracted utilities
 import co.wtf.openspaces.util.{SlotPositionTracker, SwapAnimationState, MenuPositioning, ScrollPreserver}
-import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, ReplayView, AppView, PendingApprovalBanner}
+import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, AppView, PendingApprovalBanner}
 import co.wtf.openspaces.components.discussions.DiscussionSubview
-import co.wtf.openspaces.components.discussions.TopicSubmission
 import co.wtf.openspaces.components.hackathon.HackathonProjectsView
 import co.wtf.openspaces.components.activities.ActivitiesView
 import co.wtf.openspaces.AppState.*
@@ -130,7 +129,7 @@ object FrontEnd extends ZIOAppDefault{
     case _ => ()
   }
 
-  def liveTopicSubmissionAndVoting() =
+  def topicsPage() =
     val $orderedTopics = Signal.combine(
       discussionState.signal,
       name.signal,
@@ -282,7 +281,7 @@ object FrontEnd extends ZIOAppDefault{
             else dom.window.location.pathname
           dom.window.history.replaceState(null, "", nextUrl)
         }
-        // Initialize URL-based routing (handles #replay, #schedule, etc.)
+        // Initialize URL-based routing (handles #schedule, etc.)
         AppState.initRouting()
         // Fetch authorization status from server
         AuthService.fetchAuthStatus(randomActionClient)
@@ -607,7 +606,7 @@ object FrontEnd extends ZIOAppDefault{
                 activeDiscussionMenuState,
               )
             case AppView.Topics =>
-              liveTopicSubmissionAndVoting()
+              topicsPage()
             case AppView.LightningTalks =>
               ActivitiesView(
                 lightningTalkState,
@@ -642,8 +641,6 @@ object FrontEnd extends ZIOAppDefault{
                 connectionStatus,
                 unscheduledMenuState,
               )
-            case AppView.Replay =>
-              ReplayView()
           },
           // Bottom navigation - fixed at bottom of screen
           ViewToggle(currentAppView, adminModeEnabled.signal),
@@ -698,7 +695,6 @@ object FrontEnd extends ZIOAppDefault{
 // NameBadge, BannerLogo, AdminModeToggle extracted to components/NameBadge.scala
 
 // AdminControls extracted to components/AdminControls.scala
-// TopicSubmission extracted to components/TopicSubmission.scala
 
   private def handleDiscussionActionConfirmed(
     event: DiscussionActionConfirmed,

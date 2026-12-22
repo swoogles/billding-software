@@ -37,7 +37,6 @@
 :is(
     .loading-screen,
     .LoginScreen,
-    .TopicSubmission,
     .LightningTalks,
     .Menu-actions,
     .HackathonProjects-createForm,
@@ -76,7 +75,6 @@
 }
 
 :is(
-    .TopicSubmission,
     .LightningTalks,
     .connection-banner) {
     gap: var(--space-4);
@@ -231,59 +229,6 @@
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z'/%3E%3C/svg%3E");
     background-size: contain;
     background-repeat: no-repeat;
-}
-
-.TopicSubmission {
-    padding: var(--space-4);
-    margin: var(--space-3) var(--space-3) var(--space-4) var(--space-3);
-    background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 100%);
-    border-radius: var(--corner-md);
-    box-shadow: 0 4px 15px rgba(69, 83, 184, 0.3);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.TopicSubmission:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(69, 83, 184, 0.4);
-}
-
-.TopicSubmission--focused {
-    box-shadow: 0 6px 25px rgba(69, 83, 184, 0.5);
-}
-
-.TopicSubmission-inputWrapper {
-    width: 100%;
-}
-
-.TopicSubmission-textArea {
-    width: 100%;
-    min-height: 80px;
-    padding: var(--space-3) var(--space-4); 
-    background-color: rgba(255, 255, 255, 0.95);
-    border: 2px solid transparent;
-    border-radius: var(--corner-md);
-    resize: vertical;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.TopicSubmission-textArea::placeholder {
-    color: var(--muted);
-    font-style: italic;
-}
-
-.TopicSubmission-textArea:focus {
-    outline: none;
-    border-color: var(--surface);
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.3);
-}
-
-.TopicSubmission-inlineError {
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--corner-md);
-    background-color: rgba(127, 29, 29, 0.25);
-    border: 1px solid rgba(254, 202, 202, 0.55);
-    color: var(--surface);
-    line-height: 1.3;
 }
 
 .TopicsContainer {
@@ -1398,59 +1343,6 @@
     color: var(--muted);
     margin-left: var(--space-1);
     font-size: var(--type-sm);
-}
-
-.ReplayView {
-    position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100dvh;
-    background: #0f172a;
-    overflow: hidden;
-    z-index: 100;
-}
-
-.ReplayView-progress {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    color: var(--muted);
-    font-family: monospace;
-    z-index: 101;
-    background: rgba(15, 23, 42, 0.8);
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--corner-md);
-}
-
-.ReplayView-error {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    color: var(--danger);
-    font-size: var(--type-lg);
-    padding: var(--space-4);
-    background: rgba(15, 23, 42, 0.9);
-    border-radius: var(--corner-md);
-    border: 1px solid var(--danger);
-}
-
-.ReplayView-grid {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.ReplayView-avatar {
-    border-radius: var(--corner-sm);
-    overflow: hidden;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-}
-
-.ReplayView-avatar img {
-    display: block;
-    border-radius: var(--corner-sm);
 }
 
 .ActivitiesView-divider {

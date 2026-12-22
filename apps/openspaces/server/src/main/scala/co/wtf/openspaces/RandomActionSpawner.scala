@@ -1,7 +1,6 @@
 package co.wtf.openspaces
 
 import com.billding.platform.text.*
-import co.wtf.openspaces.db.ConfirmedActionRepository
 import co.wtf.openspaces.discussions.SchedulingService
 import zio.*
 import zio.http.*
@@ -17,7 +16,6 @@ import zio.schema._
 case class RandomActionSpawner(
   discussionService: SessionService,
   schedulingService: SchedulingService,
-  confirmedActionRepository: ConfirmedActionRepository,
   chaosActiveRef: Ref[Boolean],
   scheduleChaosActiveRef: Ref[Boolean],
   hackathonChaosActiveRef: Ref[Boolean],
@@ -198,38 +196,17 @@ case class RandomActionSpawner(
           newState <- toggleHackathonChaos
         yield ActiveStatus(newState)
       },
-
-      // Confirmed actions log
-      RandomActionApi.confirmedActionsGet.implement { _ =>
-        confirmedActionRepository.findAll
-          .map(rows =>
-            ConfirmedActionsResponse(
-              rows.map(row =>
-                ConfirmedActionEntry(
-                  id = row.id,
-                  createdAtEpochMs = row.createdAt.toInstant.toEpochMilli,
-                  entityType = row.entityType,
-                  actionType = row.actionType,
-                  payload = row.payload,
-                  actor = row.actor,
-                )
-              ).toList
-            )
-          )
-          .orDie
-      },
     )
 
 object RandomActionSpawner:
   /** `env`: the app's settings (`AppContext.env`); GIT_SHA there names the deployed commit. */
-  def layer(initialActive: Boolean, env: Map[String, String] = Map.empty): ZLayer[SessionService & SchedulingService & ConfirmedActionRepository, Nothing, RandomActionSpawner] =
+  def layer(initialActive: Boolean, env: Map[String, String] = Map.empty): ZLayer[SessionService & SchedulingService, Nothing, RandomActionSpawner] =
     ZLayer.fromZIO:
       for
         service <- ZIO.service[SessionService]
         scheduler <- ZIO.service[SchedulingService]
-        confirmedActionRepo <- ZIO.service[ConfirmedActionRepository]
         chaosRef <- Ref.make(initialActive)
         scheduleChaosRef <- Ref.make(false)
         hackathonChaosRef <- Ref.make(false)
-      yield RandomActionSpawner(service, scheduler, confirmedActionRepo, chaosRef, scheduleChaosRef, hackathonChaosRef,
+      yield RandomActionSpawner(service, scheduler, chaosRef, scheduleChaosRef, hackathonChaosRef,
         version = env.setting("GIT_SHA").getOrElse("dev"))

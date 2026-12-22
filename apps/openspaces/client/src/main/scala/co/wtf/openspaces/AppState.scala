@@ -99,14 +99,13 @@ object AppState:
 
   /** A view by its name in the address: `/schedule`, or an old `#schedule` link. */
   def viewNamed(name: String): Option[AppView] =
-    // Strip any query params (e.g., replay?skip=500 -> replay)
+    // Strip any query params (e.g., schedule?x=1 -> schedule)
     val normalized = name.stripPrefix("#").stripPrefix("/").takeWhile(_ != '?').toLowerCase.trim
     normalized match
       case "topics" => Some(AppView.Topics)
       case "schedule" | "calendar" => Some(AppView.Schedule)
       case "activities" | "lightning" | "lightningtalks" => Some(AppView.LightningTalks)
       case "hackathon" | "hack" => Some(AppView.Hackathon)
-      case "replay" | "tetris" => Some(AppView.Replay)
       case "admin" => Some(AppView.Admin)
       case _ => None
 
@@ -117,7 +116,6 @@ object AppState:
       case AppView.Schedule => "/schedule"
       case AppView.LightningTalks => "/activities"
       case AppView.Hackathon => "/hackathon"
-      case AppView.Replay => "/replay"
       case AppView.Admin => "/admin"
 
   private def viewInAddress(): AppView =

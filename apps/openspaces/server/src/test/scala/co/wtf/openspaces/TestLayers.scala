@@ -281,8 +281,6 @@ object TestLayers:
           actor,
         ),
       )
-    def findAll: Task[Vector[co.wtf.openspaces.db.ConfirmedActionRow]] =
-      ZIO.succeed(Vector.empty)
     def deleteByActors(actors: List[String]): Task[Int] = ZIO.succeed(0)
     def truncate: Task[Unit] = ZIO.unit
 

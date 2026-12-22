@@ -53,20 +53,6 @@ case class AdminTopicsResponse(
   topics: List[AdminTopicInfo],
 ) derives Schema, JsonCodec
 
-// Confirmed action log entry for visualization/replay
-case class ConfirmedActionEntry(
-  id: Long,
-  createdAtEpochMs: Long,
-  entityType: String,
-  actionType: String,
-  payload: String,  // JSON string
-  actor: Option[String],  // GitHub username
-) derives Schema, JsonCodec
-
-case class ConfirmedActionsResponse(
-  actions: List[ConfirmedActionEntry],
-) derives Schema, JsonCodec
-
 object RandomActionApi {
   val ticketGet =
     Endpoint(RoutePattern.GET / "ticket")
@@ -122,10 +108,6 @@ object RandomActionApi {
     Endpoint(RoutePattern.POST / "api" / "admin" / "hackathon-chaos" / "toggle")
       .out[ActiveStatus]
 
-  val confirmedActionsGet =
-    Endpoint(RoutePattern.GET / "api" / "admin" / "confirmed-actions")
-      .out[ConfirmedActionsResponse]
-
   // Authorization endpoints
   val authStatusGet =
     Endpoint(RoutePattern.GET / "api" / "auth" / "status")
@@ -164,7 +146,6 @@ object RandomActionApi {
       runScheduling,
       clearSchedule,
       reloadState,
-      confirmedActionsGet,
       authStatusGet,
       adminTopicsGet,
       adminDeleteTopicPost,
