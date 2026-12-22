@@ -1,5 +1,8 @@
 package com.billding.platform.auth
 
+import com.augustnagro.magnum.*
+import com.billding.platform.db.Sql
+import com.billding.platform.db.Pg.given
 import zio.*
 
 import java.time.Instant
@@ -30,49 +33,26 @@ trait GrantStore:
 object GrantStore:
   /** Grants in the `auth` schema of the shared database. */
   final class Postgres(dataSource: DataSource) extends GrantStore:
-    private val db = com.billding.platform.db.Sql(dataSource, "grants")
+    private val db = Sql(dataSource, "grants")
 
     def targetsFor(email: String): Task[Set[String]] =
-      db("read") { c =>
-        val statement = c.prepareStatement("SELECT target FROM auth.grants WHERE email = ?")
-        statement.setString(1, Grant.normalizeEmail(email))
-        val rows    = statement.executeQuery()
-        val targets = Set.newBuilder[String]
-        while rows.next() do targets += rows.getString(1)
-        targets.result()
-      }
+      db.connect("read")(sql"SELECT target FROM auth.grants WHERE email = ${Grant.normalizeEmail(email)}".query[String].run().toSet)
 
     def all: Task[List[Grant]] =
-      db("list") { c =>
-        val rows = c.createStatement().executeQuery(
-          "SELECT email, target, granted_by, granted_at FROM auth.grants ORDER BY email, target"
-        )
-        val grants = List.newBuilder[Grant]
-        while rows.next() do
-          grants += Grant(rows.getString(1), rows.getString(2), rows.getString(3), rows.getTimestamp(4).toInstant)
-        grants.result()
+      db.connect("list") {
+        sql"SELECT email, target, granted_by, granted_at FROM auth.grants ORDER BY email, target".query[(String, String, String, Instant)].run()
+          .toList.map(Grant(_, _, _, _))
       }
 
     def add(email: String, target: String, grantedBy: String): Task[Unit] =
-      db("add") { c =>
-        val statement = c.prepareStatement(
-          "INSERT INTO auth.grants (email, target, granted_by) VALUES (?, ?, ?) ON CONFLICT (email, target) DO NOTHING"
-        )
-        statement.setString(1, Grant.normalizeEmail(email))
-        statement.setString(2, target.trim)
-        statement.setString(3, Grant.normalizeEmail(grantedBy))
-        statement.executeUpdate()
-        ()
-      }
+      db.connect("add") {
+        sql"""INSERT INTO auth.grants (email, target, granted_by)
+              VALUES (${Grant.normalizeEmail(email)}, ${target.trim}, ${Grant.normalizeEmail(grantedBy)})
+              ON CONFLICT (email, target) DO NOTHING""".update.run()
+      }.unit
 
     def remove(email: String, target: String): Task[Unit] =
-      db("remove") { c =>
-        val statement = c.prepareStatement("DELETE FROM auth.grants WHERE email = ? AND target = ?")
-        statement.setString(1, Grant.normalizeEmail(email))
-        statement.setString(2, target.trim)
-        statement.executeUpdate()
-        ()
-      }
+      db.connect("remove")(sql"DELETE FROM auth.grants WHERE email = ${Grant.normalizeEmail(email)} AND target = ${target.trim}".update.run()).unit
 
   /** Tests. */
   def inMemory(initial: Map[String, Set[String]] = Map.empty): UIO[GrantStore] =

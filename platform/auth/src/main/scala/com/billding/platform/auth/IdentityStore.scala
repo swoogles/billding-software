@@ -1,5 +1,8 @@
 package com.billding.platform.auth
 
+import com.augustnagro.magnum.*
+import com.billding.platform.db.Sql
+import com.billding.platform.db.Pg.given
 import zio.*
 
 import java.time.Instant
@@ -45,127 +48,77 @@ trait IdentityStore:
 
 object IdentityStore:
   final class Postgres(dataSource: DataSource) extends IdentityStore:
-    private val db = com.billding.platform.db.Sql(dataSource, "identities")
+    private val db = Sql(dataSource, "identities")
 
     def locationDevice(email: String): Task[Option[String]] =
-      db("location-device") { c =>
-        val q = c.prepareStatement("SELECT device_hash FROM auth.location_device WHERE email = ?")
-        q.setString(1, email)
-        val row = q.executeQuery()
-        Option.when(row.next())(row.getString(1))
-      }
+      db.connect("location-device")(sql"SELECT device_hash FROM auth.location_device WHERE email = $email".query[String].run().headOption)
 
     def setLocationDevice(email: String, device: Option[String]): Task[Unit] =
-      db("location-device-save") { c =>
-        val q = c.prepareStatement(if device.isEmpty then "DELETE FROM auth.location_device WHERE email = ?"
-          else """INSERT INTO auth.location_device(email, device_hash) VALUES (?, ?)
-                  ON CONFLICT (email) DO UPDATE SET device_hash = EXCLUDED.device_hash""")
-        q.setString(1, email)
-        device.foreach(q.setString(2, _))
-        q.executeUpdate()
-        ()
-      }
+      db.connect("location-device-save") {
+        device match
+          case None => sql"DELETE FROM auth.location_device WHERE email = $email".update.run()
+          case Some(hash) =>
+            sql"""INSERT INTO auth.location_device(email, device_hash) VALUES ($email, $hash)
+                  ON CONFLICT (email) DO UPDATE SET device_hash = EXCLUDED.device_hash""".update.run()
+      }.unit
 
     def record(identity: VerifiedIdentity): Task[Unit] =
-      db("record") { c =>
-        val statement = c.prepareStatement(
-          """INSERT INTO auth.identities (provider, subject, email, login, name) VALUES (?, ?, ?, ?, ?)
-            |ON CONFLICT (provider, subject) DO UPDATE SET email = EXCLUDED.email, login = EXCLUDED.login,
-            |  name = coalesce(EXCLUDED.name, auth.identities.name), last_seen = now()""".stripMargin
-        )
-        statement.setString(1, identity.provider)
-        statement.setString(2, identity.subject)
-        statement.setString(3, Grant.normalizeEmail(identity.email))
-        statement.setString(4, identity.login.orNull)
-        statement.setString(5, identity.name.orNull)
-        statement.executeUpdate()
-        ()
-      }
+      db.connect("record") {
+        sql"""INSERT INTO auth.identities (provider, subject, email, login, name)
+              VALUES (${identity.provider}, ${identity.subject}, ${Grant.normalizeEmail(identity.email)}, ${identity.login}, ${identity.name})
+              ON CONFLICT (provider, subject) DO UPDATE SET email = EXCLUDED.email, login = EXCLUDED.login,
+                name = coalesce(EXCLUDED.name, auth.identities.name), last_seen = now()""".update.run()
+      }.unit
 
     def githubLogin(email: String): Task[Option[String]] =
-      db("github-login") { c =>
-        val statement = c.prepareStatement(
-          "SELECT login FROM auth.identities WHERE email = ? AND provider = 'github' AND login IS NOT NULL ORDER BY last_seen DESC LIMIT 1"
-        )
-        statement.setString(1, Grant.normalizeEmail(email))
-        val rows = statement.executeQuery()
-        Option.when(rows.next())(rows.getString(1))
+      db.connect("github-login") {
+        sql"""SELECT login FROM auth.identities WHERE email = ${Grant.normalizeEmail(email)} AND provider = 'github' AND login IS NOT NULL
+              ORDER BY last_seen DESC LIMIT 1""".query[String].run().headOption
       }
 
     def name(email: String): Task[Option[String]] =
-      db("name") { c =>
-        val statement = c.prepareStatement(
-          "SELECT name FROM auth.identities WHERE email = ? AND name IS NOT NULL ORDER BY last_seen DESC LIMIT 1"
-        )
-        statement.setString(1, Grant.normalizeEmail(email))
-        val rows = statement.executeQuery()
-        Option.when(rows.next())(rows.getString(1))
+      db.connect("name") {
+        sql"SELECT name FROM auth.identities WHERE email = ${Grant.normalizeEmail(email)} AND name IS NOT NULL ORDER BY last_seen DESC LIMIT 1"
+          .query[String].run().headOption
       }
 
     override def loginAndName(email: String): Task[(Option[String], Option[String])] =
-      db("login-and-name") { c =>
-        val statement = c.prepareStatement(
-          """SELECT (array_agg(login ORDER BY last_seen DESC) FILTER (WHERE provider = 'github' AND login IS NOT NULL))[1],
-            |       (array_agg(name ORDER BY last_seen DESC) FILTER (WHERE name IS NOT NULL))[1]
-            |FROM auth.identities WHERE email = ?""".stripMargin
-        )
-        statement.setString(1, Grant.normalizeEmail(email))
-        val rows = statement.executeQuery()
-        if rows.next() then (Option(rows.getString(1)), Option(rows.getString(2))) else (None, None)
+      db.connect("login-and-name") {
+        sql"""SELECT (array_agg(login ORDER BY last_seen DESC) FILTER (WHERE provider = 'github' AND login IS NOT NULL))[1],
+                     (array_agg(name ORDER BY last_seen DESC) FILTER (WHERE name IS NOT NULL))[1]
+              FROM auth.identities WHERE email = ${Grant.normalizeEmail(email)}""".query[(Option[String], Option[String])].run()
+          .headOption.getOrElse((None, None))
       }
 
     def people: Task[List[Person]] =
-      db("people") { c =>
-        val rows = c.createStatement().executeQuery(
-          """SELECT email, array_agg(DISTINCT provider),
-            |       (array_agg(login ORDER BY last_seen DESC) FILTER (WHERE provider = 'github' AND login IS NOT NULL))[1],
-            |       max(last_seen)
-            |FROM auth.identities GROUP BY email ORDER BY max(last_seen) DESC""".stripMargin
-        )
-        val people = List.newBuilder[Person]
-        while rows.next() do
-          val methods = rows.getArray(2).getArray.asInstanceOf[Array[AnyRef]].map(_.toString).toSet
-          people += Person(rows.getString(1), methods, Option(rows.getString(3)), rows.getTimestamp(4).toInstant)
-        people.result()
+      db.connect("people") {
+        sql"""SELECT email, array_agg(DISTINCT provider),
+                     (array_agg(login ORDER BY last_seen DESC) FILTER (WHERE provider = 'github' AND login IS NOT NULL))[1],
+                     max(last_seen)
+              FROM auth.identities GROUP BY email ORDER BY max(last_seen) DESC"""
+          .query[(String, List[String], Option[String], Instant)].run().toList
+          .map((email, methods, login, lastSeen) => Person(email, methods.toSet, login, lastSeen))
       }
 
     def requestAccess(email: String, app: String): Task[Unit] =
-      db("request-access") { c =>
-        val statement = c.prepareStatement(
-          """INSERT INTO auth.access_requests (email, app) VALUES (?, ?)
-            |ON CONFLICT (email, app) DO UPDATE SET requested_at = now()""".stripMargin
-        )
-        statement.setString(1, Grant.normalizeEmail(email))
-        statement.setString(2, app)
-        statement.executeUpdate()
-        ()
-      }
+      db.connect("request-access") {
+        sql"""INSERT INTO auth.access_requests (email, app) VALUES (${Grant.normalizeEmail(email)}, $app)
+              ON CONFLICT (email, app) DO UPDATE SET requested_at = now()""".update.run()
+      }.unit
 
     def requests: Task[List[AccessRequest]] =
-      db("requests") { c =>
-        val rows = c.createStatement().executeQuery(
-          "SELECT email, app, requested_at FROM auth.access_requests ORDER BY requested_at DESC"
-        )
-        val requests = List.newBuilder[AccessRequest]
-        while rows.next() do requests += AccessRequest(rows.getString(1), rows.getString(2), rows.getTimestamp(3).toInstant)
-        requests.result()
+      db.connect("requests") {
+        sql"SELECT email, app, requested_at FROM auth.access_requests ORDER BY requested_at DESC".query[(String, String, Instant)].run().toList
+          .map(AccessRequest(_, _, _))
       }
 
     override def known(email: String): Task[Boolean] =
-      db("known") { c =>
-        val q = c.prepareStatement("SELECT 1 FROM auth.identities WHERE email = ? LIMIT 1")
-        q.setString(1, Grant.normalizeEmail(email))
-        q.executeQuery().next()
-      }
+      db.connect("known")(sql"SELECT 1 FROM auth.identities WHERE email = ${Grant.normalizeEmail(email)} LIMIT 1".query[Int].run().nonEmpty)
 
     def dismissRequest(email: String, app: String): Task[Unit] =
-      db("dismiss-request") { c =>
-        val statement = c.prepareStatement("DELETE FROM auth.access_requests WHERE email = ? AND app = ?")
-        statement.setString(1, Grant.normalizeEmail(email))
-        statement.setString(2, app)
-        statement.executeUpdate()
-        ()
-      }
+      db.connect("dismiss-request") {
+        sql"DELETE FROM auth.access_requests WHERE email = ${Grant.normalizeEmail(email)} AND app = $app".update.run()
+      }.unit
 
   /** Tests and dev login. */
   def inMemory(initial: List[VerifiedIdentity] = Nil): UIO[IdentityStore] =
