@@ -51,5 +51,23 @@ object TripPlanningSpec extends ZIOSpecDefault {
         StopPicker.matches(Location.Safeway, "gunnison"),
         !StopPicker.matches(Location.MountaineerSquare, "walmart"))
     },
+    test("the next ride goes the same way when nothing goes back") {
+      val north = RTA.Northbound.fullSchedule.segment(Location.Safeway, Location.SpencerAndHighwayOneThirtyFive).get.head
+      val next  = TripPlanning.next(Location.FourWayUphill, Location.MountaineerSquare, Plan(Seq(north)), north.end.t)
+      assertTrue(next.exists(_.route == RTA.Northbound.componentName))
+    },
+    test("a moved ride keeps its id, is retimed after the one before it, and stops at the ends") {
+      val start = com.billding.time.WallTime("08:00")
+      val out   = TripPlanning.next(Location.RecCenter, Location.MountaineerSquare, Plan(Seq.empty), start).get
+      val back  = TripPlanning.next(Location.MountaineerSquare, Location.RecCenter, Plan(Seq(out)), start).get
+      val plan  = Plan(Seq(out, back))
+      val moved = TripPlanning.move(plan, back.id, -1, start)
+      assertTrue(
+        moved.l.map(_.id) == Seq(back.id, out.id),
+        moved.l(1).start.t.isAfter(moved.l(0).end.t),
+        TripPlanning.move(plan, out.id, -1, start) == plan,
+        TripPlanning.move(plan, back.id, 1, start) == plan,
+      )
+    },
   )
 }

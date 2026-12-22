@@ -1,7 +1,7 @@
 package crestedbutte
 
 import com.billding.time.WallTime
-import crestedbutte.laminar.{AppMode, Components}
+import crestedbutte.laminar.{AppMode, FullApp}
 import crestedbutte.url_routing.BusPage
 import urldsl.errors.DummyError
 import urldsl.language.QueryParameters
@@ -57,7 +57,7 @@ object RoutingStuff {
       .collectSignal[BusPage]($loginPage =>
         div(
           child <-- $loginPage.map(busPageInfo =>
-            Components.FullApp(
+            FullApp(
               busPageInfo.javaClock,
             ),
           ),

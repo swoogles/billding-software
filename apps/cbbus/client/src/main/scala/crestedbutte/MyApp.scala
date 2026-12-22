@@ -1,11 +1,6 @@
 package crestedbutte
 
-import crestedbutte.pwa.Persistence
-
 import org.scalajs.dom
-import crestedbutte.laminar.AppMode
-import com.billding.time.WallTime
-import crestedbutte.RTA
 
 object MyApp extends App {
   // platform/pwa's worker: the timetable opens offline, and new releases wait for "Update app".
@@ -14,13 +9,6 @@ object MyApp extends App {
   val appHolder = dom.document.getElementById("landing-message")
   appHolder.innerHTML = ""
 
-  val persistence = Persistence()
-  val saveSymbols = Map(
-    "floppy"   -> "💾",
-    "download" -> "⬇️",
-    "bookmark" -> "🔖",
-    "check"    -> "✅",
-  )
   com.raquo.laminar.api.L.render(
     appHolder,
     RoutingStuff.app,

@@ -108,8 +108,6 @@ lazy val school = Apps.fullStack("school", serverDependsOn = Seq(platformLlm))
 lazy val cbbus = Apps.fullStack("cbbus",
   // java.time in the browser, with the time zone database (it runs on Mountain Time).
   sharedJsSettings = Seq(libraryDependencies ++= Seq(Deps.javaTimeJs, Deps.javaTimeJsTzdb)),
-  // Everything the page loads, kept for opening with no signal (project/CbBus.scala).
-  serverSettings = Seq(Compile / sourceGenerators += CbBus.offlineFiles.taskValue),
 )
 
 // Embouteillage: a traffic simulator, all in the browser; the server compares ring-road

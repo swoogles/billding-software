@@ -20,7 +20,7 @@ object CbBusApp extends HostedApp:
 
   /** The page `next_bus`'s view runs, with the PWA's stylesheets. */
   private def nextBusView(base: String): String =
-    AppView.page(base, "CB Buses", List("/styling/popup_nojs.css", "/platform.css", "/app.css"), css =
+    AppView.page(base, "CB Buses", List("/platform.css", "/app.css"), css =
       """  /* The app fills the screen; a view is as tall as its content, or reporting its size would grow it forever. */
         |  html, body, #app { margin: 0; min-height: 0 !important; height: auto !important; }
         |  .AgentView { padding: 8px 12px 12px; }
@@ -56,7 +56,7 @@ object CbBusApp extends HostedApp:
     description     = "UNOFFICIAL RTA bus app. Not affiliated with the RTA.",
     themeColor      = "#444444",
     backgroundColor = "#444444",
-    shell           = OfflineFiles.shell,
+    shell           = List("/client.js", "/app.css", "/favicon.ico"),
     orientation     = Some("portrait"),
   )
 

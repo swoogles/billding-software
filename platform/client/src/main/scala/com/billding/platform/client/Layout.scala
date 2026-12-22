@@ -36,6 +36,23 @@ object Sheet:
       ),
     )
 
+/** A [[Sheet]] of things to do, each closing it: an icon and a few words a row.
+  *
+  * {{{
+  * val open = Var(false)
+  * Menu("Trip options", open, saved.map(s => Seq(Menu.Item("➕", "New trip", () => start()), …)))
+  * }}}
+  */
+object Menu:
+  final case class Item(icon: String, label: String, onTap: () => Unit)
+
+  def apply(title: String, open: Var[Boolean], items: Signal[Seq[Item]]): HtmlElement =
+    Sheet(title, open.signal, () => open.set(false),
+      children <-- items.map(_.map(i =>
+        button(typ := "button", cls := "menu-item", span(cls := "menu-icon", aria.hidden := true, i.icon), i.label,
+          onClick --> { _ => open.set(false); i.onTap() })
+      )))
+
 /** An app's own settings: a gear in the app bar (between the app's name and Share, in every app)
   * that opens them in a [[Sheet]]. What's inside is up to the app; [[Settings.section]],
   * [[Settings.toggle]] and [[Settings.checkTable]] are the usual parts. Hand it to the app bar

@@ -429,7 +429,7 @@ case class RouteGap(
 // logically identical but carry different ids therefore compare unequal — which
 // can produce a false "dirty" signal after an id is regenerated (e.g. decoding
 // a plan whose id was absent on the wire). Callers that need content equality
-// should compare on (route, start, end). See isDirty in laminar/Components.
+// should compare on (route, start, end). See dirty in Trip.
 case class RouteSegment private (
   r: RouteName,
   s: LocationWithTime,

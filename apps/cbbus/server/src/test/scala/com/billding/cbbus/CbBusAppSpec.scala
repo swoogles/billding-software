@@ -81,7 +81,7 @@ object CbBusAppSpec extends ZIOSpecDefault:
         html.contains("<script src=\"https://bus.example/agentview.js\"></script>"),
         html.contains("href=\"https://bus.example/app.css\""),
         html.contains("data-app-url=\"https://bus.example\""),
-        assets.size >= 4,
+        assets.size >= 3,
         assets.forall(_.startsWith("https://bus.example/")),
       )
     },

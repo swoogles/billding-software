@@ -130,10 +130,6 @@ class Persistence():
     names: List[String],
   ): Unit = safelyWrite(PlansIndexKey, names.toJson)
 
-  def initializeOrResetStorage() =
-    getCurrentPlan
-    ()
-
   // ===== Existing single-plan ("today") APIs =====
   def getCurrentPlan = {
     val previouslyStoredPlan =
@@ -153,26 +149,6 @@ class Persistence():
           safelyWrite("today", blankState.toJson)
           blankState
   }
-
-  def updateDailyPlan(
-    routeLeg: RouteSegment,
-  ) =
-
-    val retrieved =
-      getCurrentPlan
-        .getOrElse(Plan(Seq.empty))
-    val updated =
-      retrieved.copy(retrieved.l :+ routeLeg)
-    saveDailyPlanOnly(updated)
-
-  def saveDailyPlan(
-    plan: Plan,
-    $plan: Var[Plan],
-  ) =
-    Observer { _ =>
-      safelyWrite("today", plan.toJson)
-      $plan.set(plan)
-    }
 
   def saveDailyPlanOnly(
     plan: Plan,
@@ -203,72 +179,6 @@ class Persistence():
           ,
           opt => opt,
         )
-
-  /** Create or overwrite a named plan and ensure its name is tracked
-    * in the index.
-    */
-  def savePlanByName(
-    name: String,
-    plan: Plan,
-  ): Unit =
-    val key = planStorageKey(name)
-    safelyWrite(key, Option(plan).toJson)
-    val current = readPlanNamesIndex()
-    if !current.contains(name) then
-      writePlanNamesIndex(current :+ name)
-
-  /** Remove a named plan and update the index accordingly. No-op if
-    * it does not exist.
-    */
-  def deletePlanByName(
-    name: String,
-  ): Unit =
-    val key = planStorageKey(name)
-    removeItem(key)
-    val current = readPlanNamesIndex()
-    if current.contains(name) then
-      writePlanNamesIndex(current.filterNot(_ == name))
-
-  /** Rename a plan, preserving its contents. Throws if target name
-    * already exists.
-    */
-  def renamePlan(
-    oldName: String,
-    newName: String,
-  ): Unit =
-    if oldName == newName then return
-    val newKey = planStorageKey(newName)
-    val oldKey = planStorageKey(oldName)
-
-    if readItem(newKey) != null then
-      throw new IllegalArgumentException(
-        s"A plan named '${newName}' already exists",
-      )
-
-    val existing = readItem(oldKey)
-    if existing == null then
-      // Nothing to rename; ensure index is clean
-      writePlanNamesIndex(
-        readPlanNamesIndex().filterNot(_ == oldName),
-      )
-    else
-      safelyWrite(newKey, existing)
-      removeItem(oldKey)
-      val names = readPlanNamesIndex()
-      val updated =
-        names.map(n => if n == oldName then newName else n).distinct
-      writePlanNamesIndex(updated)
-
-  /** Append a route segment to a named plan (creating a new plan if
-    * it does not exist).
-    */
-  def updatePlanByName(
-    name: String,
-    routeLeg: RouteSegment,
-  ): Unit =
-    val existing = getPlanByName(name).getOrElse(Plan(Seq.empty))
-    val updated = existing.copy(existing.l :+ routeLeg)
-    savePlanByName(name, updated)
 
   /** Purge all legacy name-based plans from localStorage. This should
     * be called after migration to UUID-based plans is complete.
@@ -307,6 +217,17 @@ class Persistence():
   private def writeSavedPlanIdsIndex(
     ids: List[String],
   ): Unit = safelyWrite(SavedPlansIndexKey, ids.toJson)
+
+  def hasSavedPlans: Boolean = listSavedPlans().nonEmpty || listPlanNames().nonEmpty
+
+  /** Every saved trip, moving any still kept by name (before trips had ids) over first. */
+  def allSavedPlans(): List[SavedPlan] =
+    val names = listPlanNames()
+    val known = listSavedPlans()
+    for name <- names if !known.exists(_.name.contains(name)); plan <- getPlanByName(name) do saveSavedPlan(SavedPlan.create(plan, name))
+    val all = listSavedPlans()
+    if names.nonEmpty && names.forall(n => all.exists(_.name.contains(n))) then purgeLegacyNamedPlans()
+    all
 
   /** List all saved plan IDs.
     */

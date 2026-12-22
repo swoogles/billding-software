@@ -1,0 +1,75 @@
+package com.billding.platform.client
+
+import com.raquo.laminar.api.L.*
+import org.scalajs.dom
+
+import scala.scalajs.js
+
+/** Rows gliding to their new places when their order changes, rather than jumping.
+  *
+  * {{{ Glide(list.ref)(plan.update(moved)) }}}
+  *
+  * The rows are `container`'s children, and have to be the same elements before and after
+  * (`split` keeps them).
+  */
+object Glide:
+  def apply(container: dom.Element)(change: => Unit): Unit =
+    def top(el: dom.Element) = el.getBoundingClientRect().top
+    val before = container.children.toList.map(el => el -> top(el))
+    change
+    if !dom.window.matchMedia("(prefers-reduced-motion: reduce)").matches then
+      dom.window.requestAnimationFrame { _ =>
+        for (el, was) <- before if el.isConnected do
+          val by = was - top(el)
+          if math.abs(by) > 0.5 then
+            el.asInstanceOf[js.Dynamic].animate(
+              js.Array(js.Dynamic.literal(transform = s"translateY(${by}px)"), js.Dynamic.literal(transform = "none")),
+              js.Dynamic.literal(duration = 450, easing = "cubic-bezier(0.2, 0.9, 0.3, 1)"),
+            )
+      }: Unit
+
+/** Dragging a row sideways, either way, to be rid of it: let go past a third of its width (or 100
+  * pixels) and `onAway` runs, short of that and it returns.
+  *
+  * {{{
+  * val swipe = SwipeAway(() => remove(row), locked)
+  * div(swipe, transform <-- swipe.offset.map(px => s"translateX(${px}px)"), …)
+  * }}}
+  *
+  * For a list of rows, [[Checklist]] has swipes of its own.
+  */
+final class SwipeAway(onAway: () => Unit, locked: Signal[Boolean] = Val(false)) extends Modifier[HtmlElement]:
+  private enum Way:
+    case Undecided, Sideways, UpDown
+
+  private val moved = Var(0.0)
+  private var way   = Way.UpDown
+
+  /** How far it's been dragged: pixels right, negative for left. */
+  val offset: Signal[Double] = moved.signal
+
+  /** Whether an up-or-down drag may go to something inside, such as a [[Wheel]]. */
+  def upDown: Boolean = way == Way.UpDown
+
+  override def apply(el: HtmlElement): Unit =
+    var isLocked = false
+    var (x, y)   = (0.0, 0.0)
+    def width    = el.ref.clientWidth.toDouble
+    def own(e: dom.TouchEvent)(f: => Unit): Unit = if way == Way.Sideways then { e.preventDefault(); e.stopPropagation(); f }
+    el.amend(
+      locked --> { l => isLocked = l },
+      onTouchStart --> { e =>
+        if !isLocked then { way = Way.Undecided; x = e.touches(0).clientX; y = e.touches(0).clientY }
+      },
+      onTouchMove --> { e =>
+        if !isLocked then
+          val (dx, dy) = (e.touches(0).clientX - x, e.touches(0).clientY - y)
+          if way == Way.Undecided && math.hypot(dx, dy) > 8 then way = if math.abs(dx) > math.abs(dy) then Way.Sideways else Way.UpDown
+          own(e)(moved.set(dx.max(-2 * width).min(2 * width)))
+      },
+      onTouchEnd --> { e =>
+        if !isLocked then own(e)(if math.abs(moved.now()) >= math.max(100, width * 0.35) then onAway() else moved.set(0))
+        way = Way.UpDown
+      },
+      onTouchCancel --> { _ => way = Way.UpDown; moved.set(0) },
+    ): Unit

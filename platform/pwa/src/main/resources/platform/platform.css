@@ -151,6 +151,23 @@ dialog.dialog .actions { justify-content: flex-end; margin: 1rem 0 0; }
   font: inherit; font-size: 1rem; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .sheet, .sheet-backdrop, .sheet-panel { transition: none; } }
 
+/* Menu (platform/client): a sheet of things to do. */
+.sheet .menu-item { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 48px; padding: 0.6rem 0.75rem; border: 0;
+  border-radius: 12px; background: none; color: var(--fg); font: inherit; font-size: 1rem; text-align: left; cursor: pointer; }
+.sheet .menu-item:hover, .sheet .menu-item:active { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.menu-icon { flex: none; width: 28px; font-size: 1.3rem; line-height: 1; text-align: center; }
+
+/* Wheel (platform/client): three rows of 60px, the middle one picked. It takes its own drags, said
+   up front so a page around it (an AI chat's view) is less likely to claim them. */
+.wheel { position: relative; width: max-content; height: 180px; margin: 0 auto; overflow: hidden; touch-action: none; overscroll-behavior: contain;
+  cursor: grab; user-select: none; -webkit-user-select: none; }
+.wheel--locked { opacity: 0.7; pointer-events: none; }
+.wheel-row { display: flex; align-items: center; justify-content: center; height: 60px; padding: 0 20px; }
+.wheel-window { height: 180px; mask-image: linear-gradient(to bottom, transparent, #000 60px 120px, transparent); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 60px 120px, transparent); }
+.wheel-picked { position: absolute; inset: 60px 0; pointer-events: none; border: 2px solid var(--accent); border-width: 2px 0;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.wheel--locked .wheel-picked { border-color: var(--muted); }
+
 /* Settings (platform/client): sections, switches and a table of checkboxes inside the sheet. */
 .settings-section { padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .settings-section:first-child { border-top: 0; padding-top: 0.25rem; }

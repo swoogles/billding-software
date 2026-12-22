@@ -14,7 +14,7 @@ object MobileOfflineSpec extends ZIOSpecDefault {
   /** Drag the first segment's time wheel up by one 60px slot, slowly enough to
     * avoid momentum, so it settles on the next departure. */
   private def advanceWheel(page: Page): Unit =
-    val box = page.locator(".plan-segments .scrolling-wheel").first().boundingBox()
+    val box = page.locator(".plan-segments .wheel").first().boundingBox()
     val x = box.x + box.width / 2
     val y = box.y + box.height / 2
     page.mouse().move(x, y)
@@ -39,7 +39,7 @@ object MobileOfflineSpec extends ZIOSpecDefault {
         page.navigate(s"$baseUrl/index.html?time=10:00&unvisited=offline")
         page.waitForSelector(PlannedSegment)
         val restored = draft(page)
-        val stillEditable = page.locator(".plan-segments .scrolling-wheel").first().isVisible
+        val stillEditable = page.locator(".plan-segments .wheel").first().isVisible
         assertTrue(before == restored, plannedSegmentCount(page) == 1, stillEditable)
       }
     },

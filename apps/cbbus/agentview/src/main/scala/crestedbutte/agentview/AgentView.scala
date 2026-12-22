@@ -3,7 +3,7 @@ package crestedbutte.agentview
 import com.billding.platform.client.AgentHost
 import com.raquo.laminar.api.L.{*, given}
 import crestedbutte.{Plan, RouteSegment, UrlEncoding}
-import crestedbutte.laminar.Components
+import crestedbutte.laminar.RideRow
 
 /** `next_bus` as an MCP Apps view: the trip as the PWA's own plan row, from the same bundle
   * and stylesheets, with its time wheel to scroll to earlier or later departures. The other times
@@ -30,15 +30,7 @@ object AgentView:
           case (None, None)       => div(cls := "AgentView-notice", "Loading the trip…")
           case (Some(s), None) =>
             div(
-              Components.RouteLegElement(
-                s,
-                addingNewRoute = Var(false),
-                scheduleSelector = Observer.empty,
-                legDeleter = Observer.empty,
-                segmentUpdater = chosen.writer.contramap(Some(_)),
-                segmentAppender = Observer.empty,
-                editable = false,
-              ),
+              RideRow(s, ride => chosen.set(Some(ride))),
               div(
                 cls := "AgentView-actions",
                 span(cls := "AgentView-hint", "Tap a time to switch"),
