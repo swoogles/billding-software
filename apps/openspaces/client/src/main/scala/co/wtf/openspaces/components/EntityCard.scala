@@ -1,132 +1,91 @@
 package co.wtf.openspaces.components
 
 import animus.*
-import com.billding.platform.client.SwipeCard
+import co.wtf.openspaces.{AppState, Avatars, Person}
+import com.billding.platform.client.{Card, SwipeCard, TapOutside}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
-import co.wtf.openspaces.{AppState, Person}
+import neotype.unwrap
 
-/** Unified card component following TopicCard patterns.
-  *
-  * Structure:
-  * - VoteIndicator (left side) - shows interest status and member count
-  * - Content (center) - entity-specific content via slot
-  * - Actions (right side) - entity-specific actions via slot
-  * - Expandable member list (bottom) - shows avatars when indicator is clicked
-  *
-  * This component provides the consistent visual structure of TopicCard
-  * while allowing different entity types to customize their content.
+/** The card for anything people say yes or no to: a topic, an activity, a hackathon project. A
+  * title, a line of details starting with the vote (tap it for who's interested), and small
+  * actions on the right.
   */
 object EntityCard:
 
-  case class Config(
-    /** Unique ID for tracking expanded state across cards */
-    entityKey: String,
-    /** Is the current user interested in this entity? */
-    isInterested: Boolean,
-    /** Number of members/interested parties */
-    memberCount: Int,
-    /** List of members for the expandable voter list */
-    members: List[Person],
-    /** Optional extra CSS class for the card */
-    extraClass: Option[String] = None,
-  )
-
-  /** Create an entity card with the unified TopicCard structure.
-    *
-    * @param config Card configuration (interest state, members, etc.)
-    * @param contentSlot Entity-specific content (title, meta info)
-    * @param actionsSlot Entity-specific actions (edit buttons, slack link)
-    * @param transition Optional transition for animation
-    * @param onSwipeLeft Optional left swipe action (not interested / leave)
-    * @param onSwipeRight Optional right swipe action (interested / join)
-    * @param leftIcon Icon to show for left swipe (default: "✗")
-    * @param rightIcon Icon to show for right swipe (default: "♥")
+  /** @param key which card this is; one card's list of people is open at a time
+    * @param interested what this person said, if anything
+    * @param people who's interested
+    * @param countFirst whether to show how many before this person has said
     */
   def apply(
-    config: Config,
-    contentSlot: HtmlElement,
-    actionsSlot: HtmlElement,
+    key: String,
+    interested: Option[Boolean],
+    people: List[Person],
+    name: HtmlElement,
+    countFirst: Boolean = true,
+    details: Seq[Modifier[HtmlElement]] = Nil,
+    actions: Seq[Modifier[HtmlElement]] = Nil,
     transition: Option[Transition] = None,
-    onSwipeLeft: Option[() => Unit] = None,
-    onSwipeRight: Option[() => Unit] = None,
-    leftIcon: String = "✗",
-    rightIcon: String = "♥",
+    left: Option[SwipeCard.Side] = None,
+    right: Option[SwipeCard.Side] = None,
+    mods: Seq[Modifier[HtmlElement]] = Nil,
   ): HtmlElement =
-    // Track expanded state for this card's member list
-    val expandedKey = s"entity-${config.entityKey}"
-    val voterListExpanded = AppState.expandedEntityId.signal.map(_ == Some(expandedKey))
+    val open = AppState.openPeople.signal.map(_.contains(key))
 
-    val cardContent = div(
+    val votes = Option.when(interested.nonEmpty || (countFirst && people.nonEmpty)) {
+      button(
+        typ := "button", cls := "chip", title := "Who's interested",
+        aria.expanded <-- open,
+        disabled := people.isEmpty,
+        onClick.stopPropagation --> (_ => AppState.openPeople.update(now => Option.unless(now.contains(key))(key))),
+        s"${interested.fold("♡")(if _ then "♥" else "✗")} ${people.size}",
+      )
+    }
+
+    val card = Card(
       cls := "TopicCard",
-      cls := (if config.isInterested then "TopicCard--interested" else "TopicCard--neutral"),
-      config.extraClass.map(cls := _).getOrElse(emptyMod),
-      // Animation support
-      transition match
-        case Some(value) =>
-          val $translateY = value.signal.map {
-            case TransitionStatus.Inserting => -100.0
-            case TransitionStatus.Removing => 100.0
-            case TransitionStatus.Active => 0.0
-          }.spring
-          Seq(
-            value.height,
-            transform <-- $translateY.map(pct => s"translateY($pct%)")
-          )
-        case None => emptyMod
-      ,
-      // Main row: vote indicator + content + actions
+      cls := tw"relative mb-0",
+      cls("on") := interested.contains(true),
+      interested.map(yes => dataAttr("vote") := (if yes then "yes" else "no")),
+      transition.map(slide),
+      mods,
       div(
-        cls := "TopicCard-main",
-        // Interest indicator (left side)
+        cls := tw"flex items-center gap-3",
         div(
-          cls := "VoteIndicator",
-          cls <-- voterListExpanded.map(if _ then "VoteIndicator--expanded" else ""),
-          cls := (if config.isInterested then "VoteIndicator--interested" else ""),
-          if config.isInterested || config.memberCount > 0 then cls := "VoteIndicator--visible" else emptyMod,
-          if config.memberCount > 0 then cls := "VoteIndicator--clickable" else emptyMod,
-          onClick.stopPropagation --> Observer { _ =>
-            if config.memberCount > 0 then
-              val currentlyExpanded = AppState.expandedEntityId.now()
-              if currentlyExpanded == Some(expandedKey) then
-                AppState.expandedEntityId.set(None)
-              else
-                AppState.expandedEntityId.set(Some(expandedKey))
-          },
-          // Icon based on interest
-          span(
-            cls := "VoteIndicator-icon",
-            if config.isInterested then "♥" else ""
-          ),
-          // Member count
-          if config.memberCount > 0 then
-            span(cls := "VoteIndicator-count", config.memberCount.toString)
-          else
-            span(),
+          cls := tw"flex min-w-0 flex-1 flex-col gap-1",
+          name.amend(cls := tw"font-semibold wrap-break-word"),
+          Option.when(votes.nonEmpty || details.nonEmpty)(div(cls := tw"flex flex-wrap items-center gap-2", votes, details)),
         ),
-        // Content (center)
-        div(
-          cls := "TopicCard-content",
-          contentSlot,
-        ),
-        // Actions (right)
-        div(
-          cls := "TopicCard-actions",
-          actionsSlot,
-        ),
+        Option.when(actions.nonEmpty)(div(cls := tw"flex flex-col items-center gap-1", actions)),
       ),
-      // Expandable member list (below main row)
-      ExpandableVoterList(
-        config.members,
-        voterListExpanded,
-        () => AppState.expandedEntityId.set(None),
-        AppState.knownPeople.signal,
-      ),
+      child.maybe <-- open.map(Option.when(_)(names(people))),
     )
 
-    // Wrap in swipeable card if swipe actions are provided
-    val hasSwipeActions = onSwipeLeft.isDefined || onSwipeRight.isDefined
+    if left.isEmpty && right.isEmpty then card else SwipeCard(card, left, right)
 
-    if hasSwipeActions then
-      SwipeCard(cardContent, onSwipeLeft.map(SwipeCard.Side(leftIcon, _)), onSwipeRight.map(SwipeCard.Side(rightIcon, _)))
-    else
-      cardContent
+  /** In from one card's height above, out to one below. */
+  private def slide(t: Transition): Modifier[HtmlElement] =
+    val y = t.signal.map {
+      case TransitionStatus.Inserting => -100.0
+      case TransitionStatus.Removing  => 100.0
+      case TransitionStatus.Active    => 0.0
+    }.spring
+    Seq[Modifier[HtmlElement]](t.height, transform <-- y.map(pct => s"translateY($pct%)"))
+
+  private def names(people: List[Person]): HtmlElement =
+    ul(
+      cls := "People",
+      cls := tw"mt-2 flex flex-col gap-2 text-sm",
+      TapOutside(Val(true))(AppState.openPeople.set(None)),
+      children <-- AppState.knownPeople.signal.map { known =>
+        val shown = known.flatMap(k => k.displayName.map(k.username.toLowerCase -> _)).toMap
+        people.map(_.unwrap).map(who =>
+          li(
+            cls := tw"flex items-center gap-2",
+            img(cls := tw"size-7 rounded-full", src := Avatars.url(who, 40), alt := ""),
+            shown.getOrElse(who.toLowerCase, who),
+          )
+        )
+      },
+    )

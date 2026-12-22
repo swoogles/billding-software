@@ -3,6 +3,7 @@ package co.wtf.openspaces.components.lightning_talks
 import com.raquo.laminar.api.L.{*, given}
 
 import co.wtf.openspaces.*
+import co.wtf.openspaces.components.SlackThread
 import co.wtf.openspaces.lighting_talks.*
 import neotype.unwrap
 
@@ -36,25 +37,7 @@ object LightningTalkProposalCard:
         div(
           cls := "LightningTalk-metaRow",
           metaText.filter(_.nonEmpty).map(value => div(cls := "LightningTalk-meta", value)).getOrElse(emptyNode),
-          proposal.slackThreadUrl match
-            case Some(url) =>
-              a(
-                href := url,
-                target := "_blank",
-                cls := "SlackThreadLink",
-                title := "Discuss in Slack",
-                img(src := "/images/slack.svg", cls := "SlackIcon"),
-                // Show reply count if available (hide if 0)
-                child <-- AppState.slackReplyCounts.signal.map { counts =>
-                  counts.lightningTalks.get(proposal.id.unwrap.toString) match {
-                    case Some(count) if count > 0 =>
-                      span(cls := "SlackReplyCount", count.toString)
-                    case _ => emptyNode
-                  }
-                },
-              )
-            case None =>
-              emptyNode,
+          SlackThread(proposal.slackThreadUrl, _.lightningTalks.get(proposal.id.unwrap.toString)),
         ),
       ),
     )

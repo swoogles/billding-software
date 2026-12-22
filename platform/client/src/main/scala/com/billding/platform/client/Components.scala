@@ -99,6 +99,39 @@ object Text:
   def note(mods: Modifier[HtmlElement]*): HtmlElement  = p(cls := "note", mods)
   def error(mods: Modifier[HtmlElement]*): HtmlElement = p(cls := "error", role := "alert", mods)
 
+/** A line of text with a ✎ that turns it into a field: Enter or tapping elsewhere saves, Escape or
+  * ✕ puts it back. `save` is called only with something new, trimmed and not empty.
+  *
+  * {{{ EditInPlace(topic.name, "Edit title")(rename) }}}
+  */
+object EditInPlace:
+  def apply(text: String, label: String = "Edit", mods: Modifier[HtmlElement]*)(save: String => Unit): HtmlElement =
+    val editing = Var(false)
+    val typed   = Var(text)
+    def stop(keep: Boolean): Unit = if editing.now() then
+      editing.set(false)
+      val now = typed.now().trim
+      if keep && now.nonEmpty && now != text then save(now)
+    div(
+      cls := "edit-in-place",
+      mods,
+      children <-- editing.signal.map {
+        case false =>
+          List(span(cls := "edit-in-place-text", text), Button.quiet("✎", title := label, aria.label := label, onClick.stopPropagation --> { _ => typed.set(text); editing.set(true) }))
+        case true =>
+          List(
+            input(
+              typ := "text", aria.label := label, onMountFocus,
+              controlled(value <-- typed, onInput.mapToValue --> typed),
+              onBlur --> (_ => stop(keep = true)),
+              onKeyDown --> { e => if e.key == "Enter" then stop(keep = true) else if e.key == "Escape" then stop(keep = false) },
+            ),
+            // Pressing it mustn't take the focus from the field, which would save first.
+            Button.quiet("✕", title := "Cancel", aria.label := "Cancel", onMouseDown.preventDefault --> (_ => ()), onClick.stopPropagation --> (_ => stop(keep = false))),
+          )
+      },
+    )
+
 /** A line saying what just happened, or what went wrong. Put `view` where it should show. */
 final class Notice:
   val state = Var(Option.empty[Either[String, String]])

@@ -437,7 +437,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
 
           // Verify no topic has "interested" state yet (user hasn't voted)
           beforeContent <- ZIO.attemptBlocking(page.content())
-          _ <- ZIO.when(beforeContent.contains("TopicCard--interested")) {
+          _ <- ZIO.when(beforeContent.contains("data-vote=\"yes\"")) {
             ZIO.fail(new Exception("Topic already shows interested state before voting"))
           }
 
@@ -471,9 +471,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           _ <- waitUntil(
             page,
             condition = { content =>
-              content.contains("TopicCard--interested") ||
-              content.contains("vote-celebrating") ||
-              content.contains("VoteIndicator--interested")
+              content.contains("data-vote=\"yes\"")
             },
             description = "vote to be registered (card shows interested state)",
             maxDuration = 10.seconds,
@@ -481,8 +479,8 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
 
           // The count opens the list of who's interested; its own tap closes it, and so does one anywhere else.
           closed <- ZIO.attemptBlocking {
-            val open  = page.locator(".ExpandableVoterList--expanded")
-            val count = page.locator(".VoteIndicator--clickable").first()
+            val open  = page.locator(".People")
+            val count = page.locator(".TopicCard [aria-expanded]").first()
             def wait(shown: Boolean) = open.waitFor(new com.microsoft.playwright.Locator.WaitForOptions()
               .setState(if shown then WaitForSelectorState.ATTACHED else WaitForSelectorState.DETACHED).setTimeout(5000))
             for closing <- List(() => count.click(), () => page.locator(".TopicSection-title").last().click(), () => count.click()) do

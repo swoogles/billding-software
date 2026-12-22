@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components.activities
 
-import com.billding.platform.client.Dialog
+import com.billding.platform.client.{Actions, Button, Card, Dialog, Field, Pill, SwipeCard}
+import com.jamesward.tailwind4s.tw
 
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
@@ -12,7 +13,7 @@ import scala.scalajs.js
 
 import co.wtf.openspaces.*
 import co.wtf.openspaces.activities.*
-import co.wtf.openspaces.components.{EntityCard, VotingQueueView}
+import co.wtf.openspaces.components.{EntityCard, SlackThread, VotingQueueView}
 import co.wtf.openspaces.components.VotableInstances.given
 import co.wtf.openspaces.components.lightning_talks.LightningTalksView
 import co.wtf.openspaces.lighting_talks.*
@@ -145,7 +146,6 @@ object ActivityCard:
     val pendingOwnerLeave = Var(false)
     val editDescription = Var(activity.descriptionText)
     val editEventTime = Var(activity.eventTime.format(dateTimeInputFormat))
-    var editTimeInputRef: Option[dom.html.Input] = None
 
     def sendInterest(interested: Boolean): Unit =
       if !connectionStatus.checkReady() then
@@ -160,140 +160,42 @@ object ActivityCard:
       pendingOwnerLeave.set(false)
       sendInterest(false)
 
-    // Content slot: title, event time, creator
-    val contentSlot = div(
-      div(
-        cls := "MainActive",
-        h4(cls := "EntityCard-title", activity.descriptionText),
-      ),
-      span(
-        cls := "RoomSlot",
-        activity.eventTime.format(displayFormat),
-      ),
-      div(
-        cls := "EntityCard-meta",
-        s"By ${activity.creatorName}",
-      ),
+    def saveEdit(): Unit =
+      (ActivityDescription.make(editDescription.now().trim), NewActivityForm.parseLocalDateTime(editEventTime.now().trim)) match
+        case (Left(error), _) => setErrorMsg.onNext(Some(error))
+        case (_, None)        => setErrorMsg.onNext(Some("Please choose a valid date and time"))
+        case (Right(description), Some(eventTime)) =>
+          if !connectionStatus.checkReady() then setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
+          else
+            sendActivityAction(ActivityAction.Update(activity.id, description, eventTime, user))
+            editing.set(false)
+
+    val editForm = Card(
+      Field("Description", input(typ := "text", controlled(value <-- editDescription.signal, onInput.mapToValue --> editDescription.writer))),
+      Field("When", input(
+        typ := "datetime-local",
+        onFocus.mapToEvent --> (e => NewActivityForm.showNativePicker(e.target.asInstanceOf[dom.html.Input])),
+        controlled(value <-- editEventTime.signal, onInput.mapToValue --> editEventTime.writer),
+      )),
+      Actions(Button.primary("Save", onClick --> (_ => saveEdit())), Button("Cancel", onClick --> (_ => editing.set(false)))),
     )
 
-    // Actions slot: edit button (for owner), slack link
-    val actionsSlot = div(
-      // Owner edit button
-      if isOwner then
-        div(
-          child <-- editing.signal.map { isEditing =>
-            if isEditing then
-              div(
-                cls := "EntityCard-editForm",
-                input(
-                  cls := "EntityCard-input",
-                  typ := "text",
-                  placeholder := "Description",
-                  controlled(
-                    value <-- editDescription.signal,
-                    onInput.mapToValue --> editDescription.writer,
-                  ),
-                ),
-                input(
-                  cls := "EntityCard-input",
-                  typ := "datetime-local",
-                  onMountCallback(ctx => editTimeInputRef = Some(ctx.thisNode.ref)),
-                  onFocus --> Observer(_ => editTimeInputRef.foreach(NewActivityForm.showNativePicker)),
-                  controlled(
-                    value <-- editEventTime.signal,
-                    onInput.mapToValue --> editEventTime.writer,
-                  ),
-                ),
-                div(
-                  cls := "EntityCard-editButtons",
-                  button(
-                    cls := "EntityCard-saveButton button small primary",
-                    "Save",
-                    onClick --> Observer { _ =>
-                      val parsedDescription = ActivityDescription.make(editDescription.now().trim)
-                      val parsedTime = NewActivityForm.parseLocalDateTime(editEventTime.now().trim)
-
-                      (parsedDescription, parsedTime) match
-                        case (Left(error), _) =>
-                          setErrorMsg.onNext(Some(error))
-                        case (_, None) =>
-                          setErrorMsg.onNext(Some("Please choose a valid date and time"))
-                        case (Right(description), Some(eventTime)) =>
-                          if !connectionStatus.checkReady() then
-                            setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
-                          else
-                            sendActivityAction(
-                              ActivityAction.Update(
-                                activity.id,
-                                description,
-                                eventTime,
-                                user,
-                              ),
-                            )
-                            editing.set(false)
-                    },
-                  ),
-                  button(
-                    cls := "EntityCard-cancelButton button small",
-                    "Cancel",
-                    onClick --> Observer(_ => editing.set(false)),
-                  ),
-                ),
-              )
-            else
-              button(
-                cls := "EntityCard-editButton text-button",
-                "✎",
-                title := "Edit activity",
-                onClick.stopPropagation --> Observer(_ => editing.set(true)),
-              )
-          },
-        )
-      else emptyNode,
-      // Slack thread link
-      activity.slackThreadUrl match
-        case Some(url) =>
-          a(
-            href := url,
-            target := "_blank",
-            cls := "SlackThreadLink",
-            title := "Discuss in Slack",
-            img(src := "/images/slack.svg", cls := "SlackIcon"),
-            child <-- AppState.slackReplyCounts.signal.map { counts =>
-              counts.activities.get(activity.id.unwrap.toString) match {
-                case Some(count) if count > 0 =>
-                  span(cls := "SlackReplyCount", count.toString)
-                case _ => emptyNode
-              }
-            },
-          )
-        case None =>
-          emptyNode,
-    )
-
-    val config = EntityCard.Config(
-      entityKey = s"activity-${activity.id.unwrap}",
-      isInterested = isInterested,
-      memberCount = activity.interestCount,
-      members = activity.members.map(_.person),
+    def card = EntityCard(
+      key = s"activity-${activity.id.unwrap}",
+      interested = Option.when(isInterested)(true),
+      people = activity.members.map(_.person),
+      name = div(activity.descriptionText),
+      details = List(Pill(activity.eventTime.format(displayFormat)), span(cls := "hint", cls := tw"m-0", s"By ${activity.creatorName}")),
+      actions = Option.when(isOwner)(
+        Button.quiet("✎", title := "Edit activity", onClick.stopPropagation --> (_ => editing.set(true)))
+      ).toList ++ activity.slackThreadUrl.map(url => SlackThread(Some(url), _.activities.get(activity.id.unwrap.toString))),
+      transition = transition,
+      left = Some(SwipeCard.Side("👈", () => if isOwner && isInterested then pendingOwnerLeave.set(true) else sendInterest(false))),
+      right = Some(SwipeCard.Side("👉", () => sendInterest(true))),
     )
 
     div(
-      EntityCard(
-        config = config,
-        contentSlot = contentSlot,
-        actionsSlot = actionsSlot,
-        transition = transition,
-        onSwipeLeft = Some { () =>
-          if isOwner && isInterested then
-            pendingOwnerLeave.set(true)
-          else
-            sendInterest(false)
-        },
-        onSwipeRight = Some(() => sendInterest(true)),
-        leftIcon = "👈",
-        rightIcon = "👉",
-      ),
+      child <-- editing.signal.map(if _ then editForm else card),
       child <-- pendingOwnerLeave.signal.map {
         case true =>
           val wouldDelete = activity.wouldBeDeletedIfLeaves(user)

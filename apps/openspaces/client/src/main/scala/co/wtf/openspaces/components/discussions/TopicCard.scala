@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components.discussions
 
-import com.billding.platform.client.{Burst, Dialog, SwipeCard}
+import com.billding.platform.client.{Burst, Button, Dialog, EditInPlace, Pill, SwipeCard}
+import com.jamesward.tailwind4s.tw
 
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
@@ -12,7 +13,7 @@ import co.wtf.openspaces.discussions.DiscussionAction
 import co.wtf.openspaces.discussions.Feedback
 import co.wtf.openspaces.AppState
 import co.wtf.openspaces.*
-import co.wtf.openspaces.components.{ExpandableVoterList, InlineEditableTitle}
+import co.wtf.openspaces.components.{EntityCard, SlackThread}
 import io.laminext.websocket.*
 import neotype.unwrap
 
@@ -39,202 +40,12 @@ object TopicCard:
         val votes = topic.votes
         val pendingFacilitatorLeave = Var(false)
 
-        // Background color based on the user's personal vote
-        val currentUserFeedback = topic.interestedParties.find(_.voter == name.now())
-        
-        // Derive expanded state from global AppState (ensures only one topic's list is open at a time)
-        val voterListExpanded = AppState.expandedVoterListTopicId.signal.map(_ == Some(topic.id))
-        
-        val voteBackgroundClass = currentUserFeedback match
-          case Some(feedback) if feedback.position == VotePosition.Interested => "TopicCard--interested"
-          case Some(feedback) if feedback.position == VotePosition.NotInterested => "TopicCard--notinterested"
-          case _ => "TopicCard--neutral"
-
-        // Determine vote status (both show in same position on left)
-        val voteStatus = currentUserFeedback.map(_.position)
-        val hasVoted = currentUserFeedback.isDefined
-
-        val cardContent = div(
-          cls := "TopicCard",
-          cls := voteBackgroundClass,
-          if compact then cls := "TopicCard--compact" else emptyMod,
-          if topic.lockedTimeslot then cls := "TopicCard--locked" else emptyMod,
-          // Celebrates the vote once it's confirmed
-          Burst(AppState.celebratingTopics.signal.map(_.get(topic.id).map {
-            case VotePosition.Interested    => Burst.Warm
-            case VotePosition.NotInterested => Burst.Grey
-          })),
-          transition match
-            case Some(value) => 
-              // Use percentage-based translateY for height-relative animation:
-              // - Entering cards start 100% above (one full card height) and slide down
-              // - Leaving cards slide down 100% (one full card height) into the "Viewed Topics" below
-              // This avoids hardcoded pixel values and scales with actual card height
-              val $translateY = value.signal.map {
-                case TransitionStatus.Inserting => -100.0  // Start one card height above
-                case TransitionStatus.Removing => 100.0    // Exit one card height below
-                case TransitionStatus.Active => 0.0
-              }.spring
-              
-              Seq(
-                value.height,
-                transform <-- $translateY.map(pct => s"translateY($pct%)")
-              )
-            case None => emptyMod
-          ,
-          // Main row: vote indicator + content + actions
-          div(
-            cls := "TopicCard-main",
-            // Vote status indicator - clickable to expand voter list
-            div(
-              cls := "VoteIndicator",
-              cls <-- voterListExpanded.map(if _ then "VoteIndicator--expanded" else ""),
-              voteStatus match
-                case Some(VotePosition.Interested) =>
-                  cls := "VoteIndicator--interested"
-                case Some(VotePosition.NotInterested) =>
-                  cls := "VoteIndicator--notinterested"
-                case None => emptyMod
-              ,
-              if hasVoted then cls := "VoteIndicator--visible" else emptyMod,
-              if votes > 0 then cls := "VoteIndicator--clickable" else emptyMod,
-              onClick.stopPropagation --> Observer { _ =>
-                if votes > 0 then
-                  // Toggle: if this topic is already expanded, close it; otherwise open it (closing any other)
-                  val currentlyExpanded = AppState.expandedVoterListTopicId.now()
-                  if currentlyExpanded == Some(topic.id) then
-                    AppState.expandedVoterListTopicId.set(None)
-                  else
-                    AppState.expandedVoterListTopicId.set(Some(topic.id))
-              },
-              // Icon based on vote type
-              span(
-                cls := "VoteIndicator-icon",
-                voteStatus match
-                  case Some(VotePosition.Interested) => "♥"
-                  case Some(VotePosition.NotInterested) => "✗"
-                  case None => ""
-              ),
-              // Vote count
-              if hasVoted then
-                span(cls := "VoteIndicator-count", votes.toString)
-              else if votes > 0 then
-                span(cls := "VoteIndicator-count", votes.toString)
-              else
-                span(),
-            ),
-            // Content column: title + room/time (non-compact only)
-            div(
-            cls := "TopicCard-content",
-            div(
-              cls := "MainActive",
-              // Inline editable topic name (only for the facilitator)
-              InlineEditableTitle(
-                topic,
-                name.now(),
-                newTitle => {
-                  if connectionStatus.checkReady() then
-                    Topic.make(newTitle) match
-                      case Right(validTopic) =>
-                        topicUpdates(DiscussionAction.Rename(topic.id, validTopic, name.now()))
-                      case Left(_) => () // Invalid topic name, ignore
-                  else
-                    connectionStatus.reportError("Syncing latest topics. Please wait a moment.")
-                },
-              ),
-            ),
-            // Room/time slot (topics view only, not in compact/schedule view)
-            if !compact then
-              topic.roomSlot match {
-                case Some(roomSlot) =>
-                  span(
-                    cls := "RoomSlot",
-                    roomSlot.displayString,
-                  )
-                case None =>
-                  span(
-                    cls := "RoomSlot",
-                    cls := "RoomSlot--unscheduled",
-                    "Unscheduled",
-                  )
-              }
-            else
-              emptyNode,
-          ),
-          // Actions column: lock + slack, vertically stacked
-          div(
-            cls := "TopicCard-actions",
-            if admin then
-              button(
-                cls := "TopicCardLockButton",
-                cls := (if topic.lockedTimeslot then "TopicCardLockButton--locked"
-                        else "TopicCardLockButton--unlocked"),
-                if topic.roomSlot.isEmpty then cls := "TopicCardLockButton--disabled"
-                else emptyMod,
-                title := (
-                  if topic.roomSlot.isEmpty then
-                    "Schedule topic first to lock its timeslot"
-                  else if topic.lockedTimeslot then
-                    "Unlock timeslot for auto-scheduling"
-                  else
-                    "Lock timeslot from auto-scheduling"
-                ),
-                disabled := topic.roomSlot.isEmpty,
-                onClick.stopPropagation --> Observer { _ =>
-                  if connectionStatus.checkReady() then
-                    topicUpdates(
-                      DiscussionAction.SetLockedTimeslot(
-                        topic.id,
-                        topic.lockedTimeslot,
-                        !topic.lockedTimeslot,
-                        name.now(),
-                      ),
-                    )
-                  else
-                    connectionStatus.reportError("Syncing latest topics. Please wait a moment.")
-                },
-                if topic.lockedTimeslot then "🔒" else "🔓",
-              )
-            else
-              emptyNode,
-            topic.slackThreadUrl match {
-              case Some(url) =>
-                a(
-                  href := url,
-                  target := "_blank",
-                  cls := "SlackThreadLink",
-                  title := "Discuss in Slack",
-                  img(src := "/images/slack.svg", cls := "SlackIcon"),
-                  child <-- AppState.slackReplyCounts.signal.map { counts =>
-                    counts.discussions.get(topic.id.unwrap.toString) match {
-                      case Some(count) if count > 0 =>
-                        span(cls := "SlackReplyCount", count.toString)
-                      case _ => emptyNode
-                    }
-                  },
-                )
-              case None => emptyNode
-            },
-          ),
-          ), // Close TopicCard-main
-          // Expandable voter list (below main row, expands card when shown)
-          ExpandableVoterList(
-            topic.interestedParties
-              .filter(_.position == VotePosition.Interested)
-              .toList
-              .sortBy(_.firstVotedAtEpochMs.getOrElse(Long.MaxValue))
-              .map(_.voter),
-            voterListExpanded,
-            () => AppState.expandedVoterListTopicId.set(None),
-            AppState.knownPeople.signal,
-          ),
-        )
+        def ifReady(act: => Unit): Unit =
+          if connectionStatus.checkReady() then act
+          else connectionStatus.reportError("Syncing latest topics. Please wait a moment.")
 
         def sendVote(position: VotePosition): Unit =
-          if connectionStatus.checkReady() then
-            topicUpdates(DiscussionAction.Vote(topic.id, Feedback(name.now(), position)))
-          else
-            connectionStatus.reportError("Syncing latest topics. Please wait a moment.")
+          ifReady(topicUpdates(DiscussionAction.Vote(topic.id, Feedback(name.now(), position))))
 
         def handleSwipeVote(position: VotePosition): Unit =
           val currentUser = name.now()
@@ -252,15 +63,45 @@ object TopicCard:
           pendingFacilitatorLeave.set(false)
           sendVote(VotePosition.NotInterested)
 
-        val swipeableContent =
-          if enableSwipe then
-            SwipeCard(
-              cardContent,
-              left = Some(SwipeCard.Side("✗", () => handleSwipeVote(VotePosition.NotInterested))),
-              right = Some(SwipeCard.Side("♥", () => handleSwipeVote(VotePosition.Interested))),
-            )
-          else
-            cardContent
+        def rename(to: String): Unit =
+          ifReady(Topic.make(to).foreach(valid => topicUpdates(DiscussionAction.Rename(topic.id, valid, name.now()))))
+
+        // Only for admins: whether the scheduler may move it.
+        val lock = Button.quiet(
+          title := (
+            if topic.roomSlot.isEmpty then "Schedule topic first to lock its timeslot"
+            else if topic.lockedTimeslot then "Unlock timeslot for auto-scheduling"
+            else "Lock timeslot from auto-scheduling"
+          ),
+          cls := tw"no-underline disabled:opacity-40",
+          disabled := topic.roomSlot.isEmpty,
+          onClick.stopPropagation --> (_ =>
+            ifReady(topicUpdates(DiscussionAction.SetLockedTimeslot(topic.id, topic.lockedTimeslot, !topic.lockedTimeslot, name.now())))
+          ),
+          if topic.lockedTimeslot then "🔒" else "🔓",
+        )
+
+        val swipeableContent = EntityCard(
+          key = s"topic-${topic.id.unwrap}",
+          interested = topic.interestedParties.find(_.voter == name.now()).map(_.position == VotePosition.Interested),
+          people = topic.interestedParties
+            .filter(_.position == VotePosition.Interested)
+            .toList
+            .sortBy(_.firstVotedAtEpochMs.getOrElse(Long.MaxValue))
+            .map(_.voter),
+          name = if topic.facilitator == name.now() then EditInPlace(topic.topicName, "Edit title")(rename) else div(topic.topicName),
+          countFirst = false, // so nobody is swayed
+          details = Option.unless(compact)(Pill(topic.roomSlot.fold("Unscheduled")(_.displayString))).toList,
+          actions = Option.when(admin)(lock).toList ++
+            topic.slackThreadUrl.map(url => SlackThread(Some(url), _.discussions.get(topic.id.unwrap.toString))),
+          transition = transition,
+          left = Option.when(enableSwipe)(SwipeCard.Side("✗", () => handleSwipeVote(VotePosition.NotInterested))),
+          right = Option.when(enableSwipe)(SwipeCard.Side("♥", () => handleSwipeVote(VotePosition.Interested))),
+          mods = List(Burst(AppState.celebratingTopics.signal.map(_.get(topic.id).map {
+            case VotePosition.Interested    => Burst.Warm
+            case VotePosition.NotInterested => Burst.Grey
+          }))),
+        )
 
         div(
           swipeableContent,

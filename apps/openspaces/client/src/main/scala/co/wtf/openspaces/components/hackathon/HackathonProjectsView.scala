@@ -1,7 +1,7 @@
 package co.wtf.openspaces.components.hackathon
 
 import com.billding.platform.text.*
-import com.billding.platform.client.Dialog
+import com.billding.platform.client.{Dialog, Pill, SwipeCard}
 
 import com.raquo.laminar.api.L.{*, given}
 import com.jamesward.tailwind4s.tw
@@ -10,7 +10,7 @@ import neotype.*
 import org.scalajs.dom
 
 import co.wtf.openspaces.*
-import co.wtf.openspaces.components.{EntityCard}
+import co.wtf.openspaces.components.{EntityCard, SlackThread}
 import co.wtf.openspaces.hackathon.*
 
 /** Hackathon Projects view for Wednesday hackday.
@@ -290,64 +290,14 @@ object HackathonProjectCard:
     onLeave: Option[() => Unit],
     onJoin: Option[() => Unit],
   ): HtmlElement =
-    val memberCount = project.memberCount
-    val isLarge = project.isLargeGroup
-
-    // Content slot: title + member count + large group warning
-    val contentSlot = div(
-      div(
-        cls := "MainActive",
-        h4(cls := "EntityCard-title", project.titleText),
-      ),
-      span(
-        cls := "RoomSlot",
-        Phrase.count(memberCount, "person", "people"),
-      ),
-      // Large group warning
-      if isLarge && !isInterested then
-        div(
-          cls := "EntityCard-warning",
-          "⚠️ This group is getting big!",
-        )
-      else
-        emptyNode,
-    )
-
-    // Actions slot: slack link
-    val actionsSlot = div(
-      project.slackThreadUrl match
-        case Some(url) =>
-          a(
-            href := url,
-            target := "_blank",
-            cls := "SlackThreadLink",
-            title := "Discuss in Slack",
-            img(src := "/images/slack.svg", cls := "SlackIcon"),
-            child <-- AppState.slackReplyCounts.signal.map { counts =>
-              counts.hackathonProjects.get(project.id.unwrap.toString) match {
-                case Some(count) if count > 0 =>
-                  span(cls := "SlackReplyCount", count.toString)
-                case _ => emptyNode
-              }
-            },
-          )
-        case None => emptyNode,
-    )
-
-    val config = EntityCard.Config(
-      entityKey = s"hackathon-${project.id.unwrap}",
-      isInterested = isInterested,
-      memberCount = memberCount,
-      members = project.members.map(_.person),
-      extraClass = if isLarge then Some("TopicCard--warning") else None,
-    )
-
     EntityCard(
-      config = config,
-      contentSlot = contentSlot,
-      actionsSlot = actionsSlot,
-      onSwipeLeft = onLeave,
-      onSwipeRight = onJoin,
-      leftIcon = "👋",
-      rightIcon = "🤝",
+      key = s"hackathon-${project.id.unwrap}",
+      interested = Option.when(isInterested)(true),
+      people = project.members.map(_.person),
+      name = div(project.titleText),
+      details = Pill(Phrase.count(project.memberCount, "person", "people")) ::
+        Option.when(project.isLargeGroup && !isInterested)(Pill.waiting("⚠️ This group is getting big!")).toList,
+      actions = project.slackThreadUrl.map(url => SlackThread(Some(url), _.hackathonProjects.get(project.id.unwrap.toString))).toList,
+      left = onLeave.map(SwipeCard.Side("👋", _)),
+      right = onJoin.map(SwipeCard.Side("🤝", _)),
     )
