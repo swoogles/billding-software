@@ -1,10 +1,13 @@
 package com.billding.list
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
+import com.billding.platform.db.Pg.given
 import zio.*
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.{MessageDigest, SecureRandom}
+import java.time.Instant
 import java.util.Base64
 import javax.sql.DataSource
 import scala.util.matching.Regex
@@ -23,32 +26,18 @@ final class ShortcutKeys(ds: DataSource):
   /** A new key for `email`, replacing any old one. The key itself is never stored. */
   def make(email: String): Task[String] =
     val key = ShortcutKeys.newKey()
-    db("shortcut-make") { c =>
-      val s = c.prepareStatement(
-        """INSERT INTO shortcut_keys (email, key_hash) VALUES (?, ?)
-          |ON CONFLICT (email) DO UPDATE SET key_hash = EXCLUDED.key_hash, created_at = now(), used_at = NULL""".stripMargin
-      )
-      s.setString(1, email); s.setString(2, ShortcutKeys.hash(key))
-      s.executeUpdate()
+    db.connect("shortcut-make") {
+      sql"""INSERT INTO shortcut_keys (email, key_hash) VALUES ($email, ${ShortcutKeys.hash(key)})
+            ON CONFLICT (email) DO UPDATE SET key_hash = EXCLUDED.key_hash, created_at = now(), used_at = NULL""".update.run()
       key
     }
 
   /** When `email`'s key was made, if they have one. */
-  def made(email: String): Task[Option[java.time.Instant]] =
-    db("shortcut-status") { c =>
-      val s = c.prepareStatement("SELECT created_at FROM shortcut_keys WHERE email = ?")
-      s.setString(1, email)
-      val rs = s.executeQuery()
-      Option.when(rs.next())(rs.getTimestamp(1).toInstant)
-    }
+  def made(email: String): Task[Option[Instant]] =
+    db.connect("shortcut-status")(sql"SELECT created_at FROM shortcut_keys WHERE email = $email".query[Instant].run().headOption)
 
   def revoke(email: String): Task[Unit] =
-    db("shortcut-revoke") { c =>
-      val s = c.prepareStatement("DELETE FROM shortcut_keys WHERE email = ?")
-      s.setString(1, email)
-      s.executeUpdate()
-      ()
-    }
+    db.connect("shortcut-revoke")(sql"DELETE FROM shortcut_keys WHERE email = $email".update.run()).unit
 
   /** Whose key this is, if it's a live one; notes when it was used. The lookup is by hash (a
     * key's SHA-256 says nothing about other keys), and the stored hash is compared again in
@@ -56,12 +45,9 @@ final class ShortcutKeys(ds: DataSource):
     */
   def owner(key: String): Task[Option[String]] =
     val h = ShortcutKeys.hash(key)
-    db("shortcut-find") { c =>
-      val s = c.prepareStatement("UPDATE shortcut_keys SET used_at = now() WHERE key_hash = ? RETURNING email, key_hash")
-      s.setString(1, h)
-      val rs = s.executeQuery()
-      if rs.next() && MessageDigest.isEqual(rs.getString(2).getBytes(UTF_8), h.getBytes(UTF_8)) then Some(rs.getString(1))
-      else None
+    db.connect("shortcut-find") {
+      sql"UPDATE shortcut_keys SET used_at = now() WHERE key_hash = $h RETURNING email, key_hash".returning[(String, String)].run().headOption
+        .collect { case (email, stored) if MessageDigest.isEqual(stored.getBytes(UTF_8), h.getBytes(UTF_8)) => email }
     }
 
 object ShortcutKeys:
