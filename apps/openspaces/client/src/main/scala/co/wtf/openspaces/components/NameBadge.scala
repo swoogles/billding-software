@@ -104,11 +104,13 @@ object NameBadge:
         ),
     )
 
-/** The loading screen over the page, shown on purpose (admins, from Settings). */
+/** What index.html shows until the app starts. */
+object LoadingScreen:
+  def show(on: Boolean): Unit =
+    Option(dom.document.getElementById("loading-screen")).foreach(el => if on then el.removeAttribute("hidden") else el.setAttribute("hidden", ""))
+
+/** The loading screen, shown on purpose (admins, from Settings). */
 object LoadingPreviewToggle:
   def set(show: Boolean): Unit =
     AppState.showLoadingPreview.set(show)
-    Option(dom.document.getElementById("loading-screen")).foreach { el =>
-      if show then el.classList.remove("loading-screen--hidden")
-      else el.classList.add("loading-screen--hidden")
-    }
+    LoadingScreen.show(show)

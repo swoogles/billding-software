@@ -4,6 +4,7 @@ import com.billding.platform.client.Every
 import com.billding.platform.text.*
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
+import com.billding.platform.client.{Actions, Button, Text}
 import com.jamesward.tailwind4s.tw
 import org.scalajs.dom
 import org.scalajs.dom.window
@@ -16,7 +17,7 @@ import co.wtf.openspaces.hackathon.*
 
 // Import extracted utilities
 import co.wtf.openspaces.util.{SlotPositionTracker, SwapAnimationState, MenuPositioning, ScrollPreserver}
-import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, AppView, PendingApprovalBanner}
+import co.wtf.openspaces.components.{LoadingScreen, AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, AppView, PendingApprovalBanner}
 import co.wtf.openspaces.components.discussions.DiscussionSubview
 import co.wtf.openspaces.components.hackathon.HackathonProjectsView
 import co.wtf.openspaces.components.activities.ActivitiesView
@@ -267,9 +268,7 @@ object FrontEnd extends ZIOAppDefault{
       cls := "PageContainer",
       // Hide loading screen when app mounts and fetch auth status
       onMountCallback { _ =>
-        Option(dom.document.getElementById("loading-screen")).foreach { el =>
-          el.classList.add("loading-screen--hidden")
-        }
+        LoadingScreen.show(false)
         val params = new dom.URLSearchParams(dom.window.location.search)
         val authError = Option(params.get("auth_error")).flatMap(_.nonBlank)
         authError.foreach { msg =>
@@ -657,30 +656,12 @@ object FrontEnd extends ZIOAppDefault{
         )
       } else {
         // Login screen - shown when user is not authenticated
-        div(
-          cls := "LoginScreen",
-          img(
-            cls := "LoginScreen-logo",
-            src := "./wtf-web-nodate.jpg",
-            alt := "Open Spaces",
-          ),
-          div(
-            cls := "LoginScreen-content",
-            h1(cls := "LoginScreen-title", "Welcome to Open Spaces"),
-            p(
-              cls := "LoginScreen-description",
-              "The schedule is shaped by ",
-              strong("your input"),
-              ". Vote on topics you're interested in, propose your own discussions, and help build an unconference that reflects what the community wants to learn and share.",
-            ),
-            a(
-              cls := "LoginScreen-button button primary",
-              // Reloading goes through central sign-in, which offers GitHub first.
-              href := "/",
-              span(cls := "LoginScreen-buttonIcon"),
-              span("Sign in"),
-            ),
-          ),
+        mainTag(
+          img(cls := tw"mx-auto my-6 block size-28 rounded-full", src := "./wtf-web-nodate.jpg", alt := "Winter Tech Forum"),
+          h1(cls := tw"font-bold", "Welcome to Open Spaces"),
+          Text.muted("The schedule is shaped by ", strong("your input"), ". Vote on topics you're interested in, propose your own discussions, and help build an unconference that reflects what the community wants to learn and share."),
+          // Reloading goes through central sign-in.
+          Actions(Button.primaryLink("/", "Sign in")),
         )
       },
     )
