@@ -27,6 +27,7 @@ object SayingsE2eSpec extends ZIOSpecDefault:
       context.setExtraHTTPHeaders(Map(SignedInUser.HeaderName -> email, SignedInUser.GrantedHeader -> "true").asJava)
     val page = context.newPage()
     page.setDefaultTimeout(8000)
+    Chromium.countBursts(page)
     page.navigate(base)
     page
 
@@ -48,12 +49,23 @@ object SayingsE2eSpec extends ZIOSpecDefault:
               ana.getByText("Sol's sayings").first().waitFor()
 
               ana.getByText("Nothing written down yet.").waitFor()
+              // The name on what's written: Escape leaves it, Enter keeps it.
+              def rename(to: String, key: String) =
+                ana.locator("button[aria-label^='Your name']").click()
+                ana.locator("input[aria-label^='Your name']").fill(to)
+                ana.keyboard().press(key)
+              rename("Nobody", "Escape")
+              ana.getByText("Writing under your account's name").waitFor()
+              rename("Mama", "Enter")
+              ana.locator(".edit-in-place-text", new Page.LocatorOptions().setHasText("Mama")).waitFor()
               val early = ana.locator(".error").count()
               ana.locator("textarea").fill("The moon is following us.")
               ana.locator("input[type=file]").setInputFiles(new FilePayload("moon.png", "image/png", Photo))
               ana.locator("button.save").click()
               ana.getByText("Saved", new Page.GetByTextOptions().setExact(true)).waitFor()
               ana.locator("img[src*='photo']").first().waitFor()
+              ana.getByText("written by Mama").first().waitFor()
+              ana.waitForFunction("window.__bursts === 1")
               Chromium.shot(ana, "home.png")
 
               ana.getByLabel("Family settings").click()

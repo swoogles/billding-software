@@ -57,6 +57,12 @@ object DistributedDiscussionApp extends HostedApp:
       _        <- DdConfig.check(config).either.flatMap(checked => context.setting(checked.left.map(_.mkString("; "))))
       pool     <- context.database(Schema)
       _        <- ZIO.logInfo(s"Audio is kept in ${config.audioDir}")
+      app      <- build(pool, config)
+    yield app
+
+  /** The page and its API, over a migrated database. */
+  def build(pool: javax.sql.DataSource, config: DdConfig): ZIO[Scope, Throwable, Routes[Any, Response]] =
+    for
       env      <- services.build.provideSomeLayer[Scope](ZLayer.succeed(pool) ++ ZLayer.succeed(config))
       _        <- ZIO.succeed {
                     inviteOpen = token =>

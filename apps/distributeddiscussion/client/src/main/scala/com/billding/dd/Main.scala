@@ -4,7 +4,8 @@ import com.billding.platform.text.*
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Every, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Share, Text}
+import com.billding.platform.client.{Actions, Alert, AppBar, Burst, Button, Card, EditInPlace, Every, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Share, Text}
+import com.jamesward.tailwind4s.tw
 import zio.json.*
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
@@ -43,13 +44,10 @@ object Main:
       case Left(problem) => errorMessage.set(Some(problem))
     }
 
-  def rename(): Unit =
-    val current = authUser.now().flatMap(_.displayName).getOrElse("")
-    Option(dom.window.prompt("Your name, as others in a discussion see it:", current)).flatMap(_.nonBlank).foreach { name =>
-      Http.put[Renamed]("/api/me/name", Rename(name).toJson).foreach {
-        case Right(r)      => authUser.update(_.map(_.copy(displayName = Some(r.displayName))))
-        case Left(problem) => errorMessage.set(Some(s"Couldn't change your name. $problem"))
-      }
+  def rename(name: String): Unit =
+    Http.put[Renamed]("/api/me/name", Rename(name).toJson).foreach {
+      case Right(r)      => authUser.update(_.map(_.copy(displayName = Some(r.displayName))))
+      case Left(problem) => errorMessage.set(Some(s"Couldn't change your name. $problem"))
     }
 
   // Asks, then signs out of this app at the gate, which then signs out centrally.
@@ -123,26 +121,11 @@ object Main:
 
   def app: HtmlElement =
     div(
-      AppBar(
-        "Discuss",
-        // Your name as others hear it introduced: tap to change it.
-        child <-- authUser.signal.map {
-          case Some(user) =>
-            button(cls := "text-button", title := "Change your name",
-              user.displayName.orElse(user.email).getOrElse(""), onClick --> { _ => rename() })
-          case None => emptyNode
-        },
-      ),
+      AppBar("Discuss"),
       mainTag(
         // Messages
-        child <-- successMessage.signal.map {
-          case Some(msg) => div(cls := "success", msg, onClick --> { _ => successMessage.set(None) })
-          case None      => emptyNode
-        },
-        child <-- errorMessage.signal.map {
-          case Some(err) => div(cls := "error", err, onClick --> { _ => errorMessage.set(None) })
-          case None      => emptyNode
-        },
+        Alert.done(successMessage),
+        Alert.of(errorMessage),
         // Main content
         child <-- appState.signal.map {
           case AppState.Home => homeView
@@ -165,6 +148,9 @@ object Main:
     div(
       cls := "home-view",
       h1("Record a podcast together"),
+      child.maybe <-- authUser.signal.map(_.flatMap(u => u.displayName.orElse(u.email))).distinct.map(_.map(name =>
+        EditInPlace(name, "Your name, as others in a discussion see it", cls := "muted", cls := tw"w-fit", span("Others see you as"))(rename)
+      )),
       // Your discussions load once we know who you are: on a fresh page that answer comes after
       // this view is up, so waiting for it here rather than checking once on mount.
       authUser.signal.map(_.isDefined).distinct --> { signedIn => if signedIn then loadRecentDiscussions() },
@@ -237,8 +223,8 @@ object Main:
       
       div(
         cls := "discussion-header",
-        button(
-          cls := "text-button btn-back",
+        Button.quiet(
+          cls := "btn-back",
           "← Back",
           onClick --> { _ =>
             stopWatching()
@@ -249,8 +235,8 @@ object Main:
         div(
           cls := "discussion-id-row",
           span(cls := "discussion-id", s"ID: $discussionId"),
-          button(
-            cls := "button small",
+          Button(
+            cls := "small",
             title := "Copy discussion ID",
             "Copy ID",
             onClick --> { _ =>
@@ -263,8 +249,7 @@ object Main:
         // Share invite button (only for logged in users)
         child <-- authUser.signal.map {
           case Some(_) =>
-            button(
-              cls := "button",
+            Button(
               "Share invite",
               onClick --> { _ => generateAndShareInvite(discussionId) },
             )
@@ -395,8 +380,7 @@ object Main:
   def statusIdle(discussionId: String): HtmlElement =
     div(
       p("Ready to record."),
-      button(
-        cls := "button primary",
+      Button.primary(
         "🎤 Start Recording",
         onClick --> { _ => claimAndRecord(discussionId) },
       ),
@@ -427,8 +411,8 @@ object Main:
         cls := "claim-countdown",
         child.text <-- claimCountdown.signal.map(c => s"Start recording in ${c}s or lose it!"),
       ),
-      button(
-        cls := "button primary pulse",
+      Button.primary(
+        cls := "pulse",
         "🎙️ Start Recording NOW",
         onClick --> { _ => startRecordingFlow(discussionId) },
       ),
@@ -439,10 +423,9 @@ object Main:
       p(cls := "recording-indicator", "🔴 Recording..."),
       p(
         cls := "timer",
-        child.text <-- recordingTime.signal.map(t => f"${t / 60}%d:${t % 60}%02d"),
+        child.text <-- recordingTime.signal.map(t => MinSec.format(t)),
       ),
-      button(
-        cls := "button danger",
+      Button.danger(
         "⏹️ Stop Recording",
         onClick --> { _ => stopRecording() },
       ),
@@ -453,13 +436,11 @@ object Main:
       p("✅ Recording complete!"),
       div(
         cls := "button-group",
-        button(
-          cls := "button",
+        Button(
           "🗑️ Discard",
           onClick --> { _ => discardRecording(discussionId) },
         ),
-        button(
-          cls := "button primary",
+        Button.primary(
           "📤 Submit",
           onClick --> { _ => submitRecording(discussionId) },
         ),
@@ -711,6 +692,7 @@ object Main:
             audioUrl.set(None)
             audioBlob.set(None)
             recordingTime.set(0)
+            Option(dom.document.querySelector(".status-card")).foreach(Burst.at(_))
             recordingState.set(RecordingState.Idle)
             loadSegments(discussionId)
           case Left(why) =>

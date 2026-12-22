@@ -103,12 +103,23 @@ object Text:
   * ✕. `bad` is for what went wrong.
   *
   * {{{ Alert("No internet connection", Button.quiet("Retry", onClick --> …)) }}}
+  *
+  * `Alert.of(error)` shows whatever message the Var holds, with a ✕ that empties it.
   */
 object Alert:
   def apply(message: Modifier[HtmlElement], action: Modifier[HtmlElement]*): HtmlElement =
     div(cls := "note alert", role := "status", span(cls := "alert-text", message), action)
   def bad(message: Modifier[HtmlElement], action: Modifier[HtmlElement]*): HtmlElement =
     div(cls := "note alert bad", role := "alert", span(cls := "alert-text", message), action)
+
+  /** What went wrong, for as long as `message` says so. */
+  def of(message: Var[Option[String]]): Modifier[HtmlElement] = dismissable(message, bad(_, _))
+  /** What just happened, for as long as `message` says so. */
+  def done(message: Var[Option[String]]): Modifier[HtmlElement] = dismissable(message, apply(_, _))
+
+  private def dismissable(message: Var[Option[String]], show: (String, HtmlElement) => HtmlElement): Modifier[HtmlElement] =
+    child.maybe <-- message.signal.map(_.map(show(_,
+      Button.quiet("✕", title := "Dismiss", aria.label := "Dismiss", onClick --> (_ => message.set(None))))))
 
 /** A line of text with a ✎ that turns it into a field: Enter or tapping elsewhere saves, Escape or
   * ✕ puts it back. `save` is called only with something new, trimmed and not empty.
