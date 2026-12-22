@@ -80,7 +80,6 @@
     .LightningTalk-main,
     .LightningTalk-metaRow,
     .InlineEditableTitle-displayRow,
-    .AdminControls,
     .connection-banner-content
 ) {
     gap: var(--space-2);
@@ -101,7 +100,6 @@
 
 :is(
     .LightningTalk-meta,
-    .AdminControls-version,
     .connection-indicator-dot
 ) {
     font-size: var(--type-xs);
@@ -411,79 +409,6 @@
 
 .avatar-wrapper .github-avatar {
     display: block;
-}
-
-.AdminControls {
-    display: flex;
-    flex-wrap: wrap;
-    margin: var(--space-2) var(--space-4);
-}
-
-.AdminControls-version {
-    padding: var(--space-2) var(--space-3);
-    font-family: monospace;
-    color: var(--muted);
-    background-color: var(--bg);
-    border-radius: var(--corner-md);
-    align-self: center;
-}
-
-.AdminControls-confirmOverlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1000;
-}
-
-.AdminControls-confirmDialog {
-    background: var(--bg);
-    border-radius: var(--corner-lg);
-    padding: var(--space-5);
-    max-width: 400px;
-    width: 90%;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-}
-
-.AdminControls-confirmDialog h3 {
-    margin: 0 0 var(--space-3) 0;
-    color: var(--fg);
-}
-
-.AdminControls-confirmDialog p {
-    margin: 0 0 var(--space-3) 0;
-    color: var(--muted);
-}
-
-.AdminControls-confirmHint {
-    font-weight: 600;
-    color: var(--fg) !important;
-}
-
-.AdminControls-confirmInput {
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    border: 2px solid var(--line);
-    border-radius: var(--corner-md);
-    font-size: 1rem;
-    margin-bottom: var(--space-3);
-    box-sizing: border-box;
-}
-
-.AdminControls-confirmInput:focus {
-    outline: none;
-    border-color: var(--accent);
-}
-
-.AdminControls-confirmButtons {
-    display: flex;
-    gap: var(--space-2);
-    justify-content: flex-end;
 }
 
 .SlackThreadLink {

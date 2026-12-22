@@ -255,6 +255,9 @@ object Loaded:
   * // In place of `if dom.window.confirm("Delete it?") then delete()`:
   * Dialog.confirm("Delete it?", yes = "Delete", danger = true)(delete())
   *
+  * // For something big, the person types a phrase before the button works:
+  * Dialog.confirm("Clear the schedule?", yes = "Clear it", danger = true, typeFirst = "unschedule all")(clear())
+  *
   * // Shown while a signal says so (it opens when mounted):
   * child.maybe <-- pending.signal.map(_.map(p => Dialog(s"Leave ${p.name}?", onYes = () => leave(p), onNo = () => pending.set(None))))
   * }}}
@@ -268,7 +271,10 @@ object Dialog:
     danger: Boolean = false,
     onYes: () => Unit,
     onNo: () => Unit,
+    typeFirst: String = "",
   ): HtmlElement =
+    val typed = Var("")
+    val ready = typed.signal.map(_.trim.equalsIgnoreCase(typeFirst))
     def answer(el: dom.html.Element, next: () => Unit): Unit =
       el.asInstanceOf[scalajs.js.Dynamic].close()
       next()
@@ -282,10 +288,13 @@ object Dialog:
       onClick --> { e => if e.target == e.currentTarget then answer(e.currentTarget.asInstanceOf[dom.html.Element], onNo) },
       h2(cls := "dialog-title", title),
       if message.nonEmpty then p(message) else emptyNode,
+      Option.when(typeFirst.nonEmpty)(
+        Field(s"Type “$typeFirst” to confirm", input(typ := "text", autoComplete := "off", controlled(value <-- typed, onInput.mapToValue --> typed)))
+      ),
       div(
         cls := "actions",
         button(typ := "button", cls := "button", no, onClick --> { e => answer(dialogOf(e), onNo) }),
-        button(typ := "button", cls := (if danger then "button danger" else "button primary"), yes, onClick --> { e => answer(dialogOf(e), onYes) }),
+        button(typ := "button", cls := (if danger then "button danger" else "button primary"), yes, disabled <-- ready.map(!_), onClick --> { e => answer(dialogOf(e), onYes) }),
       ),
     )
 
@@ -293,11 +302,11 @@ object Dialog:
     * For what can't be taken back (sending, signing out); a delete that can be put back offers
     * [[Undo]] instead.
     */
-  def confirm(question: String, yes: String = "OK", no: String = "Cancel", danger: Boolean = false, message: String = "")(onYes: => Unit): Unit =
+  def confirm(question: String, yes: String = "OK", no: String = "Cancel", danger: Boolean = false, message: String = "", typeFirst: String = "")(onYes: => Unit): Unit =
     val holder = dom.document.createElement("div")
     dom.document.body.appendChild(holder)
     lazy val root: com.raquo.laminar.nodes.RootNode =
-      render(holder, apply(question, message, yes, no, danger, onYes = () => { done(); onYes }, onNo = () => done()))
+      render(holder, apply(question, message, yes, no, danger, onYes = () => { done(); onYes }, onNo = () => done(), typeFirst))
     def done(): Unit = { root.unmount(); holder.remove() }
     val _ = root
 

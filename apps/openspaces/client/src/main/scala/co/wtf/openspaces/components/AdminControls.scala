@@ -1,214 +1,72 @@
 package co.wtf.openspaces.components
 
+import com.billding.platform.client.{Actions, Dialog, Text}
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
-import org.scalajs.dom
 
-import co.wtf.openspaces.AppState
-import co.wtf.openspaces.RandomActionClient
+import co.wtf.openspaces.{AppState, RandomActionClient}
+
+import scala.concurrent.ExecutionContext.Implicits.global
+import scala.concurrent.Future
 import scala.util.{Failure, Success}
 
-/** Admin controls component - safe admin actions with confirmation dialogs.
-  * 
-  * Dangerous chaos/test buttons have been removed for production safety.
-  * Destructive actions require typing a confirmation phrase.
-  */
+/** What admins can do to the whole event. Clearing the schedule asks for a typed phrase first. */
 object AdminControls:
   def apply(
     $showAdminControls: Signal[Boolean],
-    randomActionClient: RandomActionClient,
+    client: RandomActionClient,
   ): HtmlElement =
-    import scala.concurrent.ExecutionContext.Implicits.global
-    
-    // Auto-schedule state
-    val scheduleLoading: Var[Boolean] = Var(false)
-    val clearScheduleLoading: Var[Boolean] = Var(false)
-    val reloadLoading: Var[Boolean] = Var(false)
-    val scheduleSummary: Var[String] = Var("")
-    
-    // Confirmation dialog state
-    val showClearConfirm: Var[Boolean] = Var(false)
-    val clearConfirmInput: Var[String] = Var("")
-    
-    // Deployed version hash
-    val deployedVersion: Var[String] = Var("...")
-    
-    // Fetch initial state on mount
-    def fetchStatus(): Unit =
-      randomActionClient.version
-        .onComplete {
-          case Success(info) => deployedVersion.set(info.version.take(7))
-          case Failure(_) => deployedVersion.set("?")
+    val version = Var("...")
+    val outcome = Var("")
+
+    /** A job on the server: its button waits while it runs, then the line below says how it went. */
+    final class Job[A](name: String, start: () => Future[A], describe: A => String):
+      val running = Var(false)
+      def run(): Unit =
+        running.set(true)
+        start().onComplete { result =>
+          running.set(false)
+          outcome.set(result match
+            case Success(a) => describe(a)
+            case Failure(_) => s"$name failed."
+          )
         }
 
-    def runScheduling(): Unit =
-      scheduleLoading.set(true)
-      randomActionClient.runScheduling
-        .onComplete {
-          case Success(result) =>
-            scheduleSummary.set(
-              s"Sched ${result.scheduled} • Move ${result.moved} • Unsched ${result.unscheduled} • Locked ${result.lockedExcluded}",
-            )
-            scheduleLoading.set(false)
-          case Failure(_) =>
-            scheduleSummary.set("Scheduling failed.")
-            scheduleLoading.set(false)
-        }
-
-    def clearSchedule(): Unit =
-      clearScheduleLoading.set(true)
-      randomActionClient.clearSchedule
-        .onComplete {
-          case Success(result) =>
-            scheduleSummary.set(s"Cleared ${result.cleared} topics from schedule")
-            clearScheduleLoading.set(false)
-            showClearConfirm.set(false)
-            clearConfirmInput.set("")
-          case Failure(_) =>
-            scheduleSummary.set("Clear schedule failed.")
-            clearScheduleLoading.set(false)
-        }
-
-    def reloadStateFromDatabase(): Unit =
-      reloadLoading.set(true)
-      randomActionClient.reloadState
-        .onComplete {
-          case Success(result) =>
-            scheduleSummary.set(
-              s"Reloaded DB state: ${result.discussions} discussions • ${result.lightningTalks} lightning • ${result.hackathonProjects} hackathon • ${result.activities} activities",
-            )
-            reloadLoading.set(false)
-          case Failure(_) =>
-            scheduleSummary.set("Reload from DB failed.")
-            reloadLoading.set(false)
-        }
-
-    // Confirmation dialog component
-    def confirmationDialog(
-      show: Var[Boolean],
-      inputVar: Var[String],
-      requiredPhrase: String,
-      title: String,
-      description: String,
-      onConfirm: () => Unit,
-      loading: Signal[Boolean],
-    ): HtmlElement =
-      div(
-        cls := "AdminControls-confirmOverlay",
-        display <-- show.signal.map(if _ then "flex" else "none"),
-        onClick --> { _ => show.set(false) },
-        div(
-          cls := "AdminControls-confirmDialog",
-          onClick.stopPropagation --> { _ => () },
-          h3(title),
-          p(description),
-          p(cls := "AdminControls-confirmHint", s"Type \"$requiredPhrase\" to confirm:"),
-          input(
-            cls := "AdminControls-confirmInput",
-            typ := "text",
-            placeholder := requiredPhrase,
-            controlled(
-              value <-- inputVar.signal,
-              onInput.mapToValue --> inputVar.writer,
-            ),
-          ),
-          div(
-            cls := "AdminControls-confirmButtons",
-            button(
-              cls := "AdminControls-button AdminControls-button--secondary button small",
-              "Cancel",
-              onClick --> { _ => 
-                show.set(false)
-                inputVar.set("")
-              },
-            ),
-            button(
-              cls := "AdminControls-button AdminControls-button--danger button small danger",
-              disabled <-- Signal.combine(inputVar.signal, loading).map { case (input, isLoading) =>
-                input.toLowerCase.trim != requiredPhrase.toLowerCase || isLoading
-              },
-              child.text <-- loading.map(if _ then "⏳" else "Confirm"),
-              onClick --> { _ => onConfirm() },
-            ),
-          ),
-        ),
+    def jobButton(label: String, style: String, job: Job[?], onTap: () => Unit): HtmlElement =
+      button(
+        typ := "button", cls := s"button small $style",
+        disabled <-- job.running,
+        child.text <-- job.running.signal.map(if _ then "⏳" else label),
+        onClick --> (_ => onTap()),
       )
-    
+
+    val schedule = Job("Scheduling", () => client.runScheduling, r =>
+      s"Sched ${r.scheduled} • Move ${r.moved} • Unsched ${r.unscheduled} • Locked ${r.lockedExcluded}")
+    val clear = Job("Clear schedule", () => client.clearSchedule, r => s"Cleared ${r.cleared} topics from schedule")
+    val reload = Job("Reload from DB", () => client.reloadState, r =>
+      s"Reloaded DB state: ${r.discussions} discussions • ${r.lightningTalks} lightning • ${r.hackathonProjects} hackathon • ${r.activities} activities")
+
+    def confirmClear(): Unit =
+      Dialog.confirm(
+        "Clear the entire schedule?",
+        yes = "Clear it",
+        danger = true,
+        message = "Topics won't be deleted, but they all lose their room and time.",
+        typeFirst = "unschedule all",
+      )(clear.run())
+
     div(
-      cls := "AdminControls",
-      display <-- $showAdminControls.map(if _ then "flex" else "none"),
-      onMountCallback(_ => fetchStatus()),
-      
-      // Auto-schedule button
-      button(
-        cls := "AdminControls-button button small",
-        cls := "AdminControls-button--primary primary",
-        cls <-- scheduleLoading.signal.map { loading =>
-          if loading then "AdminControls-button--loading" else ""
-        },
-        disabled <-- scheduleLoading.signal,
-        onClick --> { _ => runScheduling() },
-        child.text <-- scheduleLoading.signal.map {
-          case true => "⏳"
-          case false => "✨ Schedule Topics"
-        },
+      cls := tw"px-4",
+      display <-- $showAdminControls.map(if _ then "block" else "none"),
+      onMountCallback(_ => client.version.onComplete(v => version.set(v.fold(_ => "?", _.version.take(7))))),
+      Actions(
+        jobButton("✨ Schedule Topics", "primary", schedule, () => schedule.run()),
+        // The grid for placing and swapping topics by hand (ScheduleView)
+        button(typ := "button", cls := "button small", "🗓 Arrange by hand", onClick --> (_ => AppState.navigateTo(AppView.Admin))),
+        jobButton("🧹 Clear Schedule", "", clear, () => confirmClear()),
+        jobButton("↻ Reload DB", "", reload, () => reload.run()),
+        // Who gets in: central sign-in's admin page (grants, and who's asking)
+        a(cls := "button small", href := "/auth/admin", "👥 Users"),
       ),
-      
-      // The grid for placing and swapping topics by hand (ScheduleView)
-      button(
-        cls := "button small",
-        "🗓 Arrange by hand",
-        onClick --> { _ => AppState.navigateTo(AppView.Admin) },
-      ),
-
-      // Clear Schedule button (opens confirmation dialog)
-      button(
-        cls := "AdminControls-button button small",
-        cls := "AdminControls-button--warning",
-        onClick --> { _ => showClearConfirm.set(true) },
-        "🧹 Clear Schedule",
-      ),
-      
-      // Reload DB button
-      button(
-        cls := "AdminControls-button button small",
-        cls := "AdminControls-button--primary primary",
-        cls <-- reloadLoading.signal.map { loading =>
-          if loading then "AdminControls-button--loading" else ""
-        },
-        disabled <-- reloadLoading.signal,
-        onClick --> { _ => reloadStateFromDatabase() },
-        child.text <-- reloadLoading.signal.map {
-          case true => "⏳"
-          case false => "↻ Reload DB"
-        },
-      ),
-      
-      // Who gets in: central sign-in's admin page (grants, and who's asking)
-      a(
-        cls := "AdminControls-button button small",
-        cls := "AdminControls-button--primary primary",
-        href := "/auth/admin",
-        "👥 Users",
-      ),
-
-      // Version display
-      span(
-        cls := "AdminControls-version",
-        child.text <-- deployedVersion.signal.map(v => s"v$v"),
-      ),
-      span(
-        cls := "AdminControls-version",
-        child.text <-- scheduleSummary.signal,
-      ),
-      
-      // Confirmation dialog
-      confirmationDialog(
-        show = showClearConfirm,
-        inputVar = clearConfirmInput,
-        requiredPhrase = "unschedule all",
-        title = "⚠️ Clear Entire Schedule",
-        description = "This will unschedule all topics. Topics will not be deleted, but all room/time assignments will be cleared.",
-        onConfirm = () => clearSchedule(),
-        loading = clearScheduleLoading.signal,
-      ),
+      Text.hint(child.text <-- version.signal.combineWith(outcome.signal).map((v, said) => List(s"v$v", said).filter(_.nonEmpty).mkString(" · "))),
     )
