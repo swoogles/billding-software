@@ -1,6 +1,8 @@
 package com.billding.lines
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.{Sql, database}
+import com.billding.platform.db.Pg.given
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Requests, SignedInUser}
 import com.billding.platform.hosting.Requests.{body, ok, pathId, refuse, valid}
 import com.billding.platform.pwa.WebApp
@@ -8,7 +10,7 @@ import zio.*
 import zio.http.*
 import zio.json.*
 
-import java.sql.Connection
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -60,46 +62,32 @@ final class ScriptStore(ds: DataSource):
   private val db = Sql(ds, "lines")
 
   def list(owner: String): Task[List[MyScriptInfo]] =
-    db("list") { c =>
-      val q = c.prepareStatement("SELECT id, title, updated_at FROM scripts WHERE owner = ? ORDER BY updated_at DESC")
-      q.setString(1, owner)
-      val rs  = q.executeQuery()
-      val out = List.newBuilder[MyScriptInfo]
-      while rs.next() do out += MyScriptInfo(rs.getObject(1, classOf[UUID]).toString, rs.getString(2), rs.getTimestamp(3).toInstant.toString)
-      out.result()
+    db.connect("list") {
+      sql"SELECT id, title, updated_at FROM scripts WHERE owner = $owner ORDER BY updated_at DESC".query[(UUID, String, Instant)].run().toList
+        .map((id, title, at) => MyScriptInfo(id.toString, title, at.toString))
     }
 
   def get(owner: String, id: UUID): Task[Option[MyScript]] =
-    db("get") { c =>
-      val q = c.prepareStatement("SELECT title, body, updated_at FROM scripts WHERE id = ? AND owner = ?")
-      q.setObject(1, id); q.setString(2, owner)
-      val rs = q.executeQuery()
-      Option.when(rs.next())(MyScript(id.toString, rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant.toString))
+    db.connect("get") {
+      sql"SELECT title, body, updated_at FROM scripts WHERE id = $id AND owner = $owner".query[(String, String, Instant)].run().headOption
+        .map((title, body, at) => MyScript(id.toString, title, body, at.toString))
     }
 
   def create(owner: String, title: String, body: String): Task[UUID] =
-    db("create") { c =>
+    db.connect("create") {
       val id = UUID.randomUUID()
-      val in = c.prepareStatement("INSERT INTO scripts (id, owner, title, body) VALUES (?, ?, ?, ?)")
-      in.setObject(1, id); in.setString(2, owner); in.setString(3, title); in.setString(4, body)
-      in.executeUpdate()
+      sql"INSERT INTO scripts (id, owner, title, body) VALUES ($id, $owner, $title, $body)".update.run()
       id
     }
 
   /** False if it isn't theirs (or doesn't exist). */
   def update(owner: String, id: UUID, title: String, body: String): Task[Boolean] =
-    db("update") { c =>
-      val up = c.prepareStatement("UPDATE scripts SET title = ?, body = ?, updated_at = now() WHERE id = ? AND owner = ?")
-      up.setString(1, title); up.setString(2, body); up.setObject(3, id); up.setString(4, owner)
-      up.executeUpdate() == 1
+    db.connect("update") {
+      sql"UPDATE scripts SET title = $title, body = $body, updated_at = now() WHERE id = $id AND owner = $owner".update.run() == 1
     }
 
   def delete(owner: String, id: UUID): Task[Boolean] =
-    db("delete") { c =>
-      val d = c.prepareStatement("DELETE FROM scripts WHERE id = ? AND owner = ?")
-      d.setObject(1, id); d.setString(2, owner)
-      d.executeUpdate() == 1
-    }
+    db.connect("delete")(sql"DELETE FROM scripts WHERE id = $id AND owner = $owner".update.run() == 1)
 
 final class Api(store: ScriptStore):
   import LinesApp.web

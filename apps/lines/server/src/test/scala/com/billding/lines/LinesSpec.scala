@@ -77,4 +77,28 @@ object LinesApiSpec extends ZIOSpecDefault:
         )
       })
     } @@ (if TestDatabase.available then TestAspect.identity else TestAspect.ignore),
+    test("the store keeps each script's owner, title, text and time") {
+      ZIO.scoped(TestDatabase.pool(LinesApp.Schema).flatMap { ds =>
+        val s = ScriptStore(ds)
+        for
+          first   <- s.create("ana@example.com", "One", "ANA: Hi.")
+          _       <- ZIO.sleep(20.millis)
+          second  <- s.create("ana@example.com", "Two", "BEN: Ho.")
+          _       <- s.create("ben@example.com", "Ben's", "BEN: Mine.")
+          before  <- s.get("ana@example.com", first).someOrFailException
+          _       <- ZIO.sleep(20.millis)
+          changed <- s.update("ana@example.com", first, "One again", "ANA: Hi again.")
+          after   <- s.get("ana@example.com", first).someOrFailException
+          listed  <- s.list("ana@example.com")
+          dropped <- s.delete("ana@example.com", second)
+          left    <- s.list("ana@example.com")
+        yield assertTrue(
+          before.title == "One", before.text == "ANA: Hi.",
+          changed, after.title == "One again", after.text == "ANA: Hi again.",
+          java.time.Instant.parse(after.updatedAt).isAfter(java.time.Instant.parse(before.updatedAt)),
+          listed.map(_.title) == List("One again", "Two"), listed.head.updatedAt == after.updatedAt,
+          dropped, left.map(_.id) == List(first.toString),
+        )
+      })
+    } @@ (if TestDatabase.available then TestAspect.identity else TestAspect.ignore) @@ TestAspect.withLiveClock,
   ) @@ TestAspect.sequential
