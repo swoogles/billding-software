@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.text.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -55,7 +56,7 @@ object ImportScreen:
       }.onComplete(_ => reading.set(None))
 
     def readLink(value: String): Unit =
-      RecipeImport.findLink(value) match
+      Links.first(value) match
         case None => error.set(Some("Paste the whole web address, starting with https://"))
         case Some(target) =>
           link.set(target)

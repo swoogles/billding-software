@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.text.{Links, Phrase}
 import com.billding.cookbook.Ingredients
 import com.billding.platform.client.{AppBar, Cached, Http, Page, Pwa, Router}
 import com.raquo.laminar.api.L.{*, given}
@@ -42,7 +43,7 @@ object Main:
       // Android's Share menu (see share_target in the manifest). Apps put the link in "url" or,
       // more often, inside "text", so any of the three will do.
       case List("share") =>
-        List("url", "text", "title").flatMap(Router.param).flatMap(RecipeImport.findLink).headOption match
+        List("url", "text", "title").flatMap(Router.param).flatMap(Links.first).headOption match
           case Some(l) =>
             val to = Route.NewRecipe(Some(l))
             dom.window.history.replaceState(null, "", urlOf(to))
@@ -200,7 +201,7 @@ object Main:
               div(
                 cls := "filter-bar", role := "status",
                 span(
-                  s"${shown.size} ${if shown.size == 1 then "recipe" else "recipes"} tagged ",
+                  s"${Phrase.count(shown.size, "recipe")} tagged ",
                   button(typ := "button", cls := "tag tag-clear", aria.current := "page", aria.label := s"Stop filtering by $t",
                     onClick --> (_ => go(Route.Home(None, query))), t, " ", span(aria.hidden := true, "✕")),
                 ),
@@ -223,7 +224,7 @@ object Main:
                   link(Route.RecipePage(r.id), cls := "card-link", span(cls := "card-title", r.title)),
                   span(
                     cls := "card-meta",
-                    s"${r.ingredients.size} ingredient${if r.ingredients.size == 1 then "" else "s"}${r.servings.fold("")(s => s" · serves $s")}",
+                    s"${Phrase.count(r.ingredients.size, "ingredient")}${r.servings.fold("")(s => s" · serves $s")}",
                   ),
                   tagLinks(r.tags, tag),
                 )
@@ -244,7 +245,7 @@ object Main:
           if counts.isEmpty then p(cls := "muted", "No recipes have tags yet.")
           else
             ul(cls := "tag-index", counts.map((t, n) =>
-              li(link(Route.Home(Some(t), ""), cls := "tag", t, span(cls := "tag-count", aria.label := s"$n ${if n == 1 then "recipe" else "recipes"}", n.toString)))
+              li(link(Route.Home(Some(t), ""), cls := "tag", t, span(cls := "tag-count", aria.label := Phrase.count(n, "recipe"), n.toString)))
             ))
       },
     )

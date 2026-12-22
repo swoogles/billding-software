@@ -1,5 +1,6 @@
 package com.billding.dd
 
+import com.billding.platform.text.*
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
@@ -44,7 +45,7 @@ object Main:
 
   def rename(): Unit =
     val current = authUser.now().flatMap(_.displayName).getOrElse("")
-    Option(dom.window.prompt("Your name, as others in a discussion see it:", current)).map(_.trim).filter(_.nonEmpty).foreach { name =>
+    Option(dom.window.prompt("Your name, as others in a discussion see it:", current)).flatMap(_.nonBlank).foreach { name =>
       Http.put[Renamed]("/api/me/name", Rename(name).toJson).foreach {
         case Right(r)      => authUser.update(_.map(_.copy(displayName = Some(r.displayName))))
         case Left(problem) => errorMessage.set(Some(s"Couldn't change your name. $problem"))
@@ -214,7 +215,7 @@ object Main:
   def discussionCard(d: DiscussionSummary): HtmlElement =
     val durationMinutes = (d.totalDurationSeconds / 60).toInt
     val durationSeconds = (d.totalDurationSeconds % 60).toInt
-    val segments        = if d.segmentCount == 1 then "1 segment" else s"${d.segmentCount} segments"
+    val segments        = Phrase.count(d.segmentCount, "segment")
     Card(
       cls := "discussion-card",
       role := "button",

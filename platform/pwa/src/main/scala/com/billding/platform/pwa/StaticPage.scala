@@ -1,5 +1,6 @@
 package com.billding.platform.pwa
 
+import com.billding.platform.text.*
 import zio.http.*
 
 /** A page drawn on the server, with no browser code, that still looks like every other app:
@@ -36,5 +37,4 @@ object StaticPage:
   val routes: Routes[Any, Response] =
     WebApp.launcherIcon ++ Routes(Method.GET / "platform.css" -> handler(WebApp.resource("platform", "platform.css", MediaType.text.css)))
 
-  def escape(s: String): String =
-    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+  export Html.escape

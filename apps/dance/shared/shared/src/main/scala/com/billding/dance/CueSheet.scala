@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import zio.json.*
 
 /** A key spot in a piece's song, at `at` seconds. */
@@ -48,7 +49,7 @@ object CueSheet:
 
   /** Trimmed names (a blank one reads "Cue"), in song order. */
   def clean(s: CueSheet): CueSheet =
-    s.copy(cues = s.cues.map(c => c.copy(name = Option(c.name.trim).filter(_.nonEmpty).getOrElse("Cue"))).sortBy(_.at))
+    s.copy(cues = s.cues.map(c => c.copy(name = c.name.nonBlank.getOrElse("Cue"))).sortBy(_.at))
 
   /** Why this sheet can't be saved, if it can't. */
   def problems(s: CueSheet): List[String] =
@@ -62,13 +63,6 @@ object CueSheet:
       Option.when(s.cues.exists(c => c.id.isEmpty || c.id.length > 64))("a cue has a bad id"),
       Option.when(s.cues.map(_.id).distinct.size != s.cues.size)("two cues share an id"),
     ).flatten
-
-  /** 0:00 style; tenths too when `fine`. */
-  def clock(t: Double, fine: Boolean = false): String =
-    val s = math.max(0, t)
-    val whole = s.toInt
-    val base = f"${whole / 60}:${whole % 60}%02d"
-    if fine then s"$base.${((s - whole) * 10).toInt}" else base
 
 /** A piece's song as a leader uploaded it: `version` changes with every new upload. */
 final case class SongInfo(name: String, version: String, size: Int) derives JsonCodec

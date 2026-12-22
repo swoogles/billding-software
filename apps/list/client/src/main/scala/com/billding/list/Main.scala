@@ -1,5 +1,6 @@
 package com.billding.list
 
+import com.billding.platform.text.*
 import com.billding.list.Api.*
 import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Dialog, Field, Geolocation, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
 import com.jamesward.tailwind4s.tw
@@ -210,7 +211,7 @@ object Main:
     cacheOf(listId).now().foreach { before =>
       val tripId = before.trip.fold(newId())(_.id)
       val count  = before.checked
-      val things = s"$count ${if count == 1 then "item" else "items"}"
+      val things = Phrase.count(count, "item")
       outbox.post(s"/api/lists/$listId/done", DoneShopping(Some(tripId)).toJson,
         optimistic = change(listId)(Local.done),
         reply = text => Http.read[Done](text).foreach { d => cacheOf(listId).set(d.view); failed.set(None); suggestions.refresh() },
@@ -230,7 +231,7 @@ object Main:
         optimistic = change(listId)(Local.uncheckedAll),
         reply = text => Http.read[Unchecked](text).foreach { u => cacheOf(listId).set(u.view); failed.set(None) },
       )
-      Undo.offer(s"$count ${if count == 1 then "item" else "items"} unchecked")(
+      Undo.offer(s"${Phrase.count(count, "item")} unchecked")(
         outbox.post(s"/api/lists/$listId/check-all", ItemIds(ids).toJson,
           optimistic = change(listId)(Local.checkedAgain(ids.toSet)), reply = drawn(listId))
       )
@@ -647,7 +648,7 @@ object Main:
       child <-- kind.map(k =>
         Checklist[String](
           groups = view.map(_.fold(Nil)(_.sections.map(s => Checklist.Group(Some(s.name), s.rows.map(r =>
-            Checklist.Row(r.id, r.name, detail = Option.when(r.detail.nonEmpty || r.note.nonEmpty)(List(r.detail, r.note).filter(_.nonEmpty).mkString(" · ")), checked = r.checked)
+            Checklist.Row(r.id, r.name, detail = Option.when(r.detail.nonEmpty || r.note.nonEmpty)(Phrase.dotted(r.detail, r.note)), checked = r.checked)
           ))))),
           onToggle = toggle,
           onOpen = Some(open),
@@ -1089,7 +1090,7 @@ object Main:
                 children <-- sharing.signal.map(_.getOrElse(Nil).zipWithIndex).split((s, i) => (i, s.name, s.amount, s.section)) { (key, initial, piece) =>
                   val (i, first) = (key._1, initial._1)
                   Toggle(first.name, piece.map(_._1.on), on => sharing.update(_.map(all => all.updated(i, all(i).copy(on = on)))),
-                    hint = List(first.amount, first.section.getOrElse("")).filter(_.nonEmpty).mkString(" · "))
+                    hint = Phrase.dotted(first.amount, first.section.getOrElse("")))
                 },
               ),
             )

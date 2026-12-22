@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components.hackathon
 
+import com.billding.platform.text.*
 import com.billding.platform.client.Dialog
 
 import com.raquo.laminar.api.L.{*, given}
@@ -300,8 +301,7 @@ object HackathonProjectCard:
       ),
       span(
         cls := "RoomSlot",
-        if memberCount == 1 then "1 person"
-        else s"$memberCount people",
+        Phrase.count(memberCount, "person", "people"),
       ),
       // Large group warning
       if isLarge && !isInterested then

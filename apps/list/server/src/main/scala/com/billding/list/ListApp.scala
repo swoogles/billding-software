@@ -1,5 +1,6 @@
 package com.billding.list
 
+import com.billding.platform.text.*
 import com.billding.list.Api.*
 import com.billding.platform.db.{UserDocs, database}
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, LiveUpdates, Refused}
@@ -115,7 +116,7 @@ object Groceries:
   /** One ingredient as Feasts has it: "yellow onion", 1, None. */
   final case class Item(name: String, amount: Option[Double] = None, unit: Option[String] = None):
     def entry: Entry =
-      val clean = name.replaceAll("\\s+", " ").trim
+      val clean = name.squished
       Entry(clean, Entry.key(clean), amount, unit)
 
   private val current = com.billding.platform.hosting.Running[Groceries]()
@@ -151,7 +152,7 @@ final class ListApi(
     refuse(Status.BadRequest, s"That $what id isn't one.").unless(id.matches(IdPattern)).as(id)
 
   private def text(raw: String, what: String, max: Int = MaxText): IO[Refused, String] =
-    val t = raw.trim.replaceAll("\\s+", " ")
+    val t = raw.squished
     if t.isEmpty then refuse(Status.BadRequest, s"Give it a $what.")
     else if t.length > max then refuse(Status.BadRequest, s"Keep the $what under $max characters.")
     else ZIO.succeed(t)
@@ -234,7 +235,7 @@ final class ListApi(
       names   = Spoken.split(parsed.text.getOrElse("")).map(_.replaceAll("\\s+", " ").take(MaxText))
       _      <- no(Status.BadRequest, "I didn't catch anything to add.").when(names.isEmpty)
       _      <- no(Status.BadRequest, s"That's more than $MaxPieces things. Add fewer at once.").when(names.size > MaxPieces)
-      wanted  = parsed.list.orElse(r.url.queryParam("list")).map(_.trim).filter(_.nonEmpty)
+      wanted  = parsed.list.orElse(r.url.queryParam("list")).flatMap(_.nonBlank)
       open   <- store.lists.map(_.filterNot(_.archived))
       list   <- wanted match
                   case None    => ZIO.fromOption(open.find(_.groceries)).orElse(no(Status.NotFound, "Groceries isn't there."))
@@ -245,7 +246,7 @@ final class ListApi(
       _      <- store.add(list.id, pieces, email).flatMap(done)
       _      <- tell(list.id, "items")
       _      <- ZIO.logInfo(s"Shortcut added ${names.size} to ${list.name}") @@ ZIOAspect.annotated("stage" -> "list-shortcut", "app" -> "list")
-    yield say(Status.Ok, s"Added ${Spoken.join(names)} to ${list.name}.")
+    yield say(Status.Ok, s"Added ${Phrase.and(names)} to ${list.name}.")
 
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                       -> page,

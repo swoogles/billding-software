@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.text.*
 import com.billding.cookbook.Ingredients
 import com.billding.platform.client.{Button, Http, Toggle, Undo}
 import com.raquo.laminar.api.L.{*, given}
@@ -75,7 +76,7 @@ object GroceriesPanel:
               p(
                 cls := "groceries-on",
                 a(href := listUrl, "On Groceries ✓"),
-                span(cls := "muted", s" · ${n} ${if n == 1 then "item" else "items"}"),
+                span(cls := "muted", s" · ${Phrase.count(n, "item")}"),
               ),
               div(
                 cls := "groceries-actions",

@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.text.*
 import com.billding.cookbook.Ingredients
 import com.billding.platform.hosting.AppTool
 import com.billding.platform.hosting.AppTool.Field
@@ -22,7 +23,7 @@ object FeastsTools:
       val url = args("url")
       for
         _ <- ZIO.fail("Supply one complete HTTP or HTTPS recipe URL.").unless(
-          url.length <= 4000 && RecipeImport.findLink(url).contains(url) &&
+          url.length <= 4000 && Links.first(url).contains(url) &&
             Try(URI.create(url)).toOption.exists(u => u.getHost != null && u.getUserInfo == null))
         list <- ctx.json[List[Recipe]](Request.get(recipes))
       yield list.find(_.sourceUrl.exists(_.takeWhile(_ != '#') == url.takeWhile(_ != '#'))) match

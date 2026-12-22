@@ -1,5 +1,6 @@
 package com.billding.sayings
 
+import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
 import com.billding.platform.client.{AppBar, Dialog, Http, Page, Pwa, Router}
@@ -244,7 +245,7 @@ object Main:
           }))
 
   private def rename(): Unit =
-    Option(dom.window.prompt("Your name, shown on what you write:", name.now())).map(_.trim).filter(_.nonEmpty).foreach { n =>
+    Option(dom.window.prompt("Your name, shown on what you write:", name.now())).flatMap(_.nonBlank).foreach { n =>
       Storage.set(NameKey, n)
       name.set(n)
     }
@@ -268,11 +269,10 @@ object Main:
     var months = (d.getFullYear() - born.getFullYear()) * 12 + (d.getMonth() - born.getMonth())
     if d.getDate() < born.getDate() then months -= 1
     val (y, m) = (months.toInt / 12, months.toInt % 12)
-    def plural(n: Int, unit: String) = s"$n $unit${if n == 1 then "" else "s"}"
     if months < 0 then "before they were born"
-    else if y == 0 then s"${plural(m, "month")} old"
-    else if m == 0 then s"${plural(y, "year")} old"
-    else s"${plural(y, "year")}, ${plural(m, "month")} old"
+    else if y == 0 then s"${Phrase.count(m, "month")} old"
+    else if m == 0 then s"${Phrase.count(y, "year")} old"
+    else s"${Phrase.count(y, "year")}, ${Phrase.count(m, "month")} old"
 
   private def kidLabel(kids: List[Kid], id: Option[String]) = id.flatMap(i => kids.find(_.id == i)).map(_.name)
 
@@ -355,9 +355,7 @@ object Main:
     )
 
   private def matches(s: Saying, q: String) =
-    val needle = q.trim.toLowerCase
-    needle.isEmpty || s.text.toLowerCase.contains(needle) || s.authorName.toLowerCase.contains(needle) ||
-      s.kidName.exists(_.toLowerCase.contains(needle))
+    Search.phrase(q)(s.text :: s.authorName :: s.kidName.toList*)
 
   private val filtered: Signal[List[Saying]] =
     sayings.signal.combineWith(search.signal).map((all, q) => all.filter(matches(_, q)))
@@ -430,7 +428,7 @@ object Main:
               onChange.mapToFiles --> (fs => files.set(fs.toList))),
           )
         ),
-        child.text <-- files.signal.map(fs => if fs.isEmpty then "" else s"${fs.size} photo${if fs.size == 1 then "" else "s"}"),
+        child.text <-- files.signal.map(fs => if fs.isEmpty then "" else Phrase.count(fs.size, "photo")),
         button(
           cls := "button primary save",
           disabled <-- saving.signal.combineWith(draft.signal, files.signal).combineWith(family.combineWith(kidChoice.signal)).map {

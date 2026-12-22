@@ -143,13 +143,15 @@ object Apps {
       .enablePlugins(ScalaJSPlugin)
       .settings(scalaJSUseMainModuleInitializer := true)
 
-  /** `apps/<app>/shared`: code the server and the browser share, with ZIO HTTP's endpoints,
-    * ZIO Schema and neotype on both sides.
+  /** `apps/<app>/shared`: code the server and the browser share, with platform/text, ZIO HTTP's
+    * endpoints, ZIO Schema and neotype on both sides.
     */
   def shared(app: String): CrossProject =
     CrossProject(s"${app}Shared", file(s"apps/$app/shared"))(JSPlatform, JVMPlatform)
       .crossType(CrossType.Full)
       .build()
+      .jvmConfigure(_.dependsOn(LocalProject("platformTextJVM")))
+      .jsConfigure(_.dependsOn(LocalProject("platformTextJS")))
       // The cross-project plugin names it after its id; keep the folder-based name (and jar name).
       .settings(
         name := s"$app-shared",
@@ -160,7 +162,7 @@ object Apps {
       )
       .jsSettings(scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)))
 
-  /** Plain code the server and the browser share, outside any app (platform/cookbook): `shared/`,
+  /** Plain code the server and the browser share, outside any app (platform/text, platform/cookbook): `shared/`,
     * `jvm/` and `js/` under `dir`, with nothing beyond the build's defaults.
     */
   def sharedLibrary(lib: String, dir: File): CrossProject =

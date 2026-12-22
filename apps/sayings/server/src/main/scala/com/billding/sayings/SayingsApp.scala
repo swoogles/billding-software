@@ -1,5 +1,6 @@
 package com.billding.sayings
 
+import com.billding.platform.text.*
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Running}
 import com.billding.platform.pwa.WebApp
@@ -69,7 +70,7 @@ object SayingsApp extends HostedApp:
       families  = FamilyStore(pool)
       _        <- ZIO.succeed { invites = Some(families) }
       adopted  <- families.adoptOrphans(
-                    sys.env.get("SAYINGS_FAMILY_NAME").map(_.trim).filter(_.nonEmpty).getOrElse("Our family"),
+                    sys.env.get("SAYINGS_FAMILY_NAME").flatMap(_.nonBlank).getOrElse("Our family"),
                     childName(sys.env).map(n => (n, birthDate(sys.env))),
                   )
       _        <- adopted.fold(ZIO.unit)((entries, members) =>
@@ -89,7 +90,7 @@ object SayingsApp extends HostedApp:
     * volume; locally it defaults to ~/.billding/sayings.
     */
   def dataDir(env: Map[String, String], isLocal: Boolean): Either[String, Path] =
-    env.get("SAYINGS_DIR").map(_.trim).filter(_.nonEmpty) match
+    env.get("SAYINGS_DIR").flatMap(_.nonBlank) match
       case Some(d) => Try(Paths.get(d)).toOption.filter(_.isAbsolute).toRight(s"SAYINGS_DIR must be an absolute path, not $d")
       case None if isLocal => Right(Paths.get(java.lang.System.getProperty("user.home"), ".billding", "sayings"))
       case None => Left("SAYINGS_DIR is not set: point it at the persistent volume that holds the photos")
@@ -101,7 +102,7 @@ object SayingsApp extends HostedApp:
   def birthDate(env: Map[String, String]): Option[java.time.LocalDate] =
     env.get("SAYINGS_BIRTHDATE").map(_.trim).flatMap(d => Try(java.time.LocalDate.parse(d)).toOption)
 
-  def childName(env: Map[String, String]): Option[String] = env.get("SAYINGS_CHILD_NAME").map(_.trim).filter(_.nonEmpty)
+  def childName(env: Map[String, String]): Option[String] = env.get("SAYINGS_CHILD_NAME").flatMap(_.nonBlank)
 
 
 /** Sayings' old address, from when it was only our family's: forwards every path to the new one,

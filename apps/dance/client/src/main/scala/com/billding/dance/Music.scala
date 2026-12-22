@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
 import com.billding.platform.client.{ShareApp, Button, Field, Http, Sheet, SignIn, Text, Undo}
@@ -332,7 +333,7 @@ private[dance] object Music:
           disabled := !playable,
           onClick --> (_ => jumpTo(id)),
           span(cls := "cue-name", child.text <-- cue.map(_.name)),
-          span(cls := "cue-time", child.text <-- cue.map(c => CueSheet.clock(c.at))),
+          span(cls := "cue-time", child.text <-- cue.map(c => MinSec.format(c.at))),
         )
       ),
     )
@@ -353,7 +354,7 @@ private[dance] object Music:
             controlled(value <-- cue.map(_.name), onInput.mapToValue --> (v => edit(id)((_, c) => c.copy(name = v)))),
           ),
           Button(cls := "small", aria.label := "One count earlier", "−1", onClick --> (_ => edit(id)(_.nudge(_, -1)))),
-          span(cls := "cue-time", child.text <-- cue.map(c => CueSheet.clock(c.at, fine = true))),
+          span(cls := "cue-time", child.text <-- cue.map(c => MinSec.tenths(c.at))),
           Button(cls := "small", aria.label := "One count later", "+1", onClick --> (_ => edit(id)(_.nudge(_, 1)))),
           Button(cls := "small", aria.label := "Play from this cue", "▶", onClick --> (_ => jumpTo(id))),
         )
@@ -410,7 +411,7 @@ private[dance] object Music:
         div(
           cls := "music-now",
           span(cls := "music-time", child.text <-- position.signal.combineWith(duration.signal).map((p, d) =>
-            s"${CueSheet.clock(p)} / ${CueSheet.clock(d)}")),
+            s"${MinSec.format(p)} / ${MinSec.format(d)}")),
           span(cls := "music-cue", child.text <-- activeId.combineWith(sheet).map((id, s) =>
             id.flatMap(i => s.cues.find(_.id == i)).fold("")(_.name))),
         ),

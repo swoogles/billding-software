@@ -1,5 +1,6 @@
 package com.billding.school
 
+import com.billding.platform.text.*
 import com.billding.platform.client.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -28,11 +29,8 @@ object Main:
 
   private def refresh(): Unit = lunch.refresh()
 
-  private def findLink(text: String): Option[String] =
-    """https?://[^\s<>"']+""".r.findFirstIn(text).map(_.replaceAll("""[).,;!?]+$""", ""))
-
   private def addMenu(text: String): Unit =
-    findLink(text) match
+    Links.first(text) match
       case None => result.set(Some(Left("Paste the whole link to the menu PDF, starting with https://")))
       case Some(link) =>
         linkText.set(link)
@@ -56,7 +54,7 @@ object Main:
     if dom.window.location.pathname == "/share" then
       val params = new dom.URLSearchParams(dom.window.location.search)
       dom.window.history.replaceState(null, "", "/")
-      List("url", "text", "title").flatMap(k => Option(params.get(k))).flatMap(findLink).headOption match
+      List("url", "text", "title").flatMap(k => Option(params.get(k))).flatMap(Links.first).headOption match
         case Some(link) => addMenu(link)
         case None       => result.set(Some(Left("That share didn't include a link. Share the menu PDF's link, or paste it below.")))
     Pwa.Offline.register()

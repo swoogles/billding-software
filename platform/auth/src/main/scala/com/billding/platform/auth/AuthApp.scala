@@ -1,5 +1,6 @@
 package com.billding.platform.auth
 
+import com.billding.platform.text.*
 import com.billding.platform.hosting.{Access, AppContext, HostedApp}
 import zio.*
 import zio.http.*
@@ -193,7 +194,6 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
 
   // ---- Email sign-in links ----
 
-  private val EmailPattern = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$".r
 
   /** Sends a sign-in link, if the address may use what it is signing in to. The reply is the same
     * whether or not a link went out, so the form can't be used to learn who has access.
@@ -205,7 +205,7 @@ final class AuthApp(core: AuthCore, clients: ClientResolver) extends HostedApp:
         Web.form(request).flatMap { field =>
           val checked =
             for
-              email   <- ZIO.fromOption(field("email").map(Grant.normalizeEmail).filter(e => e.length <= 254 && EmailPattern.matches(e)))
+              email   <- ZIO.fromOption(field("email").map(Grant.normalizeEmail).filter(e => e.length <= 254 && EmailAddress.looksValid(e)))
                            .orElseFail("that doesn't look like an email address")
               pending <- verifiedPending(request, field("pending"))
             yield (email, pending)

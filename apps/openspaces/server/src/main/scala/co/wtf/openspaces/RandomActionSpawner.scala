@@ -1,5 +1,6 @@
 package co.wtf.openspaces
 
+import com.billding.platform.text.*
 import co.wtf.openspaces.db.ConfirmedActionRepository
 import co.wtf.openspaces.discussions.SchedulingService
 import zio.*
@@ -231,4 +232,4 @@ object RandomActionSpawner:
         scheduleChaosRef <- Ref.make(false)
         hackathonChaosRef <- Ref.make(false)
       yield RandomActionSpawner(service, scheduler, confirmedActionRepo, chaosRef, scheduleChaosRef, hackathonChaosRef,
-        version = env.get("GIT_SHA").map(_.trim).filter(_.nonEmpty).getOrElse("dev"))
+        version = env.get("GIT_SHA").flatMap(_.nonBlank).getOrElse("dev"))

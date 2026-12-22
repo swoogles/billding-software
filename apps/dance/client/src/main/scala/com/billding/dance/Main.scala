@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
 import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
@@ -379,7 +380,7 @@ object Main:
               )
             },
             if done.nonEmpty then
-              Button.quiet(if past then "Hide past dates" else s"Show ${done.size} past date${if done.size == 1 then "" else "s"}",
+              Button.quiet(if past then "Hide past dates" else s"Show ${Phrase.count(done.size, "past date")}",
                 onClick --> (_ => showPast.update(!_)))
             else emptyNode,
           )
@@ -798,7 +799,7 @@ object Main:
         span(cls := "video-loop-end", aria.label := label,
           Button(cls := "small video-loop-nudge", "−", aria.label := s"$label half a second earlier",
             onClick --> (_ => loop.update(_.map(l => set(l._1, l._2, -Clip.Nudge))))),
-          span(cls := "video-loop-time", child.text <-- loop.signal.map(_.fold("")(l => Clip.time(value(l))))),
+          span(cls := "video-loop-time", child.text <-- loop.signal.map(_.fold("")(l => MinSec.short(value(l))))),
           Button(cls := "small video-loop-nudge", "+", aria.label := s"$label half a second later",
             onClick --> (_ => loop.update(_.map(l => set(l._1, l._2, Clip.Nudge))))))
       div(cls := "video-loop",
@@ -810,7 +811,7 @@ object Main:
             end("Loop end", _._2, (a, b, d) => (a, math.max(b + d, a + Clip.Shortest))),
             Button(cls := "small video-loop-stop", "✕", aria.label := "Stop looping", onClick --> (_ => loop.set(None))))
           case (false, Some(a)) => div(cls := "video-loop-row",
-            span(s"⟲ Loop from ${Clip.time(a)}"),
+            span(s"⟲ Loop from ${MinSec.short(a)}"),
             Button.primary(cls := "small", "…to here", onClick --> { _ =>
               val b = now()
               val (from, to) = if b >= a + Clip.Shortest then (a, b) else (a, a + 8)

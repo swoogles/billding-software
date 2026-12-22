@@ -1,5 +1,6 @@
 package com.billding.list
 
+import com.billding.platform.text.*
 import com.billding.list.Api.*
 import com.billding.platform.hosting.AppTool
 import com.billding.platform.hosting.AppTool.Field
@@ -21,7 +22,7 @@ object ListTools:
   private final case class ToolView(list: String, open: Int, shopping: Option[String], sections: List[ToolSection], url: String) derives JsonEncoder
   private final case class Added(list: String, added: List[String], open: Int, url: String) derives JsonEncoder
 
-  private def some(s: String) = Option(s).map(_.trim).filter(_.nonEmpty)
+  private def some(s: String) = Option(s).flatMap(_.nonBlank)
 
   private def url(base: String, list: ListSummary) = if list.groceries then s"$base/" else s"$base/lists/${list.id}"
 
@@ -37,7 +38,7 @@ object ListTools:
   private def find(ctx: AppTool.Context, name: Option[String]): IO[String, ListSummary] =
     ctx.json[List[ListSummary]](Request.get(URL.root / "api" / "lists")).flatMap { all =>
       val open = all.filterNot(_.archived)
-      name.map(_.trim).filter(_.nonEmpty) match
+      name.flatMap(_.nonBlank) match
         case None => ZIO.fromOption(open.find(_.groceries)).orElseFail("Groceries isn't there.")
         case Some(n) =>
           ZIO.fromOption(open.find(l => l.name.equalsIgnoreCase(n) || l.id == n))
@@ -64,7 +65,7 @@ object ListTools:
       writes = true) { (ctx, args) =>
       val texts = (args.get("text"), args.get("items")) match
         case (Some(t), None) => Right(Api.split(t))
-        case (None, Some(i)) => Right(i.split("\n").toList.map(_.trim).filter(_.nonEmpty))
+        case (None, Some(i)) => Right(i.split("\n").toList.flatMap(_.nonBlank))
         case _               => Left("Give either text or items.")
       for
         pieces <- ZIO.fromEither(texts).map(_.map(_.take(MaxText)))

@@ -66,10 +66,6 @@ $Format"""
       case _                                  => "the recipe is not all on the page"
     }
 
-  /** The first web address in some text, as shared from another app. */
-  def findLink(text: String): Option[String] =
-    """https?://[^\s<>"']+""".r.findFirstIn(text).map(_.replaceAll("""[).,;!?]+$""", ""))
-
   // The reply may come wrapped in a code fence or a sentence of chat.
   private def findJson(reply: String): Option[Json] =
     val start = reply.indexOf('{')

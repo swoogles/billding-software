@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import zio.json.*
 
 /** What kind of date it is; showings and shows involve every piece, rehearsals one. */
@@ -74,7 +75,7 @@ object Video:
     val base = fileName.reverse.dropWhile(_ != '.').drop(1).reverse match
       case "" => fileName
       case b  => b
-    base.replaceAll("[_-]+", " ").replaceAll("\\s+", " ").trim.take(MaxTitle)
+    base.replaceAll("[_-]+", " ").squished.take(MaxTitle)
 
   /** "24 MB", "1.3 GB". */
   def megabytes(size: Long): String =

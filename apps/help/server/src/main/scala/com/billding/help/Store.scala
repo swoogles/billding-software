@@ -1,5 +1,6 @@
 package com.billding.help
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.db.Pg.given
@@ -76,7 +77,7 @@ final class Store(ds: DataSource, vault: Vault):
         case Change.Note(at, prompt, note) =>
           if !old.moments.exists(_.at == at) then reject("Check-in not found.", Status.NotFound)
           if prompt.length > 200 || note.length > 500 then reject("Keep the note to 500 characters.")
-          val text = Option(note.trim).filter(_.nonEmpty)
+          val text = note.nonBlank
           old.copy(moments = old.moments.map(m =>
             if m.at == at then m.copy(prompt = text.map(_ => prompt.trim), note = text) else m))
         case Change.RemoveDocument(id) =>

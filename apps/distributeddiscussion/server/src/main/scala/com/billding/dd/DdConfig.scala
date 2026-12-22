@@ -1,5 +1,6 @@
 package com.billding.dd
 
+import com.billding.platform.text.*
 import zio.*
 
 import java.nio.file.{Files, Path, Paths}
@@ -17,7 +18,7 @@ final case class DdConfig(audioDir: Path, ffmpegPath: String, ffprobePath: Strin
 object DdConfig:
   /** Every problem with the settings, by variable name. `isLocal`: running on a developer's machine. */
   def fromEnv(env: Map[String, String], isLocal: Boolean): Either[List[String], DdConfig] =
-    def setting(name: String) = env.get(name).map(_.trim).filter(_.nonEmpty)
+    def setting(name: String) = env.get(name).flatMap(_.nonBlank)
     val audioDir: Either[String, Path] =
       setting("DD_AUDIO_DIR") match
         case Some(dir) =>

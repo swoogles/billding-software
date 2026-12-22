@@ -125,9 +125,3 @@ object Spoken:
         glued.split("(?i)\\s+and\\s+|\\s+&\\s+").toList.map(_.replace(Glue, " and "))
       }
     parted.map(_.trim.replaceFirst("(?i)^(and|&)\\s+", "").stripSuffix(".").trim).filter(_.nonEmpty)
-
-  /** "milk", "milk and eggs", "milk, eggs and bread". */
-  def join(names: List[String]): String = names match
-    case Nil         => ""
-    case one :: Nil  => one
-    case _           => names.init.mkString(", ") + " and " + names.last

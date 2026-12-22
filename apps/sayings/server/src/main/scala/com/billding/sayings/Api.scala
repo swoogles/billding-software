@@ -1,5 +1,6 @@
 package com.billding.sayings
 
+import com.billding.platform.text.*
 import com.billding.platform.hosting.{Refused, SignedInUser}
 import com.billding.platform.hosting.Requests.*
 import zio.*
@@ -28,13 +29,13 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
     yield (id, me)
 
   private def name(raw: String, what: String, max: Int) =
-    val n = raw.trim.replaceAll("""\s+""", " ")
+    val n = raw.squished
     if n.isEmpty then refuse(Status.BadRequest, s"$what can't be blank")
     else if n.length > max then refuse(Status.BadRequest, s"$what is too long (at most $max characters)")
     else ZIO.succeed(n)
 
   private def birthDate(raw: Option[String]) =
-    raw.map(_.trim).filter(_.nonEmpty) match
+    raw.flatMap(_.nonBlank) match
       case None => ZIO.none
       case Some(d) =>
         Try(LocalDate.parse(d)).toOption match

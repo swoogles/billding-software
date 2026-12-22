@@ -1,5 +1,6 @@
 package crestedbutte.laminar
 
+import com.billding.platform.text.*
 import com.raquo.laminar.api.L.*
 import com.billding.time.WallTime
 import crestedbutte.*
@@ -19,7 +20,7 @@ object StopPicker {
   }
 
   def matches(stop: Location, query: String): Boolean =
-    s"${stop.name} ${stop.altName} ${region(stop)}".toLowerCase.contains(query.trim.toLowerCase)
+    Search.phrase(query)(s"${stop.name} ${stop.altName} ${region(stop)}")
 
   def apply(locations: Seq[Location], db: Persistence, initial: Option[Location], now: Signal[WallTime],
             reachable: (Location, Location, WallTime) => Boolean,

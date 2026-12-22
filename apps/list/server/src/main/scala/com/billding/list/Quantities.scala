@@ -1,5 +1,6 @@
 package com.billding.list
 
+import com.billding.platform.text.*
 import com.billding.cookbook.{Amounts, Units}
 import squants.mass.{Grams, Kilograms, MassUnit, Ounces, Pounds}
 import squants.space.{FluidOunces, Litres, Millilitres, Tablespoons, Teaspoons, UsCups, UsGallons, UsPints, UsQuarts, VolumeUnit}
@@ -46,7 +47,7 @@ object Quantities:
   object Part:
     /** A part read from text like "1 1/2 cups" or "2" (platform/cookbook's amount and unit parsing). */
     def parse(text: String): Part =
-      val words  = text.trim.split("\\s+").toList.filter(_.nonEmpty)
+      val words  = text.words
       val (a, u) = words.span(w => Amounts.parse(w).isDefined)
       Part(Amounts.parse(a.mkString(" ")), Option.when(u.nonEmpty)(u.mkString(" ")))
 
@@ -123,7 +124,7 @@ object Quantities:
   def kind(part: Part): Kind = part.amount.filter(_ > 0) match
     case None => Kind.NoAmount
     case Some(n) =>
-      part.unit.map(_.trim).filter(_.nonEmpty).map(normalizeUnit) match
+      part.unit.flatMap(_.nonBlank).map(normalizeUnit) match
         case None => Kind.Count(n)
         case Some(u) =>
           volumes.get(u).map((v, _) => Kind.Volume(v(n).toMillilitres, u))

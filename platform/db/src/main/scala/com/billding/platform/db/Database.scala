@@ -1,5 +1,6 @@
 package com.billding.platform.db
 
+import com.billding.platform.text.*
 import com.zaxxer.hikari.{HikariConfig, HikariDataSource}
 import org.flywaydb.core.Flyway
 import zio.*
@@ -27,7 +28,7 @@ object DbSettings:
     * variable and never include its value, which holds a password.
     */
   def fromEnv(env: Map[String, String]): Either[String, DbSettings] =
-    env.get("DATABASE_URL").map(_.trim).filter(_.nonEmpty) match
+    env.get("DATABASE_URL").flatMap(_.nonBlank) match
       case Some(url) => parseDatabaseUrl(url).left.map(reason => s"DATABASE_URL: $reason")
       case None =>
         Right(DbSettings(

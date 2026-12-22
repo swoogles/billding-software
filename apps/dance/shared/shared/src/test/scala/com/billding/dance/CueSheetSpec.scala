@@ -68,7 +68,4 @@ object CueSheetSpec extends ZIOSpecDefault:
         CueSheet.problems(sheet.copy(leadIn = 5)).nonEmpty,
       )
     },
-    test("times read as minutes and seconds") {
-      assertTrue(CueSheet.clock(86.0) == "1:26", CueSheet.clock(5.25, fine = true) == "0:05.2")
-    },
   )

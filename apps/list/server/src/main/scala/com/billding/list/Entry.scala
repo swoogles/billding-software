@@ -1,6 +1,7 @@
 package com.billding.list
 
-import com.billding.cookbook.{Ingredients, Text}
+import com.billding.platform.text.*
+import com.billding.cookbook.Ingredients
 
 /** One typed piece read the way a recipe's ingredient line is read (platform/cookbook): "2 cups flour" is 2, cup, flour.
   * `key` is the name normalized (lowercase, no accents, singular), so "Eggs" and "egg" are one item.
@@ -16,7 +17,7 @@ object Entry:
   )
 
   def parse(text: String): Entry =
-    val clean = text.trim.replaceAll("\\s+", " ")
+    val clean = text.squished
     val i     = Ingredients.parseLine(clean, "")
     val words = i.name.split(" ").toList.filter(_.nonEmpty)
     val (unit, name) =
@@ -29,7 +30,7 @@ object Entry:
 
   /** "Ripe Tomatoes " is "ripe tomato": lowercase, accents dropped, spaces tidied, last word singular. */
   def key(name: String): String =
-    val words = Text.fold(name).replaceAll("[^\\p{L}\\p{N}&' ]", " ").trim.split("\\s+").toList.filter(_.nonEmpty)
+    val words = name.folded.replaceAll("[^\\p{L}\\p{N}&' ]", " ").words
     words match
       case Nil => ""
       case ws  => (ws.init :+ singular(ws.last)).mkString(" ")

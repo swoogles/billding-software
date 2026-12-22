@@ -1,5 +1,6 @@
 package com.billding.lines
 
+import com.billding.platform.text.*
 import zio.json.*
 
 /** A play, read from the plain script format every play here is kept in, and that people paste
@@ -93,7 +94,7 @@ object Script:
       case t if t.startsWith("#")                  => close(); if title.isEmpty then title = t.drop(1).trim else blocks += Block.Heading(2, t.drop(1).trim)
       case SpeechStart(who, first) if who.count(_.isLetter) >= 2 =>
         close()
-        val speakers = who.split("&").map(_.trim).filter(_.nonEmpty).toList
+        val speakers = who.split("&").flatMap(_.nonBlank).toList
         speech = Some(Block.Speech(speakers, Vector(first).filter(_.nonEmpty)))
       case t =>
         speech match
@@ -123,7 +124,7 @@ object Practice:
 
   /** `line` as words, each shown or hinted, for `view`. Stage directions are always shown. */
   def words(line: String, view: View): List[Word] =
-    val words = line.split("\\s+").toList.filter(_.nonEmpty)
+    val words = line.words
     if Script.isDirection(line) || view == View.Full then words.map(Word(_, None))
     else
       view match

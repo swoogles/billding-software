@@ -1,5 +1,6 @@
 package com.billding.list
 
+import com.billding.platform.text.*
 import zio.json.*
 
 /** What List's server and page say to each other. The server does the thinking (parsing, adding
@@ -112,7 +113,7 @@ object Api:
   private val Marker = "^(?:[-*+•·◦▪▫‣⁃–—○●□■▢☐☑☒✓✔✗✘]+\\s*|\\[[ xX✓]?\\]\\s*|\\d{1,2}[.)]\\s+)"
 
   private def clean(piece: String): String =
-    val once = piece.replaceAll("\\s+", " ").trim.replaceFirst(Marker, "").trim
+    val once = piece.squished.replaceFirst(Marker, "").trim
     if once == piece.trim then once else clean(once) // "- [ ] eggs": dash, then box
 
   /** Shared text to read without adding anything: the pieces as [[split]] cut them. */
@@ -186,7 +187,7 @@ object Api:
     * the store it names, if any.
     */
   def shoppingAt(param: Option[String]): Option[String] =
-    param.map(_.replaceAll("\\s+", " ").trim).filter(n => n.nonEmpty && n != "1" && n.length <= 60)
+    param.map(_.squished).filter(n => n.nonEmpty && n != "1" && n.length <= 60)
 
   /** Done shopping, with the trip's id made on the phone (the open trip's, or a new one) so Undo
     * works before the server has answered.

@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import zio.json.*
 
 /** A piece's formations, as dance-formations builds them for Choreographic (its numbered file,
@@ -20,7 +21,7 @@ final case class StagePlan(stage: StageSize, teams: Map[String, List[Int]], form
     teams.toList.flatMap((t, ns) => ns.sorted.zipWithIndex.map((n, i) => n.toString -> s"$t${i + 1}")).toMap
 
   /** The name the leaders gave a dancer, if they gave one. */
-  def nameOf(d: String): Option[String] = names.get(d).map(_.trim).filter(_.nonEmpty)
+  def nameOf(d: String): Option[String] = names.get(d).flatMap(_.nonBlank)
 
   /** How the list of dancers shows one: "Maya · X4 (#16)", or "X4 (#16)" without a name. */
   def choice(d: String): String = nameOf(d).fold(s"${label(d)} (#$d)")(n => s"$n · ${label(d)} (#$d)")

@@ -1,20 +1,13 @@
 package com.billding.platform.auth
 
+import com.billding.platform.text.*
 import zio.*
 import zio.http.*
 
 /** Small helpers for the sign-in pages and cookies. */
 private[auth] object Web:
 
-  def escape(s: String): String =
-    s.flatMap {
-      case '<'  => "&lt;"
-      case '>'  => "&gt;"
-      case '&'  => "&amp;"
-      case '"'  => "&quot;"
-      case '\'' => "&#39;"
-      case c    => c.toString
-    }
+  export Html.escape
 
   def encode(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
 
@@ -127,4 +120,4 @@ private[auth] object Web:
 
   def form(request: Request): UIO[String => Option[String]] =
     request.body.asURLEncodedForm.orElseSucceed(Form.empty)
-      .map(form => (name: String) => form.get(name).flatMap(_.stringValue).map(_.trim).filter(_.nonEmpty))
+      .map(form => (name: String) => form.get(name).flatMap(_.stringValue).flatMap(_.nonBlank))

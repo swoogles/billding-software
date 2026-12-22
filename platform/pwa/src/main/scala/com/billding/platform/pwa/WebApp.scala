@@ -1,5 +1,6 @@
 package com.billding.platform.pwa
 
+import com.billding.platform.text.*
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -81,7 +82,7 @@ final case class WebApp(
     * placeholder in `#root` (which `Page.render` in platform/client replaces), and /client.js.
     */
   lazy val defaultPage: String =
-    def esc(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    import Html.escape as esc
     s"""<!doctype html>
        |<html lang="en">
        |<head>

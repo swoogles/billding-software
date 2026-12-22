@@ -55,13 +55,6 @@ object ShortcutSpec extends ZIOSpecDefault:
       test("text with new lines (shared from another app) parts on lines and commas only") {
         assertTrue(Spoken.split("salt and pepper to taste\n2 cups flour") == List("salt and pepper to taste", "2 cups flour"))
       },
-      test("what Siri says back lists them plainly") {
-        assertTrue(
-          Spoken.join(List("milk")) == "milk",
-          Spoken.join(List("milk", "eggs")) == "milk and eggs",
-          Spoken.join(List("milk", "eggs", "bread")) == "milk, eggs and bread",
-        )
-      },
       test("a body is JSON, a form, or plain text") {
         assertTrue(
           ListApi.readShortcut("application/json", """{"text":"milk","list":"Costco"}""") == Right(ListApi.ShortcutBody(Some("milk"), Some("Costco"))),

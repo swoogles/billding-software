@@ -1,5 +1,6 @@
 package com.billding.platform.mail
 
+import com.billding.platform.text.*
 import jakarta.mail.{Authenticator, Message, PasswordAuthentication, Session, Transport}
 import jakarta.mail.internet.{InternetAddress, MimeMessage}
 import zio.*
@@ -32,7 +33,7 @@ object SmtpSettings:
     * never its value.
     */
   def fromEnv(env: Map[String, String]): Either[String, Option[SmtpSettings]] =
-    def value(name: String) = env.get(name).map(_.trim).filter(_.nonEmpty)
+    def value(name: String) = env.get(name).flatMap(_.nonBlank)
     (value("AUTH_SMTP_USER"), value("AUTH_SMTP_PASSWORD")) match
       case (None, None)    => Right(None)
       case (Some(_), None) => Left("AUTH_SMTP_USER is set but AUTH_SMTP_PASSWORD is not")

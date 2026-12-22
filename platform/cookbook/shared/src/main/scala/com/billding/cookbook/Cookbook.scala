@@ -1,5 +1,7 @@
 package com.billding.cookbook
 
+import com.billding.platform.text.*
+
 /** Units, amounts and ingredient lines, the way a cookbook writes them: Feasts' recipes and List's
   * shopping lists read them the same way. Ported from the original Family Feasts app (TypeScript),
   * so recipes read the same.
@@ -99,7 +101,7 @@ object Ingredients:
     * amount. Commas are stripped, so a line never reads as two items.
     */
   def forGroceries(i: Ingredient): String =
-    val name = i.name.replaceAll("[,<>]", " ").replaceAll("\\s+", " ").trim
+    val name = i.name.replaceAll("[,<>]", " ").squished
     if name.isEmpty then ""
     else if i.amount.isEmpty then name
     else (name + " " + (List(Amounts.format(i.amount)) ++ i.unit.map(Units.format(_, i.amount))).mkString(" ")).trim
@@ -113,7 +115,7 @@ object Ingredients:
   def parseLine(line: String, id: String): Ingredient =
     val beforeComma :: rest = line.split(",", -1).toList: @unchecked
     val prep  = rest.mkString(",").trim
-    var words = beforeComma.trim.split("\\s+").toList.filter(_.nonEmpty)
+    var words = beforeComma.words
     val amountWords = words.takeWhile(w => AmountWord.matches(w))
     words = words.drop(amountWords.size)
     val amount = Option.when(amountWords.nonEmpty)(Amounts.parse(amountWords.mkString(" "))).flatten
@@ -128,9 +130,3 @@ object Ingredients:
       prep = Option.when(prep.nonEmpty)(prep),
       onList = !Pantry.matches(line.replace('\n', ' ')),
     )
-
-object Text:
-  /** Lowercase, with accents dropped, so "jalapeno" finds "Jalapeño". */
-  def fold(value: String): String =
-    // Combining accents, by range: Scala.js can't use \p{M} without targeting ES2018.
-    Platform.nfd(value).replaceAll("[\u0300-\u036f]", "").toLowerCase

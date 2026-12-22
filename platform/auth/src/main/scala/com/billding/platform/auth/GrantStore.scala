@@ -1,5 +1,6 @@
 package com.billding.platform.auth
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.db.Pg.given
@@ -13,13 +14,12 @@ final case class Grant(email: String, target: String, grantedBy: String, granted
 
 object Grant:
   private val TargetPattern = "^(all|(group|app):[a-z0-9-]+)$".r
-  private val EmailPattern  = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$".r
 
   def normalizeEmail(email: String): String = com.billding.platform.hosting.Emails.canonical(email)
 
   /** Why a grant can't be stored, if it can't. */
   def problem(email: String, target: String): Option[String] =
-    if !EmailPattern.matches(normalizeEmail(email)) then Some("that doesn't look like an email address")
+    if !EmailAddress.looksValid(email) then Some("that doesn't look like an email address")
     else if !TargetPattern.matches(target.trim) then Some("the target must be all, group:<name> or app:<name>, in lowercase")
     else None
 

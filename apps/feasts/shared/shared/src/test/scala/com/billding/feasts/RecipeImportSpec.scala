@@ -40,10 +40,4 @@ object RecipeImportSpec extends ZIOSpecDefault:
         RecipeImport.parse("""{"title": "Empty"}""", ids()).isLeft,
       )
     },
-    test("finds the link in shared text") {
-      assertTrue(
-        RecipeImport.findLink("Try this! https://example.com/chili?x=1).").contains("https://example.com/chili?x=1"),
-        RecipeImport.findLink("no link").isEmpty,
-      )
-    },
   )

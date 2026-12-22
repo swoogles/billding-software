@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import com.billding.platform.hosting.{AppContext, SignedInUser}
 import com.billding.platform.hosting.Requests.ok
 import zio.*
@@ -15,7 +16,7 @@ private[dance] object GoogleSubscriptions:
   private val disabled: Routes[Any, Response] = Routes(path -> handler(ok(Set.empty[String])))
 
   def start(context: AppContext, ds: DataSource): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    def setting(k: String) = context.env.get(k).map(_.trim).filter(_.nonEmpty)
+    def setting(k: String) = context.env.get(k).flatMap(_.nonBlank)
     val config = for
       id <- setting("AUTH_GOOGLE_CLIENT_ID")
       secret <- setting("AUTH_GOOGLE_CLIENT_SECRET")

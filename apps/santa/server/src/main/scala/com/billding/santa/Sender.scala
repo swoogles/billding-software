@@ -1,5 +1,6 @@
 package com.billding.santa
 
+import com.billding.platform.text.*
 import com.billding.platform.mail.Mailer
 import zio.*
 
@@ -36,7 +37,7 @@ object SantaConfig:
 
   /** SANTA_SEND_SPACING_SECONDS, as "120-180" (the default) or one number; "0" sends at once. */
   def spacing(env: Map[String, String]): Either[String, Spacing] =
-    env.get("SANTA_SEND_SPACING_SECONDS").map(_.trim).filter(_.nonEmpty) match
+    env.get("SANTA_SEND_SPACING_SECONDS").flatMap(_.nonBlank) match
       case None => Right(Spacing(120, 180))
       case Some(raw) =>
         raw.split("-").toList.map(_.trim.toIntOption) match

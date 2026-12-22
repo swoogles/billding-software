@@ -1,5 +1,6 @@
 package com.billding.platform.auth
 
+import com.billding.platform.text.*
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -117,4 +118,4 @@ object LoginProvider:
         userRaw   <- api(token, "user", "/user")
         user      <- ZIO.fromEither(userRaw.fromJson[User]).mapError(e => UpstreamFailure("github", "user", 200, s"unreadable: $e"))
       yield VerifiedIdentity(Grant.normalizeEmail(email), "github", user.id.toString, Some(user.login),
-        user.name.map(_.trim).filter(_.nonEmpty))
+        user.name.flatMap(_.nonBlank))

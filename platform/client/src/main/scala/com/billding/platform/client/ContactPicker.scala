@@ -1,5 +1,6 @@
 package com.billding.platform.client
 
+import com.billding.platform.text.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import scala.concurrent.Future
@@ -15,7 +16,7 @@ object ContactPicker:
     val tel: js.UndefOr[js.Array[String]]
 
   private def values(field: js.UndefOr[js.Array[String]]): List[String] =
-    field.toOption.toList.flatMap(_.toList).map(_.trim).filter(_.nonEmpty).distinct
+    field.toOption.toList.flatMap(_.toList).flatMap(_.nonBlank).distinct
 
   def apply(fill: (String, String) => Unit): Option[HtmlElement] =
     val contacts = dom.window.navigator.asInstanceOf[js.Dynamic].contacts

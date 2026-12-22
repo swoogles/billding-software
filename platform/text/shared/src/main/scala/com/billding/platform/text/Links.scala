@@ -1,6 +1,6 @@
-package com.billding.santa
+package com.billding.platform.text
 
-/** Finds web links in free text (a wish list), so the page can make them tappable while keeping
+/** Finds web links in free text (a wish list, something shared from another app), so the page can make them tappable while keeping
   * the words around them. `https://…`, `http://…` and bare `www.…` count; a sentence's closing
   * punctuation stays outside the link.
   */
@@ -27,3 +27,7 @@ object Links:
     }
     if last < text.length then out += Piece.Text(text.substring(last))
     out.result()
+
+  /** The first whole web address (`http://…` or `https://…`) in some text, as shared from another app. */
+  def first(text: String): Option[String] =
+    split(text).collectFirst { case Piece.Link(label, href) if label == href => href }

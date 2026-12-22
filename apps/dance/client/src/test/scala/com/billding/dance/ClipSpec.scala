@@ -25,7 +25,7 @@ object ClipSpec extends ZIOSpecDefault:
     },
     test("times read like the player's, and the loop jumps back at its end") {
       assertTrue(
-        Clip.time(56) == "0:56", Clip.time(64.5) == "1:04.5", Clip(56, Some(64)).label == "0:56–1:04",
+        Clip(56, Some(64)).label == "0:56–1:04",
         Clip(56).label == "from 0:56",
         Clip.loopBack(63.9, 56, 64).isEmpty, Clip.loopBack(64.02, 56, 64).contains(56.0),
       )

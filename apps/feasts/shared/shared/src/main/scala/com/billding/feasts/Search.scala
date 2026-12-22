@@ -1,6 +1,7 @@
 package com.billding.feasts
 
-import com.billding.cookbook.{Ingredient, Ingredients, Text}
+import com.billding.platform.text.*
+import com.billding.cookbook.{Ingredient, Ingredients}
 
 object Search:
   /** True when some word in the text starts with what was typed. */
@@ -17,12 +18,12 @@ object Search:
     * every word in the title come first; otherwise the list keeps its order.
     */
   def recipes(list: List[Recipe], query: String): List[Recipe] =
-    val words = Text.fold(query).split("\\s+").toList.filter(_.nonEmpty)
+    val words = query.folded.words
     if words.isEmpty then list
     else
       val matched = list.flatMap { r =>
-        val title    = Text.fold(r.title)
-        val searched = (title :: r.ingredients.map(i => Text.fold(i.name))).mkString("\n")
+        val title    = r.title.folded
+        val searched = (title :: r.ingredients.map(i => i.name.folded)).mkString("\n")
         Option.when(words.forall(startsAWord(searched, _)))((r, words.forall(startsAWord(title, _))))
       }
       matched.filter(_._2).map(_._1) ++ matched.filterNot(_._2).map(_._1)
@@ -30,7 +31,7 @@ object Search:
 /** Turning the form's text boxes into recipe parts and back. */
 object Forms:
   def ingredientLines(block: String, newId: () => String): List[Ingredient] =
-    block.split("\n").toList.map(_.trim).filter(_.nonEmpty).map(Ingredients.parseLine(_, newId()))
+    block.split("\n").toList.flatMap(_.nonBlank).map(Ingredients.parseLine(_, newId()))
 
   /** Steps are separated by a blank line (or by "2." numbering). Each step keeps its id and its
     * ticked ingredients when its text is edited in place, so fixing a typo doesn't undo ticks.

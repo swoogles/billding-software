@@ -1,5 +1,6 @@
 package co.wtf.openspaces.db
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import co.wtf.openspaces.discussions.VotePosition
 import zio.*
@@ -105,7 +106,7 @@ class UserRepositoryLive(ds: DataSource) extends UserRepository:
 
       existing match
         case Some(row) =>
-          val normalizedDisplayName = displayName.map(_.trim).filter(_.nonEmpty)
+          val normalizedDisplayName = displayName.flatMap(_.nonBlank)
           val updatedRow = normalizedDisplayName match
             case Some(value) if row.displayName != Some(value) =>
               sql"""UPDATE users SET display_name = ${Some(value)} WHERE github_username = $username""".update.run()
@@ -115,7 +116,7 @@ class UserRepositoryLive(ds: DataSource) extends UserRepository:
           UpsertResult(updatedRow, isNewUser = false)
         case None =>
           val now = OffsetDateTime.now()
-          val normalizedDisplayName = displayName.map(_.trim).filter(_.nonEmpty)
+          val normalizedDisplayName = displayName.flatMap(_.nonBlank)
           sql"""INSERT INTO users (github_username, display_name, created_at) VALUES ($username, $normalizedDisplayName, $now)""".update.run()
           UpsertResult(UserRow(username, normalizedDisplayName, now, slackUserId = None, slackAccessToken = None), isNewUser = true)
 

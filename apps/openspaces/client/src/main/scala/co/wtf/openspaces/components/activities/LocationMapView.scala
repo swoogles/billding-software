@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components.activities
 
+import com.billding.platform.text.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import scala.scalajs.js
@@ -79,8 +80,7 @@ object LocationMapView:
           cls := "LocationMap-count",
           child.text <-- AppState.sharersCount.map(count =>
             if count == 0 then "No one sharing"
-            else if count == 1 then "1 person sharing"
-            else s"$count people sharing"
+            else s"${Phrase.count(count, "person", "people")} sharing"
           )
         ),
         button(

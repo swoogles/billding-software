@@ -1,5 +1,6 @@
 package com.billding.school
 
+import com.billding.platform.text.*
 import com.billding.platform.llm.{Llm, LlmError, Part, ReadWriter, SchemaOf}
 import zio.*
 
@@ -113,7 +114,7 @@ Rules:
               warnings += s"Skipped $date, a weekend."
               None
             case Some(date) =>
-              val items    = square.items.map(_.trim).filter(_.nonEmpty)
+              val items    = square.items.flatMap(_.nonBlank)
               val noSchool = square.noSchool || items.isEmpty
               Some(LunchDay(
                 date = date.toString,
@@ -121,7 +122,7 @@ Rules:
                 items = if noSchool then Nil else items,
                 vegetarian = !noSchool && square.vegetarian,
                 allergens = if noSchool then Nil else square.allergens.map(_.trim.toLowerCase).filter(_.nonEmpty).distinct,
-                note = square.note.map(_.trim).filter(_.nonEmpty),
+                note = square.note.flatMap(_.nonBlank),
               ))
         }
         val byDate = days.groupBy(_.date)
@@ -131,4 +132,4 @@ Rules:
         val missing  = weekdays.map(_.toString).filterNot(byDate.contains)
         if missing.nonEmpty then warnings += s"Nothing was read for ${missing.mkString(", ")}."
         if unique.forall(_.noSchool) then Left("No lunches were found on that menu.")
-        else Right(ReadMenu(month, reply.dailyNote.map(_.trim).filter(_.nonEmpty), unique, warnings.result()))
+        else Right(ReadMenu(month, reply.dailyNote.flatMap(_.nonBlank), unique, warnings.result()))

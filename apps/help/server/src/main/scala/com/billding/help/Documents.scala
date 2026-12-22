@@ -1,5 +1,6 @@
 package com.billding.help
 
+import com.billding.platform.text.*
 import com.billding.platform.hosting.Requests.refuse
 import java.util.{Base64, UUID}
 import org.apache.pdfbox.Loader
@@ -28,7 +29,7 @@ object Documents:
         val stripper = PDFTextStripper()
         stripper.setEndPage(10)
         stripper.getText(pdf).split("""(?<=[.!?])\s+|\R\s*\R""").iterator
-          .map(_.replaceAll("""\s+""", " ").trim)
+          .map(_.squished)
           .filter(s => s.length >= 12 && s.length <= 220).distinct.take(24).toList
       }
     }.orElse(invalid)

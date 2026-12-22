@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.text.*
 import com.billding.cookbook.Ingredient
 import zio.json.*
 
@@ -48,9 +49,9 @@ final case class RecipeDraft(
   def tidy: RecipeDraft = copy(
     title = title.trim,
     servings = servings.filter(_ > 0),
-    ingredients = ingredients.filter(_.name.trim.nonEmpty).map(i => i.copy(name = i.name.trim, prep = i.prep.map(_.trim).filter(_.nonEmpty))),
-    notes = notes.map(_.trim).filter(_.nonEmpty),
-    sourceUrl = sourceUrl.map(_.trim).filter(_.nonEmpty),
+    ingredients = ingredients.filter(_.name.trim.nonEmpty).map(i => i.copy(name = i.name.trim, prep = i.prep.flatMap(_.nonBlank))),
+    notes = notes.flatMap(_.nonBlank),
+    sourceUrl = sourceUrl.flatMap(_.nonBlank),
     tags = tags.map(_.trim.toLowerCase).filter(_.nonEmpty).distinct,
   )
 

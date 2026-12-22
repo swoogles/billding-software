@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import zio.*
 
 import java.net.URI
@@ -88,7 +89,7 @@ object ObjectStore:
   /** The bucket `fly storage create` attached to the app, if it did. */
   def fromEnv(env: Map[String, String]): Either[String, Option[Config]] =
     val names = List("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ENDPOINT_URL_S3", "AWS_REGION", "BUCKET_NAME")
-    val values = names.map(n => n -> env.get(n).map(_.trim).filter(_.nonEmpty))
+    val values = names.map(n => n -> env.get(n).flatMap(_.nonBlank))
     values.collect { case (n, None) => n } match
       case missing if missing.size == names.size => Right(None)
       case Nil =>

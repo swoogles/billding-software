@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.text.*
 import org.jsoup.Jsoup
 import org.jsoup.nodes.{Document, TextNode}
 import zio.*
@@ -176,7 +177,7 @@ object RecipePage:
 
   /** Recipe data sometimes carries markup and HTML entities inside its strings. */
   private def text(j: Option[Json]): String = j match
-    case Some(Json.Str(s)) => Jsoup.parseBodyFragment(s).text().replaceAll("""\s+""", " ").trim
+    case Some(Json.Str(s)) => Jsoup.parseBodyFragment(s).text().squished
     case _                 => ""
 
   /** Instructions come as strings, HowToSteps, or HowToSections of steps. */

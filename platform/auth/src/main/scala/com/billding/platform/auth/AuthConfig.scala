@@ -1,5 +1,6 @@
 package com.billding.platform.auth
 
+import com.billding.platform.text.*
 import com.billding.platform.mail.SmtpSettings
 
 import java.util.Base64
@@ -40,7 +41,7 @@ object AuthConfig:
     * Returns every problem at once, each naming its variable, never its value.
     */
   def fromEnv(env: Map[String, String], hostIsLocal: Boolean): Either[List[String], AuthConfig] =
-    def value(name: String) = env.get(name).map(_.trim).filter(_.nonEmpty)
+    def value(name: String) = env.get(name).flatMap(_.nonBlank)
 
     val key: Either[String, Array[Byte]] =
       value("AUTH_SIGNING_KEY") match

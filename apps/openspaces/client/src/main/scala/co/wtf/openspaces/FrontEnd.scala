@@ -1,5 +1,6 @@
 package co.wtf.openspaces
 
+import com.billding.platform.text.*
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
 import com.jamesward.tailwind4s.tw
@@ -292,7 +293,7 @@ object FrontEnd extends ZIOAppDefault{
           el.classList.add("loading-screen--hidden")
         }
         val params = new dom.URLSearchParams(dom.window.location.search)
-        val authError = Option(params.get("auth_error")).map(_.trim).filter(_.nonEmpty)
+        val authError = Option(params.get("auth_error")).flatMap(_.nonBlank)
         authError.foreach { msg =>
           errorBanner.setError(s"Sign-in failed: $msg")
           params.delete("auth_error")

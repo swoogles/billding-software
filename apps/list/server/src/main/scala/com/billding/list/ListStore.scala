@@ -1,5 +1,6 @@
 package com.billding.list
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import com.billding.list.Api.*
 import com.billding.platform.db.Sql
@@ -134,7 +135,7 @@ final class ListStore(ds: DataSource):
     val others  = adders.filterNot(_.equalsIgnoreCase(me)).map(People.firstName)
     // Under its "Aisle N" heading during a trip the aisle goes without saying.
     val where   = aisle.filter(_ => aisleInDetail).map(n => s"Aisle $n").toList
-    val detail  = (amount :: where ++ sources ++ others).filter(_.nonEmpty).mkString(" · ")
+    val detail  = Phrase.dotted(amount :: where ++ sources ++ others*)
     Row(i.id, i.name, amount, detail, sources, People.firstName(i.addedBy), i.note, i.section, i.checked, recipes, aisle, ask)
 
   /** The store of the list's latest finished trip that had one. */
@@ -602,7 +603,7 @@ object ListStore:
     * the text as typed ("Call the vet at 3" stays whole).
     */
   def read(kind: String, text: String, lastFor: String = ""): (String, Entry) =
-    val clean = text.trim.replaceAll("\\s+", " ")
+    val clean = text.squished
     def plain(t: String) = Entry(t, Entry.key(t), None, None)
     kind match
       case k if Kind.storeLike(k) => ("", Entry.parse(clean))

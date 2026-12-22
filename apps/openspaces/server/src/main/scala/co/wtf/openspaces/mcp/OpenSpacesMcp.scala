@@ -1,5 +1,6 @@
 package co.wtf.openspaces.mcp
 
+import com.billding.platform.text.*
 import co.wtf.openspaces.Person
 import co.wtf.openspaces.activities.{Activity, ActivityService}
 import co.wtf.openspaces.db.UserRepository
@@ -145,9 +146,8 @@ object OpenSpacesMcp:
 
   /** Topics whose title or facilitator contains every word of `query`, ignoring case. */
   def findTopics(state: DiscussionState, query: String): Topics =
-    val words = query.toLowerCase.split("\\s+").filter(_.nonEmpty).toList
     val sorted = topics(state, scheduled = None).topics
-    Topics(sorted.filter(t => words.forall(w => s"${t.title} ${t.facilitator}".toLowerCase.contains(w))))
+    Topics(sorted.filter(t => Search.allWords(query)(t.title, t.facilitator)))
 
   private def activityView(a: Activity): ActivityView =
     ActivityView(a.id.unwrap, a.descriptionText, a.creatorName, a.eventTime.toString, a.members.map(_.person.unwrap), a.slackThreadUrl)

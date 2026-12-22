@@ -10,8 +10,13 @@ ThisBuild / scalaVersion := Deps.scala
 // Platform: code every app shares (platform/)
 // ---------------------------------------------------------------------------------------------
 
+// What every app does to text, in the browser and on the server: tidying what people type,
+// phrases ("3 items", "a, b and c"), links in free text, searching, minutes and seconds.
+lazy val platformText = Apps.sharedLibrary("text", file("platform/text"))
+
 // The HostedApp contract and the host that serves every app by subdomain.
 lazy val platformHosting = (project in file("platform/hosting"))
+  .dependsOn(platformText.jvm)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging))
 
 // The shared Postgres database: a connection pool and per-app schema migrations.
@@ -27,11 +32,13 @@ lazy val platformLlm = (project in file("platform/llm"))
 
 // Installable apps: each app's manifest, offline service worker and icons, from a few facts.
 lazy val platformPwa = (project in file("platform/pwa"))
+  .dependsOn(platformText.jvm)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp))
 
 // The browser half every app's client shares: service worker registration, the All apps link.
 lazy val platformClient = (project in file("platform/client"))
   .enablePlugins(ScalaJSPlugin)
+  .dependsOn(platformText.js)
   .settings(
     scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),
     libraryDependencies ++= Seq(Deps.scalajsDom, Deps.laminar),
@@ -45,11 +52,12 @@ lazy val platformPush = (project in file("platform/push"))
 
 // Email for any app (one SMTP account, AUTH_SMTP_*): sign-in links, Secret Santa's letters.
 lazy val platformMail = (project in file("platform/mail"))
+  .dependsOn(platformText.jvm)
   .settings(libraryDependencies ++= Seq(Deps.zio, Deps.angusMail))
 
 // Units, amounts and ingredient lines the way a cookbook writes them, in the browser and on the
 // server: Feasts' recipes and List's shopping lists read them alike.
-lazy val platformCookbook = Apps.sharedLibrary("cookbook", file("platform/cookbook"))
+lazy val platformCookbook = Apps.sharedLibrary("cookbook", file("platform/cookbook")).dependsOn(platformText)
 
 // Central sign-in: the auth server (auth.<domain>), grants, and the gate for members-only apps.
 lazy val platformAuth = (project in file("platform/auth"))

@@ -1,5 +1,6 @@
 package com.billding.dd
 
+import com.billding.platform.text.*
 import com.billding.dd.audio.*
 import com.billding.dd.db.*
 import com.billding.dd.stick.*
@@ -59,14 +60,11 @@ object Api:
   private def page(title: String, message: String, status: Status) =
     Response.html(
       s"""<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-         |<title>${escape(title)}</title>
+         |<title>${Html.escape(title)}</title>
          |<body style="font-family: sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem">
-         |<h1>${escape(title)}</h1><p>${escape(message)}</p><p><a href="/">Go to your discussions</a></p>""".stripMargin,
+         |<h1>${Html.escape(title)}</h1><p>${Html.escape(message)}</p><p><a href="/">Go to your discussions</a></p>""".stripMargin,
       status,
     )
-
-  private def escape(s: String) =
-    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
   // ---- Handlers ----
 

@@ -1,5 +1,6 @@
 package com.billding.santa
 
+import com.billding.platform.text.*
 import scala.util.Random
 
 /** Drawing names: everyone gives once and receives once, and never within their own household. */
@@ -44,8 +45,6 @@ object Draw:
 
 /** The members list as typed or pasted: one person per line, `name, email, household`. */
 object Members:
-  private val EmailPattern = "^[^@\\s,]+@[^@\\s,]+\\.[^@\\s,]+$".r
-
   def normalizeEmail(email: String): String = com.billding.platform.hosting.Emails.canonical(email)
 
   /** The people, and a problem for each line that isn't one (naming the line, not repeating it). */
@@ -53,7 +52,7 @@ object Members:
     val parsed = lines.linesIterator.zipWithIndex.map((line, i) => (line.trim, i + 1)).filter(_._1.nonEmpty).map { (line, n) =>
       line.split(",").map(_.trim).toList match
         case List(name, email, household) if name.nonEmpty && household.nonEmpty =>
-          if EmailPattern.matches(email.trim) then Right(Member(name, normalizeEmail(email), household))
+          if EmailAddress.looksValid(email) then Right(Member(name, normalizeEmail(email), household))
           else Left(s"Line $n: the email address doesn't look right.")
         case List(_, _, _) => Left(s"Line $n: the name and household can't be blank.")
         case fields        => Left(s"Line $n: expected name, email, household but found ${fields.size} part(s).")

@@ -1,5 +1,6 @@
 package com.billding.santa
 
+import com.billding.platform.text.*
 import com.billding.platform.client.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -229,7 +230,7 @@ object Seasons:
       div(cls := "season live", role := "status",
         strong(s"${s.year} Secret Santa is on"),
         span(cls := "season-dates", s"Started ${date(s.startedOn)}, ends Christmas Day"),
-        Pill.good(if s.daysLeft == 0 then "Today!" else if s.daysLeft == 1 then "1 day left" else s"${s.daysLeft} days left"))
+        Pill.good(if s.daysLeft == 0 then "Today!" else s"${Phrase.count(s.daysLeft, "day")} left"))
     else div(cls := "season over", role := "status", strong(s"${s.year} Secret Santa"), span(cls := "season-dates", "Ended on Christmas Day"))
 
 /** The organizer's page for one exchange. */

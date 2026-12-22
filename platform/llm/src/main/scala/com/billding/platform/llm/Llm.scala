@@ -1,5 +1,6 @@
 package com.billding.platform.llm
 
+import com.billding.platform.text.*
 import org.llm4s.error.*
 import org.llm4s.llmconnect.{JsonReply, LLMClient, LLMConnect}
 import org.llm4s.llmconnect.config.{AnthropicConfig, ProviderTimeouts}
@@ -167,7 +168,7 @@ object Llm:
     * catalogue couldn't vouch for.
     */
   def fromEnv(env: Map[String, String], tier: Tier = Tier.Cheap, needs: Set[Need] = Set.empty): Either[String, Option[(Llm, Set[Need])]] =
-    def value(name: String) = env.get(name).map(_.trim).filter(_.nonEmpty)
+    def value(name: String) = env.get(name).flatMap(_.nonBlank)
     val chosen = value("LLM_PROVIDER") match
       case Some(id) => Providers.find(_.id == id.toLowerCase).toRight(s"LLM_PROVIDER is $id; it can be ${Providers.map(_.id).mkString(" or ")}").map(Some(_))
       case None     => Right(Providers.find(p => value(p.keyVar).isDefined))

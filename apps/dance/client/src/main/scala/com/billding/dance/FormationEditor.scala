@@ -1,5 +1,6 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
 import com.billding.platform.client.{Button, History, Http, Nearest, Sheet, Strip, Text, Toast, Trackpad}
@@ -33,9 +34,7 @@ object FormationEditor:
 
   private type Spots = Map[String, (Double, Double)]
   private def spotsOf(s: SectionSpots): Spots = s.spots.map((d, _) => d -> s.spot(d))
-  private def time(t: Double) = f"${(t / 60).toInt}%d:${(t % 60).toInt}%02d"
   /** To the tenth of a second, for lining a formation up with a video's clock. */
-  private def fineTime(t: Double) = { val d = math.round(t * 10); f"${d / 600}%d:${(d % 600) / 10}%02d.${d % 10}%d" }
 
   /** The song, where the page has one: the editor pauses it on opening, and plays a section while previewing. */
   final case class Sound(pause: () => Unit, playFrom: Double => Unit, now: () => Option[Double])
@@ -144,7 +143,7 @@ object FormationEditor:
           Button.quiet("+ Add a group", onClick --> (_ => groups.update(g => g :+ (Groups.nextName(g.map(_._1)) -> "6")))))),
         Text.hint(child.text <-- groups.signal.map { g =>
           val total = g.flatMap(_._2.trim.toIntOption).sum
-          s"$total dancer${if total == 1 then "" else "s"} · numbered 1 to $total, group by group · up to ${Groups.Max} groups"
+          s"${Phrase.count(total, "dancer")} · numbered 1 to $total, group by group · up to ${Groups.Max} groups"
         })),
       Option.when(back.isDefined)(Text.note("Starting replaces every formation in this piece.")),
       if back.isDefined then Button.danger("Start over with these dancers", onClick --> (_ => go()))
@@ -165,7 +164,7 @@ object FormationEditor:
     val names    = Var(start.names)            // what the leaders call each dancer, by number
     val naming   = Var(false)                 // the sheet for naming them
     /** A dancer's name, or their group and place ("X4") until they have one. */
-    def nameOf(n: String): String = names.now().get(n).map(_.trim).filter(_.nonEmpty).getOrElse(labelOf(n))
+    def nameOf(n: String): String = names.now().get(n).flatMap(_.nonBlank).getOrElse(labelOf(n))
     val blocking = Var(start)
     // Where the video or song was when the leader tapped Edit, else the first section with a formation.
     val opening  = at.flatMap(start.whereAt(sheet, _))
@@ -267,7 +266,7 @@ object FormationEditor:
       change(cue.id, _.map(_.shifted(p, n, roomIn(cur.now()))))
       for old <- was; now <- sectionAt(cur.now()).map(_.parts.map(_.at)) do
         val moved = old.indices.count(k => k != p && old(k) != now(k))
-        if moved > 0 then toast.show(s"Moved ${letter(p)} and $moved other${if moved == 1 then "" else "s"} with it (Undo puts them back)")
+        if moved > 0 then toast.show(s"Moved ${letter(p)} and ${Phrase.count(moved, "other")} with it (Undo puts them back)")
     def addPart(): Unit = sectionAt(cur.now()).foreach { s =>
       val last  = s.parts.last
       val taken = s.parts.map(_.at).toSet
@@ -461,7 +460,7 @@ object FormationEditor:
     val strip = Strip("Song sections", blocking.signal.map(b => cues.toList.zipWithIndex.map((c, j) => (j, c, b.sections.get(c.id)))),
       (j: Int, _: Cue, _: Option[SectionSpots]) => j, cur.signal) { (j, item) =>
       val c = cues(j)
-      Strip.card(c.name, item.map(_._3.fold(0)(_.parts.size)).distinct.map(n => if n > 1 then s"${time(c.at)} · $n" else time(c.at)),
+      Strip.card(c.name, item.map(_._3.fold(0)(_.parts.size)).distinct.map(n => if n > 1 then s"${MinSec.format(c.at)} · $n" else MinSec.format(c.at)),
         cur.signal.map(_ == j), item.map(_._3.map(_.part(0))).distinct.map(_.map(mini)), () => go(j))
     }
 
@@ -471,7 +470,7 @@ object FormationEditor:
       // Tapping the card being edited again (it wears a ⋯), or holding any card, offers to start it over.
       // Counts by default; song times (to match a video's clock) when the leader asks for them in ⚙.
       val said = item.combineWith(cur.signal, settings.signal.map(_.songTimes)).map { (_, sub, j, times) =>
-        if times then fineTime(cues(j).at + sub.at * sheet.beat) else if sub.at == 0 then "start" else s"count ${sub.at}"
+        if times then MinSec.tenths(cues(j).at + sub.at * sheet.beat) else if sub.at == 0 then "start" else s"count ${sub.at}"
       }.distinct
       Strip.card(letter(i), said, part.signal.map(_ == i),
         item.map(x => Some(mini(SectionSpots(x._2.spots)))),
@@ -540,7 +539,7 @@ object FormationEditor:
         div(span(cls := "editor-title", name),
           span(cls := "editor-detail", child.text <-- cur.signal.combineWith(section, part.signal, settings.signal.map(_.songTimes)).map { (i, s, p, fine) =>
             val at = cues(i).at + s.flatMap(_.parts.lift(p)).fold(0)(_.at) * sheet.beat
-            val t  = if fine then fineTime(at) else time(at)
+            val t  = if fine then MinSec.tenths(at) else MinSec.format(at)
             if s.exists(_.parts.size > 1) then s"${cues(i).name} · ${letter(p)} · $t" else s"${cues(i).name} · $t"
           }),
           span(cls := "editor-status", child.text <-- status.signal)),
@@ -564,7 +563,7 @@ object FormationEditor:
                     val (lo, hi) = SectionSpots.startRange(taken.size, p, roomIn(cur.now()))
                     (lo to hi).toList
                   }.map(n =>
-                    option(value := n.toString, if times then s"$n · ${fineTime(cues(cur.now()).at + n * sheet.beat)}" else n.toString,
+                    option(value := n.toString, if times then s"$n · ${MinSec.tenths(cues(cur.now()).at + n * sheet.beat)}" else n.toString,
                       selected := n == mine)),
                   onChange.mapToValue --> (v => v.toIntOption.foreach(startAt)))),
               span("walk"), walk)

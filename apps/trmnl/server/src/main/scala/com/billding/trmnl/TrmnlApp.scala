@@ -1,5 +1,6 @@
 package com.billding.trmnl
 
+import com.billding.platform.text.*
 import com.billding.cbbus.CbBusTools
 import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
@@ -68,7 +69,7 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
       .addHeader(Header.ContentType(MediaType.image.png))
       .addHeader(Header.CacheControl.NoStore)
 
-  private def header(r: Request, name: String): Option[String] = r.rawHeader(name).map(_.trim).filter(_.nonEmpty)
+  private def header(r: Request, name: String): Option[String] = r.rawHeader(name).flatMap(_.nonBlank)
 
   /** Keeps a drawn picture for the display to fetch, and gives back its link and a file name that
     * only changes when the picture does (the display skips a redraw when it's the same).
