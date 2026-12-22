@@ -1,6 +1,7 @@
 package com.billding.help
 
 import com.billding.platform.client.*
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import scala.concurrent.Future
@@ -86,7 +87,7 @@ object Main:
   private def open(label: String, content: HtmlElement*): Unit =
     error.set("")
     settings.close()
-    panel.set(Some(Sheet(label, showing.signal, () => close(), div(cls := "stack", content, messages))))
+    panel.set(Some(Sheet(label, showing.signal, () => close(), div(cls := tw"grid gap-3 pt-2", content, messages))))
     showing.set(true)
 
   private def submit[A](request: => Future[Either[String, A]])(success: A => Unit): Unit =
@@ -136,20 +137,20 @@ object Main:
         justSaved = true
         result.set(Some(saved.moments.head.word -> saved.moments.size))
       }
-    div(cls := "check", child <-- group.signal.combineWith(result.signal, reroll.signal, naming.signal).map {
+    div(cls := "check", cls := tw"pt-[clamp(0.25rem,5svh,4rem)] text-center", child <-- group.signal.combineWith(result.signal, reroll.signal, naming.signal).map {
       case (Some(g), Some((word, turn)), _, _) =>
         val moment = s.moments.head
         val first = justSaved
         val after = if first then Ripple.after else emptyMod
         val prompt = Feelings.prompt(g, word, seed)
-        val note = textArea(cls := "note", maxLength := 500, placeholder := "A line or two, only if you want…", aria.label := prompt)
-        div(cls := "answer", span(cls := "eyebrow", role := "status", "Check-in saved"), if first then Ripple(h1(word)) else h1(word),
+        val note = textArea(cls := tw"min-h-18!", maxLength := 500, placeholder := "A line or two, only if you want…", aria.label := prompt)
+        div(cls := "answer", cls := tw"mx-auto grid max-w-104 gap-3", span(cls := tw"text-sm font-semibold text-(--accent)", role := "status", "Check-in saved"), if first then Ripple(h1(cls := tw"m-0!", word)) else h1(cls := tw"m-0!", word),
           onMountCallback(_ => justSaved = false),
-          div(cls := "reflect", after, p(cls := "prompt", moment.prompt.getOrElse(prompt)),
-            moment.note.fold(div(cls := "stack", note, action("Keep note") {
+          div(cls := "reflect", cls := tw"grid gap-2 border-0 border-t border-(--line) pt-4 pb-1", after, p(cls := tw"m-0 font-serif text-lg italic", moment.prompt.getOrElse(prompt)),
+            moment.note.fold(div(cls := tw"grid gap-3", note, action("Keep note") {
               if note.ref.value.trim.isEmpty then error.set("Write a few words first.")
               else state.now().foreach(now => change(now, Change.Note(moment.at, prompt, note.ref.value))(_ => ()))
-            }))(n => div(p(cls := "kept", n), Text.hint("Kept with this check-in.")))),
+            }))(n => div(p(cls := tw"m-0 whitespace-pre-wrap", n), Text.hint("Kept with this check-in.")))),
           suggested(s, Some(g), turn, to => result.set(Some(word -> to))).getOrElse(div(cls := "quote", "You can take a moment here.")).amend(after),
           primary("Done")(go(Tab.Now)).amend(after),
           Button.quiet("Undo check-in", after, disabled <-- busy.signal, onClick --> (_ =>
@@ -157,9 +158,9 @@ object Main:
         )
       case (None, _, _, _) =>
         div(
-          div(cls := "steps", span(cls := "filled"), span()),
+          steps(1),
           h1(Feelings.opening(seed)),
-          Text.muted(Feelings.nudge(seed)),
+          Text.muted(cls := tw"mt-2 mb-5", Feelings.nudge(seed)),
           div(cls := "choices", s.library.branches.zipWithIndex.map { (b, i) =>
             Button(cls := "choice", disabled <-- busy.signal,
               span(cls := "motif", aria.hidden := true, List("☼", "≈", "☾", "✳")(i)), span(Feelings.name(i, b.label, seed)),
@@ -171,26 +172,35 @@ object Main:
         val words = Feelings.sample(s.library, g, seed + turn * 104729, recent)
         val typed = input(typ := "text", maxLength := 22, placeholder := "Your word", aria.label := "Your word")
         div(
-          div(cls := "steps", span(cls := "filled"), span(cls := "filled")),
+          steps(2),
           h1(Feelings.narrower(seed + turn)),
-          Text.muted(Feelings.name(g, s.library.branches(g).label, seed) + " · Tap a word to save."),
+          Text.muted(cls := tw"mt-2 mb-5", Feelings.name(g, s.library.branches(g).label, seed) + " · Tap a word to save."),
           div(cls := "choices specific", words.map { word =>
             Button(cls := "choice", disabled <-- busy.signal, span(word), onClick --> (_ => save(g, word)))
           }),
-          if own then div(cls := "own-word", typed, primary("Save") {
+          if own then div(cls := "own-word link-row", cls := tw"mx-auto mb-2 max-w-md", typed, primary("Save") {
             val w = typed.ref.value.trim
             if w.isEmpty then error.set("Write a word first.") else save(g, w)
           }, onMountCallback(_ => typed.ref.focus()))
-          else div(cls := "word-tools",
+          else div(cls := tw"flex flex-wrap justify-center gap-x-4",
             Button.quiet("↻ Other words", onClick --> (_ => reroll.update(_ + 1))),
             Button.quiet("My own word", onClick --> (_ => naming.set(true)))),
           Button.quiet("Back", onClick --> (_ => group.set(None))),
         )
     })
 
+  /** Which of the two questions this is. */
+  private def steps(on: Int) =
+    div(cls := tw"mb-4 flex justify-center gap-1", aria.hidden := true, List(1, 2).map(i =>
+      span(cls := tw"h-1 w-8 rounded-full", cls := (if i <= on then tw"bg-(--accent)" else tw"bg-(--line)"))))
+
+  /** Something, and what to do with it at the far end. */
+  private def between(mods: Modifier[HtmlElement]*) =
+    div(cls := tw"flex flex-wrap items-center justify-between gap-1", mods)
+
   private def source(s: State, c: Highlight) =
     val label = c.document.flatMap(id => s.documents.find(_.id == id)).fold("My note")(_.name)
-    span(cls := "origin", role := "img", title := label, aria.label := label, if c.document.isDefined then "■" else "●")
+    span(cls := tw"text-sm text-(--accent)", role := "img", title := label, aria.label := label, if c.document.isDefined then "■" else "●")
 
   private def quote(s: State, c: Highlight) =
     div(cls := "quote", source(s, c), div(c.text))
@@ -205,7 +215,7 @@ object Main:
     }
 
   private def dailyCard(s: State) =
-    Card(cls := "daily", div(cls := "between", strong("Have a moment?"),
+    Card(cls := "daily", between(strong("Have a moment?"),
       Button.quiet("Dismiss", onClick --> (_ => daily.set(false)))),
       s.library.suggest(None, (js.Date.now() / 86400000).toInt).map(c => quote(s, c)).getOrElse(Text.hint("Time for your daily check-in.")),
       action("Check in now")(go(Tab.Now)))
@@ -213,17 +223,17 @@ object Main:
   private def history(s: State) = div(h1("History"),
     if s.moments.isEmpty then Text.muted("Your saved check-ins will appear here.")
     else div(s.moments.map { m =>
-      Card(div(cls := "between", strong(m.word),
+      Card(between(strong(m.word),
         remove("Remove this check-in?")(change(s, Change.Forget(m.at))(_ => ()))),
         Text.hint(m.group + " · " + new js.Date(m.at.toDouble).toLocaleString()),
-        m.note.map(n => div(cls := "history-note", m.prompt.map(q => Text.hint(q)), p(n))))
+        m.note.map(n => div(cls := tw"mt-2 border-0 border-l-3 border-(--line) pl-3", m.prompt.map(q => Text.hint(q)), p(cls := tw"m-0 whitespace-pre-wrap", n))))
     }))
 
   private def cards(s: State) = div(h1("Cards"),
     Text.muted("● My note　 ■ From a document"),
     Actions(primary("Write a card")(editCard(s))),
     s.library.cards.zipWithIndex.map { (c, index) =>
-      Card(div(source(s, c), " ", c.text), div(cls := "between",
+      Card(div(source(s, c), " ", c.text), between(
         Text.hint(c.group.fold("Any feeling")(i => s.library.branches(i).label)),
         Button.quiet("Edit", onClick --> (_ => editCard(s, Some(index)))),
         remove("Remove this card?")(saveLibrary(s, s.library.copy(cards = s.library.cards.patch(index, Nil, 1))))))
@@ -275,12 +285,12 @@ object Main:
       })
 
   private def highlights(s: State, d: Document, excerpts: List[String]): Unit =
-    val choices = excerpts.map(t => action(t)(editCard(s, doc = Some(d), passage = t)))
+    val choices = excerpts.map(t => button(typ := "button", cls := "card", disabled <-- busy.signal, t, onClick --> (_ => editCard(s, doc = Some(d), passage = t))))
     open("Choose a highlight",
       Text.hint(if choices.isEmpty then "No short passages found. You can enter one yourself."
         else "From the first ten pages. Only the cards you save will appear."),
       action("Enter a passage")(editCard(s, doc = Some(d))),
-      div(cls := "stack excerpts", choices))
+      div(choices))
 
   private lazy val settings: Settings = Settings()(
     child.maybe <-- state.signal.map(_.map { s =>
@@ -290,11 +300,11 @@ object Main:
           action("Reminder time")(reminder(s))),
         Settings.section("Friends",
           s.library.friends.zipWithIndex.map { (f, i) =>
-            div(cls := "between", Button.quiet(f.name, onClick --> (_ => friend(s, Some(i)))),
+            between(Button.quiet(f.name, onClick --> (_ => friend(s, Some(i)))),
               remove("Remove this friend?")(saveLibrary(s, s.library.copy(friends = s.library.friends.patch(i, Nil, 1)))))
           }, action("Add a friend")(friend(s))),
         Settings.section("Feeling words",
-          div(cls := "word-groups", s.library.branches.zipWithIndex.map((b, i) => action(b.label)(words(s, b, i))))),
+          div(cls := "word-groups", cls := tw"grid grid-cols-2 gap-3", s.library.branches.zipWithIndex.map((b, i) => action(b.label)(words(s, b, i))))),
         Settings.section("Account", Actions(SignOut.link(cls := "button", "Sign out"))),
         messages,
       )
