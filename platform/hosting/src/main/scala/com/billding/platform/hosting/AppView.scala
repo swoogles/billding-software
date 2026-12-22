@@ -20,13 +20,15 @@ object AppView:
     * `/agentview.js` (the app's `agentview/`, which talks to the AI app through platform/client's
     * `AgentHost`). Everything is by absolute URL: a host may block `<base>`, which would leave the
     * view blank (Claude on Android did). `data` reaches the script as `AgentHost.data(name)`; the
-    * app's URL always does.
+    * app's URL always does. `theme` is "light" for an app without a dark look, as its own page says.
+    * A stylesheet must be one of the app's `publicPaths`: the view has no sign-in cookie.
     */
-  def page(base: String, title: String, stylesheets: List[String], css: String = "", data: Map[String, String] = Map.empty): String =
+  def page(base: String, title: String, stylesheets: List[String], css: String = "", data: Map[String, String] = Map.empty, theme: String = ""): String =
     val links  = stylesheets.map(s => s"""<link rel="stylesheet" href="$base$s">""").mkString("\n")
     val values = (data + ("app-url" -> base)).map((k, v) => s"""data-$k="${Html.escape(v)}"""").mkString(" ")
+    val look   = if theme.isEmpty then "" else s""" data-theme="$theme""""
     s"""<!doctype html>
-       |<html lang="en">
+       |<html lang="en"$look>
        |<head>
        |<meta charset="utf-8">
        |<meta name="viewport" content="width=device-width, initial-scale=1">

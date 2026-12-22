@@ -46,7 +46,7 @@ object OpenSpacesApp extends HostedApp {
   override val servesMcp      = true
   // The schedule view (mcp/ScheduleApp) runs inside the AI assistant, with no cookie of ours:
   // its script and styles are public, and its live socket only answers a ticket from live_ticket.
-  override val publicPaths    = Set("/agentview.js", "/app.css", "/discussions")
+  override val publicPaths    = Set("/agentview.js", "/discussions") ++ mcp.ScheduleApp.stylesheets
   // Anyone signed in may look; a central grant (auth.<domain>/admin) lets them take part, and
   // site admins run the event. Someone without a grant asks for one by using the app.
   override val grantGives     = "Lets them propose, vote and sign up; without it they can only look"

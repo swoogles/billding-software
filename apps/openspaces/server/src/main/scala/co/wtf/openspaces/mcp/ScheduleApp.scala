@@ -18,7 +18,7 @@ import java.time.format.DateTimeFormatter
   * - `show_schedule` is the tool the model calls. Its text result is a compact Markdown schedule
   *   with a link to the web app: what the model reads, and all a host that doesn't render views shows.
   * - `ui://openspaces/schedule` is the view: a small HTML page that loads the web app's own
-  *   `app.css` and `agentview.js` from `baseUrl`, so it renders with the same components.
+  *   stylesheets and `agentview.js` from `baseUrl`, so it renders with the same components.
   * - `schedule_state` is app-only (hidden from the model): the view calls it through the host for
   *   the full [[ScheduleSnapshot]], encoded with the WebSocket's codecs.
   *
@@ -44,9 +44,9 @@ final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
       prefersBorder = Some(true),
     )
 
-  /** The view, with the web app's stylesheet. */
+  /** The view, with the web app's stylesheets. */
   val html: String =
-    AppView.page(base, "OpenSpaces schedule", List("/app.css"), data = Map("prefix" -> toolPrefix), css =
+    AppView.page(base, "OpenSpaces schedule", ScheduleApp.stylesheets, data = Map("prefix" -> toolPrefix), theme = "light", css =
       """  .AgentView-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; }
         |  .AgentView-title { font-weight: 700; font-size: 1.1rem; }
         |  .AgentView-open { white-space: nowrap; }
@@ -111,6 +111,9 @@ final class ScheduleApp(baseUrl: String, toolPrefix: String = ""):
     )
 
 object ScheduleApp:
+  /** What the view links to: the shared look, then the app's. */
+  val stylesheets = List("/platform.css", "/app.css")
+
   /** What `live_ticket` returns: the ticket and the socket to present it on. */
   case class LiveTicket(ticket: String, url: String) derives JsonCodec
 

@@ -187,11 +187,13 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
             view
           }
           rendered <- ZIO.attemptBlocking(frame.locator(".AgentView").innerText())
+          boxed <- ZIO.attemptBlocking(frame.locator(".TopicCard").first().evaluate("e => getComputedStyle(e).borderTopStyle").toString)
           calls <- ZIO.attemptBlocking(page.evaluate("window.hostLog.filter(m => m === 'tools/call').length").toString)
           log <- ZIO.attemptBlocking(page.evaluate("window.hostLog.join(',')").toString)
           _ <- ZIO.attemptBlocking(page.screenshot(new Page.ScreenshotOptions().setPath(java.nio.file.Paths.get("target/agentview-e2e.png")).setFullPage(true)))
         yield assertTrue(
           rendered.contains("OpenSpaces schedule"),
+          boxed == "solid", // styled: the shared stylesheet reached it
           rendered.contains(DiscussionState.exampleWithDiscussions.data.values.filter(_.roomSlot.isDefined).head.topic.unwrap),
           log.startsWith("ui/initialize,ui/notifications/initialized,"), // nothing before the handshake
           calls == "2", // schedule_state, then live_ticket

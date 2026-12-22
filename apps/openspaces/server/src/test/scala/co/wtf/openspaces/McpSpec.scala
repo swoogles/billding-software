@@ -139,7 +139,9 @@ object McpSpec extends ZIOSpecDefault:
           // Named absolutely: some hosts (Claude on Android) block <base>, and relative URLs then
           // resolve against the sandbox's origin.
           html.contains("<script src=\"https://openspaces.test/agentview.js\"></script>"),
+          html.contains("href=\"https://openspaces.test/platform.css\""), // the cards and pills
           html.contains("href=\"https://openspaces.test/app.css\""),
+          mcp.ScheduleApp.stylesheets.forall(OpenSpacesApp.publicPaths.contains), // it has no sign-in cookie
           html.contains("data-app-url=\"https://openspaces.test\""),
           domains.contains(Json.Str("https://openspaces.test")),
           item.flatMap(i => field(i, "_meta", "ui", "csp", "connectDomains")).contains(Json.Arr(Json.Str("wss://openspaces.test"))),
