@@ -1,14 +1,15 @@
 package com.billding.help
 
+import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
+import com.billding.platform.db.Pg.given
 import com.billding.platform.hosting.{Refused, Requests}
 import com.billding.platform.push.{Vault, WebPush}
 import java.nio.charset.StandardCharsets.UTF_8
-import java.sql.{Connection, PreparedStatement, Timestamp}
 import java.time.{Instant, LocalTime, ZoneId}
 import java.util.{Base64, UUID}
 import javax.sql.DataSource
-import scala.util.{Try, Using}
+import scala.util.Try
 import zio.*
 import zio.http.Status
 import zio.json.*
@@ -23,12 +24,6 @@ object Store:
     val first = today.atTime(time).atZone(zone).toInstant
     if first.isAfter(now) then first else today.plusDays(1).atTime(time).atZone(zone).toInstant
 
-  def statement[A](c: Connection, sql: String, args: Any*)(run: PreparedStatement => A): A =
-    Using.resource(c.prepareStatement(sql)) { p =>
-      args.zipWithIndex.foreach((a, i) => p.setObject(i + 1, a))
-      run(p)
-    }
-
 final class Store(ds: DataSource, vault: Vault):
   import Store.*
   private val db = Sql(ds, "help")
@@ -40,34 +35,31 @@ final class Store(ds: DataSource, vault: Vault):
   private def decode(owner: String, bytes: Array[Byte]) =
     new String(vault.open("profile:" + owner, bytes), UTF_8).fromJson[State].toOption.get
 
-  private def read(c: Connection, owner: String): Option[State] =
-    statement(c, "SELECT content FROM people WHERE owner=? FOR UPDATE", owner) { p =>
-      val rs = p.executeQuery()
-      Option.when(rs.next())(decode(owner, rs.getBytes(1)))
-    }
+  private def read(owner: String)(using DbCon): Option[State] =
+    sql"SELECT content FROM people WHERE owner = $owner FOR UPDATE".query[Array[Byte]].run().headOption.map(decode(owner, _))
 
-  def load(owner: String): Task[State] = db.tx("load") { c =>
-    read(c, owner).getOrElse {
+  def load(owner: String): Task[State] = db.transact("load") {
+    read(owner).getOrElse {
       val rev = UUID.randomUUID()
-      statement(c, "INSERT INTO people(owner,revision,content) VALUES(?,?,?) ON CONFLICT DO NOTHING",
-        owner, rev, encode(owner, State(rev.toString)))(_.executeUpdate())
-      read(c, owner).get
+      sql"INSERT INTO people (owner, revision, content) VALUES ($owner, $rev, ${encode(owner, State(rev.toString))}) ON CONFLICT DO NOTHING"
+        .update.run()
+      read(owner).get
     }
   }
 
   // The revision also prevents a tab left open through an account change from copying data across.
-  private def update(owner: String, revision: String)(f: (Connection, State) => State): Task[State] =
-    db.tx("update") { c =>
-      val old = read(c, owner).filter(_.revision == revision)
+  private def update(owner: String, revision: String)(f: DbCon ?=> State => State): Task[State] =
+    db.transact("update") {
+      val old = read(owner).filter(_.revision == revision)
         .getOrElse(reject("Your copy has changed. Reload before trying again.", Status.Conflict))
       val rev = UUID.randomUUID()
-      val state = f(c, old).copy(revision = rev.toString)
-      statement(c, "UPDATE people SET revision=?,content=? WHERE owner=?", rev, encode(owner, state), owner)(_.executeUpdate())
+      val state = f(old).copy(revision = rev.toString)
+      sql"UPDATE people SET revision = $rev, content = ${encode(owner, state)} WHERE owner = $owner".update.run()
       state
     }
 
   def change(owner: String, revision: String, change: Change, now: Instant): Task[State] =
-    update(owner, revision) { (c, old) =>
+    update(owner, revision) { old =>
       change match
         case Change.Edit(lib) =>
           if !lib.valid(old.documents) then reject("Check the names, phone numbers and card lengths. Each group needs four different words.")
@@ -89,61 +81,48 @@ final class Store(ds: DataSource, vault: Vault):
             if m.at == at then m.copy(prompt = text.map(_ => prompt.trim), note = text) else m))
         case Change.RemoveDocument(id) =>
           if !old.documents.exists(_.id == id) then reject("Document not found.", Status.NotFound)
-          statement(c, "DELETE FROM documents WHERE owner=? AND id=?", owner, UUID.fromString(id))(_.executeUpdate())
+          sql"DELETE FROM documents WHERE owner = $owner AND id = ${UUID.fromString(id)}".update.run()
           old.copy(documents = old.documents.filterNot(_.id == id),
             library = old.library.copy(cards = old.library.cards.filterNot(_.document.contains(id))))
         case Change.Daily(schedule) =>
           val reminder = schedule.map(s => Reminder(s.time, s.zone, s.endpoint.isDefined))
           val due = reminder.map { r =>
             if !r.time.matches("[0-9]{2}:[0-9]{2}") then reject("Choose a time.")
-            Try(Timestamp.from(next(now, r))).getOrElse(reject("Check your time and time zone."))
+            Try(next(now, r)).getOrElse(reject("Check your time and time zone."))
           }
           val endpoint = schedule.flatMap(_.endpoint).map { url =>
             if !WebPush.valid(url) then reject("This notification provider isn’t supported.")
             vault.seal("push:" + owner, url.getBytes(UTF_8))
           }
-          statement(c, "UPDATE people SET next_prompt=?,endpoint=? WHERE owner=?", due.orNull, endpoint.orNull, owner)(_.executeUpdate())
+          sql"UPDATE people SET next_prompt = $due, endpoint = $endpoint WHERE owner = $owner".update.run()
           old.copy(reminder = reminder)
     }
 
   def upload(owner: String, revision: String, doc: Document, bytes: Array[Byte]): Task[State] =
-    update(owner, revision) { (c, old) =>
+    update(owner, revision) { old =>
       if old.documents.size >= 50 then reject("Remove a document before adding another.")
-      statement(c, "INSERT INTO documents(owner,id,content) VALUES(?,?,?)",
-        owner, UUID.fromString(doc.id), vault.seal(s"pdf:$owner:${doc.id}", bytes))(_.executeUpdate())
+      sql"""INSERT INTO documents (owner, id, content)
+            VALUES ($owner, ${UUID.fromString(doc.id)}, ${vault.seal(s"pdf:$owner:${doc.id}", bytes)})""".update.run()
       old.copy(documents = doc :: old.documents)
     }
 
-  def document(owner: String, id: UUID): Task[Option[Array[Byte]]] = db("document") { c =>
-    statement(c, "SELECT content FROM documents WHERE owner=? AND id=?", owner, id) { p =>
-      val rs = p.executeQuery()
-      Option.when(rs.next())(vault.open(s"pdf:$owner:$id", rs.getBytes(1)))
-    }
+  def document(owner: String, id: UUID): Task[Option[Array[Byte]]] = db.connect("document") {
+    sql"SELECT content FROM documents WHERE owner = $owner AND id = $id".query[Array[Byte]].run().headOption
+      .map(vault.open(s"pdf:$owner:$id", _))
   }
 
   /** Claim before sending. Skip stale prompts after downtime and never send a backlog. */
-  def due(now: Instant): Task[List[Due]] = db.tx("due") { c =>
-    statement(c, "SELECT owner,content,endpoint,next_prompt FROM people WHERE next_prompt<=? FOR UPDATE SKIP LOCKED",
-      Timestamp.from(now)) { p =>
-      val rs = p.executeQuery()
-      val result = List.newBuilder[Due]
-      while rs.next() do
-        val owner = rs.getString(1)
-        val r = decode(owner, rs.getBytes(2)).reminder.get
-        val due = rs.getTimestamp(4).toInstant
+  def due(now: Instant): Task[List[Due]] = db.transact("due") {
+    sql"SELECT owner, content, endpoint, next_prompt FROM people WHERE next_prompt <= $now FOR UPDATE SKIP LOCKED"
+      .query[(String, Array[Byte], Option[Array[Byte]], Instant)].run().toList.flatMap { (owner, content, endpoint, due) =>
+        val r = decode(owner, content).reminder.get
         val tomorrow = due.atZone(ZoneId.of(r.zone)).toLocalDate.plusDays(1).atStartOfDay(ZoneId.of(r.zone)).toInstant
         val after = if tomorrow.isAfter(now) then tomorrow.minusMillis(1) else now
-        statement(c, "UPDATE people SET next_prompt=? WHERE owner=?", Timestamp.from(next(after, r)), owner)(_.executeUpdate())
-        if due.isAfter(now.minusSeconds(600)) then
-          result += Due(owner, Option(rs.getBytes(3)).map(b => new String(vault.open("push:" + owner, b), UTF_8)))
-      result.result()
-    }
+        sql"UPDATE people SET next_prompt = ${next(after, r)} WHERE owner = $owner".update.run()
+        Option.when(due.isAfter(now.minusSeconds(600)))(Due(owner, endpoint.map(b => new String(vault.open("push:" + owner, b), UTF_8))))
+      }
   }
 
-  def earliest: Task[Option[Instant]] = db("next") { c =>
-    statement(c, "SELECT min(next_prompt) FROM people") { p =>
-      val rs = p.executeQuery()
-      rs.next()
-      Option(rs.getTimestamp(1)).map(_.toInstant)
-    }
+  def earliest: Task[Option[Instant]] = db.connect("next") {
+    sql"SELECT min(next_prompt) FROM people".query[Option[Instant]].run().head
   }
