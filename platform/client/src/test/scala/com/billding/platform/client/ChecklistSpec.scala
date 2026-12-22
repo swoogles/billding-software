@@ -19,6 +19,14 @@ object ChecklistSpec extends ZIOSpecDefault:
         folded.map(_.folded.map(_.id)) == List(List(2)),
       )
     },
+    test("ticked rows at the end leave their groups for one last group, and a group left empty goes") {
+      val dairy = Group(Some("Dairy"), List(Row(4, "Milk", checked = true)))
+      assertTrue(
+        arrange(List(dairy, produce), Ticked.AtEnd("Done")).map(g => (g.heading, g.open.map(_.id))) ==
+          List((Some("Produce"), List(1, 3)), (Some("Done"), List(4, 2))),
+        arrange(List(Group(Some("Bakery"), List(Row(5, "Bread")))), Ticked.AtEnd("Done")).map(_.heading) == List(Some("Bakery")),
+      )
+    },
     test("a group with nothing in it isn't shown, but one with everything ticked is") {
       val allDone = Group(None, List(Row("a", "Milk", checked = true)))
       assertTrue(

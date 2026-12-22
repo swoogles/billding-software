@@ -84,11 +84,13 @@ object Checklist:
       else if shown > 0 then Some(Way.Right)
       else Some(Way.Left)
 
-  /** Where ticked rows go: they stay where they are, or fold away under "Completed (n)" at the
-    * end of their group.
+  /** Where ticked rows go: they stay where they are, fold away under "Completed (n)" at the end
+    * of their group, or leave their groups for one group of their own at the very end, headed
+    * `heading` (keep that distinct from the groups' own headings).
     */
   enum Ticked:
     case InPlace, Folded
+    case AtEnd(heading: String)
 
   /** What's drawn for a group: the rows still to do, and those folded away (always empty when
     * ticked rows stay in place). Empty groups are left out.
@@ -96,13 +98,17 @@ object Checklist:
   final case class Shown[Id](heading: Option[String], open: List[Row[Id]], folded: List[Row[Id]])
 
   def arrange[Id](groups: List[Group[Id]], ticked: Ticked): List[Shown[Id]] =
-    groups.filter(_.rows.nonEmpty).map { g =>
-      ticked match
-        case Ticked.InPlace => Shown(g.heading, g.rows, Nil)
-        case Ticked.Folded =>
+    val some = groups.filter(_.rows.nonEmpty)
+    ticked match
+      case Ticked.InPlace => some.map(g => Shown(g.heading, g.rows, Nil))
+      case Ticked.Folded =>
+        some.map { g =>
           val (done, open) = g.rows.partition(_.checked)
           Shown(g.heading, open, done)
-    }
+        }
+      case Ticked.AtEnd(heading) =>
+        val open = some.map(g => Shown(g.heading, g.rows.filterNot(_.checked), Nil))
+        (open :+ Shown(Some(heading), some.flatMap(_.rows.filter(_.checked)), Nil)).filter(_.open.nonEmpty)
 
   /** `openLabel` names the "⋯" for screen readers, before the row's name ("Edit: Milk").
     * `foldedLabel` names the folded rows ("Completed (2)"). A group headed "" shows no heading.

@@ -54,7 +54,10 @@ object ListE2eSpec extends ZIOSpecDefault:
 
               page.locator(".checklist-row", new Page.LocatorOptions().setHasText("milk")).locator("input").click()
               page.getByText("milk checked off").waitFor()
+              // Checked off: out of its section (which goes, being empty) and into Done at the bottom.
               page.locator(".checklist-row--checked").waitFor()
+              val afterCheck = page.locator(".checklist-group h2").allTextContents()
+              val inDone     = page.locator(".checklist-group").last().locator(".checklist-name").allTextContents()
               page.getByText("Start shopping").click()
               page.getByLabel("Another store").fill("Clark's Market")
               page.getByText("Go", new Page.GetByTextOptions().setExact(true)).click()
@@ -80,6 +83,8 @@ object ListE2eSpec extends ZIOSpecDefault:
                 title == "Groceries", pickers == 0,
                 flourRows == 1,
                 headings.toArray.toList == List("Produce", "Dairy & Eggs", "Pantry"),
+                afterCheck.toArray.toList == List("Produce", "Pantry", "Done"),
+                inDone.toArray.toList == List("milk"),
               )
             }
           }
@@ -175,9 +180,9 @@ object ListE2eSpec extends ZIOSpecDefault:
               shot(page, "m6-1-aisle-prompt.png")
               page.locator(".ask-input").fill("7")
               page.locator(".ask-input").press("Enter")
-              page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Aisle 7")).waitFor()
+              // Checked off, so it's in Done, saying its aisle; next trip it's listed under it.
+              row("crushed tomatoes").getByText("Aisle 7").waitFor()
               page.locator(".ask-bar").waitFor(gone)
-              val underAisle = page.locator(".checklist-group", new Page.LocatorOptions().setHasText("Aisle 7")).locator(".checklist-name").allTextContents()
               val headings   = page.locator(".checklist-group h2").allTextContents()
               page.locator(".undo-bar").waitFor(gone.setTimeout(10000))
               shot(page, "m6-2-aisle-sorted.png")
@@ -202,6 +207,7 @@ object ListE2eSpec extends ZIOSpecDefault:
               page.locator(".sheet--open").getByText("Clark's Market", new Locator.GetByTextOptions().setExact(true)).click()
               page.getByText("At Clark's Market").waitFor()
               page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Aisle 7")).waitFor()
+              val underAisle = page.locator(".checklist-group", new Page.LocatorOptions().setHasText("Aisle 7")).locator(".checklist-name").allTextContents()
               page.waitForTimeout(500)
               row("bananas").locator("input").click()
               row("crushed tomatoes").locator("input").click()
@@ -212,7 +218,7 @@ object ListE2eSpec extends ZIOSpecDefault:
                 askedLater == 0,
                 numeric == "numeric",
                 underAisle.toArray.toList == List("crushed tomatoes"),
-                headings.toArray.toList == List("Produce", "Bakery", "Dairy & Eggs", "Aisle 7"),
+                headings.toArray.toList == List("Bakery", "Dairy & Eggs", "Done"),
                 sheetAisle == "7",
               )
             }
@@ -521,7 +527,12 @@ object ListE2eSpec extends ZIOSpecDefault:
               val giftPath  = page.evaluate("location.pathname").toString
               val people    = page.locator(".checklist-group h2").allTextContents().toArray.toList
               val benGifts  = page.locator(".checklist-group", new Page.LocatorOptions().setHasText("Ben")).locator(".checklist-name").allTextContents().toArray.toList
+              row("scarf").locator("input").click()
+              row("scarf").getByText("Ana").waitFor() // in Done, still saying who it's for
+              val peopleLeft = page.locator(".checklist-group h2").allTextContents().toArray.toList
               shot(page, "p6-4-gifts.png")
+              row("scarf").locator("input").click()
+              page.locator(".checklist-group h2", new Page.LocatorOptions().setHasText("Ana")).waitFor()
               page.getByLabel("Back to lists").click()
 
               // A to-do list: done ones fold under Done.
@@ -554,7 +565,7 @@ object ListE2eSpec extends ZIOSpecDefault:
               assertTrue(
                 eggsChecked == 0,
                 giftPath.startsWith("/lists/"),
-                people == List("Ana", "Ben"), benGifts == List("lego", "books"),
+                people == List("Ana", "Ben"), peopleLeft == List("Ben", "Done"), benGifts == List("lego", "books"),
                 cards == List("Groceries", "Christmas", "Weekend"),
               )
             }

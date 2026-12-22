@@ -86,7 +86,7 @@ final class ListStore(ds: DataSource):
     val byName   = Ordering.by[ItemRow, (String, Long)](i => (i.name.toLowerCase, i.created.toEpochMilli))
     val drawn    = items.sorted(using byName).map { i =>
       val aisle = locked.get(i.key)
-      row(i, parts.getOrElse(i.id, Nil), me, aisle, aisleInDetail = !shopping, ask = shopping && aisle.isEmpty && !skipped(i.key))
+      row(i, parts.getOrElse(i.id, Nil), me, aisle, aisleInDetail = !shopping || i.checked, ask = shopping && aisle.isEmpty && !skipped(i.key))
     }
     ListView(
       list = list.copy(open = items.count(!_.checked)),
@@ -133,7 +133,7 @@ final class ListStore(ds: DataSource):
     val recipes = parts.flatMap(p => p.recipeId.zip(p.recipeTitle)).distinctBy(_._1).map(RecipeRef(_, _))
     val adders  = (i.addedBy :: parts.filter(_.source == "manual").flatMap(_.addedBy)).distinct
     val others  = adders.filterNot(_.equalsIgnoreCase(me)).map(EmailAddress.firstName)
-    // Under its "Aisle N" heading during a trip the aisle goes without saying.
+    // Under its "Aisle N" heading during a trip the aisle goes without saying (checked ones leave it for Done).
     val where   = aisle.filter(_ => aisleInDetail).map(n => s"Aisle $n").toList
     val detail  = Phrase.dotted(amount :: where ++ sources ++ others*)
     Row(i.id, i.name, amount, detail, sources, EmailAddress.firstName(i.addedBy), i.note, i.section, i.checked, recipes, aisle, ask)

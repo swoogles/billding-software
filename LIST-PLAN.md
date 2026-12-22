@@ -126,7 +126,7 @@ Each of these gets tests and a README entry, and nothing in it is specific to Li
 10. **Trips.**
     - "Start shopping" picks the store from a `Sheet` of `Pill`s, which you can add to. (Phase 2 #7
       adds picking the nearest saved store automatically.)
-    - Checked items stay crossed out during the trip.
+    - Checked items move, crossed out, to one "Done" group at the bottom (no sections in it).
     - "Done shopping" moves them into history with the store and time, and feeds the store order.
 11. **Claude tools.** Add `list_get_items` and `list_add_items` using the `AppTool` pattern. Change
     `feasts_prepare_groceries` so it adds straight to Groceries (only when the user asks for that),

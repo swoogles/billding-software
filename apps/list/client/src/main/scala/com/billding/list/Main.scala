@@ -623,8 +623,9 @@ object Main:
       ),
     )
 
-  /** The rows in the list's own look: swipe right to tick (or untick), left to remove; to-dos
-    * fold their done ones away; the button under them ends a trip, readies a packing list for
+  /** The rows in the list's own look: swipe right to tick (or untick), left to remove; ticked
+    * rows leave their sections for one plain "Done" group at the bottom (folded away on a to-do
+    * list; a gift there still says who it's for); the button under them ends a trip, readies a packing list for
     * the next one, or clears what's checked.
     */
   private def body: HtmlElement =
@@ -638,13 +639,14 @@ object Main:
       )),
       child <-- kind.map(k =>
         Checklist[String](
-          groups = view.map(_.fold(Nil)(_.sections.map(s => Checklist.Group(Some(s.name), s.rows.map(r =>
-            Checklist.Row(r.id, r.name, detail = Option.when(r.detail.nonEmpty || r.note.nonEmpty)(Phrase.dotted(r.detail, r.note)), checked = r.checked)
-          ))))),
+          groups = view.map(_.fold(Nil)(_.sections.map(s => Checklist.Group(Some(s.name), s.rows.map { r =>
+            val who = if k == Kind.Gifts && r.checked && s.name != Anyone then s.name else ""
+            Checklist.Row(r.id, r.name, detail = Some(Phrase.dotted(who, r.detail, r.note)).filter(_.nonEmpty), checked = r.checked)
+          })))),
           onToggle = toggle,
           onOpen = Some(open),
           openLabel = "Edit",
-          ticked = if k == Kind.Todo then Checklist.Ticked.Folded else Checklist.Ticked.InPlace,
+          ticked = if k == Kind.Todo then Checklist.Ticked.Folded else Checklist.Ticked.AtEnd("Done"),
           foldedLabel = "Done",
           swipeRight = Some(Checklist.Swipe.tick),
           swipeLeft = Some(Checklist.Swipe.remove(remove)),
