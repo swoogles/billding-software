@@ -2,6 +2,7 @@ package com.billding.school
 
 import com.billding.platform.text.*
 import com.billding.platform.client.*
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -77,37 +78,38 @@ object Main:
     div(
       if runningOut then
         div(
-          cls := "banner",
+          cls := "note", cls := tw"mt-2 mb-4",
           strong(s"${Schedule.monthName(nextMonth)}'s menu isn't in yet."),
-          p("Open the school's menu page, then share the CBCS menu to this app, or copy its link and paste it below."),
+          p(cls := tw"mt-1 mb-3 text-sm", "Open the school's menu page, then share the CBCS menu to this app, or copy its link and paste it below."),
           a(href := l.menuPage, target := "_blank", rel := "noreferrer", cls := "button", "Open the menu page"),
         )
       else emptyNode,
-      dailyNote.fold(emptyNode)(n => p(cls := "daily muted", n)),
+      dailyNote.fold(emptyNode)(n => Text.hint(n)),
       if rows.isEmpty then Text.muted("No lunches to show yet.")
       else
         ul(
-          cls := "days",
+          cls := "list",
           rows.map {
-            case Schedule.Week(label) => li(cls := "week", label)
+            case Schedule.Week(label) => li(h2(label))
             case Schedule.NoSchool(text, note) =>
-              li(cls := "off", text, note.fold(emptyNode)(n => span(cls := "muted", s" · $n")))
+              li(cls := "hint", cls := tw"my-4! rounded-xl border border-dashed border-(--line) px-3 py-2", text, note.fold(emptyNode)(n => span(cls := "muted", s" · $n")))
             case Schedule.SchoolDay(day, label, tag) =>
               li(
-                cls := "day",
-                cls("today") := tag.contains("Today"),
+                cls := "card", cls := tw"mb-1! p-0!",
+                cls(tw"border-(--accent)! [box-shadow:inset_4px_0_0_var(--accent)]") := tag.contains("Today"),
                 button(
                   typ := "button",
+                  cls := tw"grid w-full cursor-pointer grid-cols-[4.6rem_1fr_auto] items-baseline gap-2 border-0 bg-transparent p-3 text-left text-inherit [font:inherit]",
                   aria.expanded <-- open.signal.map(_.contains(day.date)),
                   onClick --> (_ => open.update(s => if s.contains(day.date) then s - day.date else s + day.date)),
-                  span(cls := "when", label, tag.fold(emptyNode)(t => span(cls := "tag", t))),
-                  span(cls := "food", day.items.mkString(", ")),
-                  if day.vegetarian then span(cls := "veg", title := "Vegetarian", "V") else emptyNode,
+                  span(cls := tw"flex flex-col font-bold tabular-nums", label, tag.fold(emptyNode)(t => span(cls := tw"text-xs tracking-wide text-(--accent) uppercase", t))),
+                  span(cls := tw"min-w-0", day.items.mkString(", ")),
+                  if day.vegetarian then Pill(cls := tw"border-(--veg)! text-(--veg)!", title := "Vegetarian", "V") else emptyNode,
                 ),
                 child.maybe <-- open.signal.map(s =>
                   Option.when(s.contains(day.date))(
                     div(
-                      cls := "more",
+                      cls := "hint", cls := tw"m-0! pr-3 pb-3 pl-[5.85rem]",
                       if day.allergens.isEmpty then span(cls := "muted", "No allergens listed")
                       else span("Allergens: ", day.allergens.mkString(", ")),
                       if day.vegetarian then span(" · Vegetarian") else emptyNode,
@@ -120,13 +122,13 @@ object Main:
         ),
       if l.menus.isEmpty then emptyNode
       else
-        p(cls := "sources muted", "Menus: ", l.menus.map(m => a(href := s"/menus/${m.month}/pdf", target := "_blank", Schedule.monthName(m.month))).flatMap(x => List(x, span(" · "))).dropRight(1)),
+        Text.hint(cls := tw"mt-5!", "Menus: ", l.menus.map(m => a(href := s"/menus/${m.month}/pdf", target := "_blank", Schedule.monthName(m.month))).flatMap(x => List(x, span(" · "))).dropRight(1)),
     )
 
   private def addMenuView: HtmlElement =
     div(
-      cls := "add",
-      label(forId := "menu-link", "Add a month's menu"),
+      cls := tw"mt-8 border-0 border-t border-(--line)",
+      label(cls := "field", forId := "menu-link", "Add a month's menu"),
       div(
         cls := "link-row",
         input(
@@ -142,10 +144,10 @@ object Main:
       child.maybe <-- result.signal.map(_.map {
         case Left(e) => Text.error(role := "alert", e)
         case Right(r) =>
-          div(
-            cls := "done", role := "status",
+          Card(
+            cls := tw"mt-3", role := "status",
             strong(s"Read ${Schedule.monthName(r.month)} ${r.month.take(4)}: ${r.schoolDays} school days, ${r.noSchoolDays} without school."),
-            if r.warnings.isEmpty then emptyNode else ul(r.warnings.map(w => li(w))),
+            if r.warnings.isEmpty then emptyNode else ul(cls := "muted", cls := tw"my-2 pl-5 text-sm", r.warnings.map(w => li(w))),
             a(href := s"/menus/${r.month}/pdf", target := "_blank", "Check it against the PDF"),
           )
       }),

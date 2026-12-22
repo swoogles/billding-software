@@ -2,6 +2,7 @@ package com.billding.trmnl
 
 import com.billding.platform.text.*
 import com.billding.platform.client.*
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -51,7 +52,7 @@ object Main:
       devices(s),
       Section("Screens")(
         Text.hint("Each one as the display will draw it. The display only looks for a new picture when it wakes, so “Show now” lands on its next wake."),
-        div(cls := "screens", Screen.values.toList.map(screenCard)),
+        div(cls := tw"grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-4", Screen.values.toList.map(screenCard)),
       ),
       messageSection(s.config),
       calendarSection(s),
@@ -62,7 +63,7 @@ object Main:
 
   private def pinned(c: Lineup): Modifier[HtmlElement] =
     c.pin.flatMap(pin => Screen.find(pin.screen).map(pin -> _)).map { (pin, screen) =>
-      Card(cls := "pinned",
+      Card(cls := "on",
         p(strong(s"Showing ${screen.title}"),
           span(" " + (if pin.once then "on the next wake only" else pin.until.fold("until you change it")(u => s"until ${Dates.time(Dates.ms(u))}")))),
         Actions(Button("Back to the rotation", onClick --> (_ => Http.delete[Lineup]("/api/show").foreach(changed)))),
@@ -79,11 +80,12 @@ object Main:
           Text.muted("No display has checked in yet."),
           Text.hint(s"When you set up the TRMNL's Wi-Fi, choose a custom server and enter ${s.publicUrl}. It will show a code to claim it with here."),
         )
-      else ul(cls := "devices", s.devices.map(d =>
+      else ul(cls := "list", s.devices.map(d =>
         li(
+          cls := tw"flex items-center justify-between gap-3 border-0 border-b border-(--line) py-3",
           div(
             strong(if d.claimed then s"TRMNL ${d.friendlyId}" else s"New display · code ${d.friendlyId}"),
-            Text.muted(List(
+            Text.hint(List(
               d.lastSeen.map(t => s"last woke ${new scala.scalajs.js.Date(t).toLocaleString()}"),
               d.showing.flatMap(Screen.find).map(sc => s"showing ${sc.title}"),
               battery(d),
@@ -103,9 +105,9 @@ object Main:
           else Button.primary("Claim", onClick --> (_ => claim(d.friendlyId))),
         )
       )),
-      form(cls := "row",
+      form(cls := tw"mt-3 flex flex-wrap items-center gap-2",
         onSubmit.preventDefault --> (_ => claim(code.now())),
-        input(typ := "text", placeholder := "Code on the display", maxLength := 6, autoCapitalize := "characters",
+        input(typ := "text", cls := tw"min-w-32 flex-1", placeholder := "Code on the display", maxLength := 6, autoCapitalize := "characters",
           controlled(value <-- code, onInput.mapToValue.map(_.toUpperCase) --> code)),
         button(typ := "submit", cls := "button", "Claim"),
       ),
@@ -131,13 +133,14 @@ object Main:
 
   private def screenCard(screen: Screen): HtmlElement =
     val mode = Var("once")
-    Card(cls := "screen",
-      img(cls := "preview", alt := s"${screen.title} as the display draws it", widthAttr := 800, heightAttr := 480,
+    Card(cls := tw"m-0!",
+      img(cls := tw"mb-2 block aspect-5/3 h-auto w-full rounded-lg border-6 border-[#2b2b2b] bg-white [image-rendering:pixelated]", alt := s"${screen.title} as the display draws it", widthAttr := 800, heightAttr := 480,
         src <-- bust.signal.map(n => s"/api/preview/${screen.id}.png?v=$n")),
       h3(screen.title),
       Text.muted(screen.blurb),
-      div(cls := "row",
+      div(cls := tw"flex flex-wrap items-center gap-2",
         select(
+          cls := tw"min-w-32 flex-1",
           controlled(value <-- mode, onChange.mapToValue --> mode),
           option(value := "once", "Next wake"),
           option(value := "hour", "For an hour"),
@@ -169,9 +172,9 @@ object Main:
           )
         case None =>
           div(
-            form(cls := "row",
+            form(cls := tw"flex flex-wrap items-center gap-2",
               onSubmit.preventDefault --> (_ => connectCalendar()),
-              input(typ := "url", placeholder := "Secret address in iCal format", autoComplete := "off",
+              input(typ := "url", cls := tw"min-w-32 flex-1", placeholder := "Secret address in iCal format", autoComplete := "off",
                 controlled(value <-- calUrl, onInput.mapToValue --> calUrl)),
               button(typ := "submit", cls := "button primary", disabled <-- linking.signal, "Connect"),
             ),
@@ -203,7 +206,7 @@ object Main:
         onSubmit.preventDefault --> (_ => sendMessage()),
         textArea(rows := 3, placeholder := "A note for the display", maxLength := Lineup.MaxMessage,
           controlled(value <-- message, onInput.mapToValue --> message)),
-        div(cls := "row",
+        div(cls := tw"flex flex-wrap items-center gap-2",
           FileButton(child.text <-- photo.signal.map(p => if p.isDefined then "Change photo" else "Add a photo"), "image/*")(
             _.headOption.foreach(choose)),
           child.maybe <-- photo.signal.map(_.map(_ => Button.quiet("Remove photo", onClick --> (_ => photo.set(None))))),
@@ -243,30 +246,30 @@ object Main:
 
     Section("Rotation")(
       Text.hint("The display takes the next screen allowed at that hour on each wake. With none allowed, it shows the family glance."),
-      ul(cls := "slots", c.playlist.zipWithIndex.map { (slot, i) =>
+      ul(cls := "list", c.playlist.zipWithIndex.map { (slot, i) =>
         val screen = Screen.find(slot.screen).get
-        li(cls := "slot",
-          div(cls := "slot-head",
+        li(cls := tw"border-0 border-b border-(--line) py-3",
+          div(cls := tw"flex items-center justify-between gap-2",
             Toggle(screen.title, Val(slot.on), on => update(i)(_.copy(on = on))),
-            span(cls := "order",
-              Button.quiet("↑", aria.label := s"Move ${screen.title} up", disabled := i == 0, onClick --> (_ => move(i, -1))),
-              Button.quiet("↓", aria.label := s"Move ${screen.title} down", disabled := i == c.playlist.size - 1, onClick --> (_ => move(i, 1))),
+            span(cls := tw"flex gap-1",
+              Button.quiet("↑", cls := tw"min-h-11 min-w-10 text-xl! no-underline!", aria.label := s"Move ${screen.title} up", disabled := i == 0, onClick --> (_ => move(i, -1))),
+              Button.quiet("↓", cls := tw"min-h-11 min-w-10 text-xl! no-underline!", aria.label := s"Move ${screen.title} down", disabled := i == c.playlist.size - 1, onClick --> (_ => move(i, 1))),
             ),
           ),
-          div(cls := "row hours",
+          div(cls := tw"my-2 flex items-center gap-2",
             span("From"),
-            select(value := slot.from.toString, onChange.mapToValue.map(_.toInt) --> (h => update(i)(_.copy(from = h))),
+            select(cls := tw"min-w-0 flex-1", value := slot.from.toString, onChange.mapToValue.map(_.toInt) --> (h => update(i)(_.copy(from = h))),
               hours.init.map(h => option(value := h.toString, selected := h == slot.from, hourName(h)))),
             span("to"),
-            select(value := slot.until.toString, onChange.mapToValue.map(_.toInt) --> (h => update(i)(_.copy(until = h))),
+            select(cls := tw"min-w-0 flex-1", value := slot.until.toString, onChange.mapToValue.map(_.toInt) --> (h => update(i)(_.copy(until = h))),
               hours.tail.map(h => option(value := h.toString, selected := h == slot.until, hourName(h)))),
           ),
-          div(cls := "days", Days.map((d, name) =>
-            button(typ := "button", cls := (if slot.days(d) then "day on" else "day"), aria.pressed := slot.days(d).toString, name,
+          div(cls := tw"flex gap-1", Days.map((d, name) =>
+            button(typ := "button", cls := "chip", cls := tw"size-9 justify-center p-0! font-semibold", aria.pressed := slot.days(d).toString, name,
               onClick --> (_ => update(i)(sl => sl.copy(days = if sl.days(d) then sl.days - d else sl.days + d)))))),
         )
       }),
-      missing.map(sc => Button(s"Add ${sc.title}", onClick --> (_ => save(c.copy(playlist = c.playlist :+ Slot(sc.id)))))),
+      missing.map(sc => Button(cls := tw"mt-3", s"Add ${sc.title}", onClick --> (_ => save(c.copy(playlist = c.playlist :+ Slot(sc.id)))))),
       Field("Wake every",
         select(onChange.mapToValue.map(_.toInt) --> (m => save(c.copy(refreshMinutes = m))),
           Lineup.RefreshChoices.map(m => option(value := m.toString, selected := m == c.refreshMinutes, if m < 60 then s"$m minutes" else s"${m / 60} hour${if m > 60 then "s" else ""}"))),

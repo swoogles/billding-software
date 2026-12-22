@@ -2,6 +2,7 @@ package com.billding.santa
 
 import com.billding.platform.text.*
 import com.billding.platform.client.*
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -59,7 +60,7 @@ object HomePage:
   private def exchange(email: String)(e: ExchangeView): HtmlElement =
     val (current, past) = e.draws.partition(_.season.forall(_.active))
     div(
-      cls := "exchange",
+      cls := tw"mb-6",
       h2(e.name),
       e.seasons.headOption.fold(emptyNode)(Seasons.bar),
       // A draw this person isn't in, under the address they signed in with: say so, rather than
@@ -74,7 +75,7 @@ object HomePage:
       current.map(d => drawCard(e, d)),
       child.maybe <-- boards.signal.map(_.get(e.id).map(Board.view)),
       if past.isEmpty then emptyNode
-      else detailsTag(cls := "past", summaryTag("Past years"), past.map(d => drawCard(e, d))),
+      else detailsTag(summaryTag(cls := "muted", cls := tw"my-3 cursor-pointer font-semibold", "Past years"), past.map(d => drawCard(e, d))),
     )
 
   private def drawCard(e: ExchangeView, d: MyDraw): HtmlElement =
@@ -87,10 +88,9 @@ object HomePage:
       h3(s"${d.year}", if d.budget.nonEmpty then span(cls := "muted", s" · up to ${d.budget}") else emptyNode),
       d.recipient.fold(emptyNode) { r =>
         div(
-          cls := "recipient",
-          p("You're Santa for ", strong(cls := "recipient-name", r.name), "."),
+          p("You're Santa for ", strong(cls := "recipient-name", cls := tw"text-lg", r.name), "."),
           r.wishes match
-            case Some(w) => div(p(cls := "label", s"${r.name}'s wish list"), div(cls := "wishes", Main.linked(w)))
+            case Some(w) => div(p(cls := tw"mt-2 mb-1 font-bold", s"${r.name}'s wish list"), div(cls := "wishes", cls := tw"rounded-lg border border-(--line) bg-(--bg) px-3 py-2 wrap-anywhere whitespace-pre-wrap", Main.linked(w)))
             case None    => p(cls := "pill waiting", s"${r.name} hasn't written a wish list yet. We'll email you when they do."),
           if !open then Text.muted(if d.bought then "You bought it." else "Not marked bought.")
           else Actions(Button(cls("primary") <-- bought.signal.map(!_),
@@ -115,7 +115,7 @@ object HomePage:
         )
       },
       if d.receiving && !open then
-        div(cls := "my-wishes", p(cls := "label", "Your wish list"), div(cls := "wishes", Main.linked(d.myWishes.filter(_.trim.nonEmpty).getOrElse("(none)"))))
+        div(cls := "my-wishes", cls := tw"mt-4 border-0 border-t border-(--line) pt-3", p(cls := tw"mt-2 mb-1 font-bold", "Your wish list"), div(cls := "wishes", cls := tw"rounded-lg border border-(--line) bg-(--bg) px-3 py-2 wrap-anywhere whitespace-pre-wrap", Main.linked(d.myWishes.filter(_.trim.nonEmpty).getOrElse("(none)"))))
       else if d.receiving then myWishes(d, notice)
       else emptyNode,
       notice.view,
@@ -152,22 +152,20 @@ object HomePage:
                 refreshBoards()
           }
     div(
-      cls := "my-wishes",
-      p(cls := "label", "Your wish list"),
+      cls := "my-wishes", cls := tw"mt-4 border-0 border-t border-(--line) pt-3",
+      p(cls := tw"mt-2 mb-1 font-bold", "Your wish list"),
       child <-- editing.signal.map {
         case false =>
           div(
-            cls := "wishes-view",
             child <-- saved.signal.map(w =>
               if w.trim.isEmpty then Text.muted("You haven't written one yet.")
-              else div(div(cls := "wishes", Main.linked(w)), Text.hint("This is what your Santa sees."))
+              else div(div(cls := "wishes", cls := tw"rounded-lg border border-(--line) bg-(--bg) px-3 py-2 wrap-anywhere whitespace-pre-wrap", Main.linked(w)), Text.hint("This is what your Santa sees."))
             ),
             Actions(Button(child.text <-- saved.signal.map(w => if w.trim.isEmpty then "Write my wish list" else "Edit"),
                 onClick --> { _ => draft.set(saved.now()); notice.clear(); editing.set(true) })),
           )
         case true =>
           div(
-            cls := "wishes-edit",
             Text.muted("Only your Santa sees this (and the organizer, who can fill it in for you). A few ideas, sizes, links: whatever helps."),
             textArea(idAttr := s"wishes-${d.id}", aria.label := "Your wish list", controlled(value <-- draft, onInput.mapToValue --> draft)),
             Actions(Button.primary(disabled <-- saving,
@@ -183,7 +181,7 @@ object HomePage:
     val budget = Var("")
     val notice = Notice()
     div(
-      cls := "start",
+      cls := tw"mt-8",
       h2("Start a gift exchange"),
       Field("Name", input(idAttr := "new-name", typ := "text", placeholder := "e.g. Cousins 2026", controlled(value <-- name, onInput.mapToValue --> name))),
       Field("Spending limit (optional)", input(idAttr := "new-budget", typ := "text", placeholder := "e.g. $50", controlled(value <-- budget, onInput.mapToValue --> budget))),
@@ -206,7 +204,7 @@ object Board:
     span(cls := (if done then "pill good" else "pill waiting"), if done then yes else no)
 
   def marks(p: PersonStatus): HtmlElement =
-    span(cls := "marks", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought"))
+    span(cls := tw"flex flex-wrap gap-1", mark(p.emailed, "Letter sent", "Letter waiting"), mark(p.hasWishes, "Wish list in", "No wish list"), mark(p.bought, "Bought", "Not bought"))
 
   /** Letter sent, wish list in, gift bought: nothing left for this person. */
   def finished(p: PersonStatus): Boolean = p.emailed && p.hasWishes && p.bought
@@ -215,10 +213,10 @@ object Board:
     val wishes = d.people.count(_.hasWishes)
     val bought = d.people.count(_.bought)
     div(
-      cls := "board",
-      h3(s"Everyone's progress, ${d.year}"),
+      cls := tw"mt-5",
+      h3(cls := tw"m-0 mb-1 text-base", s"Everyone's progress, ${d.year}"),
       Text.muted(s"$wishes of ${d.people.size} wish lists in · $bought of ${d.people.size} gifts bought. Nobody sees who has whom."),
-      ul(cls := "people", d.people.map(p => li(cls := "card person", cls("on") := finished(p), div(cls := "person-head", strong(p.name), marks(p))))),
+      ul(cls := "list", d.people.map(p => li(cls := "card person", cls("on") := finished(p), div(cls := tw"flex flex-wrap items-center justify-between gap-2", strong(p.name), marks(p))))),
     )
 
 /** A year's Secret Santa, from the draw to Christmas Day. */
@@ -233,11 +231,11 @@ object Seasons:
 
   def bar(s: Season): HtmlElement =
     if s.active then
-      div(cls := "season live", role := "status",
+      Card(cls := "on season live", cls := tw"flex flex-wrap items-center gap-x-2 gap-y-1 text-sm", role := "status",
         strong(s"${s.year} Secret Santa is on"),
-        span(cls := "season-dates", s"Started ${date(s.startedOn)}, ends Christmas Day"),
-        Pill.good(if s.daysLeft == 0 then "Today!" else s"${Phrase.count(s.daysLeft, "day")} left"))
-    else div(cls := "season over", role := "status", strong(s"${s.year} Secret Santa"), span(cls := "season-dates", "Ended on Christmas Day"))
+        span(cls := "muted", cls := tw"order-3 basis-full", s"Started ${date(s.startedOn)}, ends Christmas Day"),
+        Pill.good(cls := tw"ml-auto", if s.daysLeft == 0 then "Today!" else s"${Phrase.count(s.daysLeft, "day")} left"))
+    else Card(cls := tw"flex flex-wrap items-center gap-x-2 gap-y-1 text-sm", role := "status", strong(s"${s.year} Secret Santa"), span(cls := "muted", cls := tw"order-3 basis-full", "Ended on Christmas Day"))
 
 /** The organizer's page for one exchange. */
 final class Organize(id: String):
@@ -287,7 +285,7 @@ final class Organize(id: String):
     div(
       h2(s"People (${o.members.size})"),
       Text.muted("One per line: name, email, household. Nobody draws someone from their own household. They sign in with this email."),
-      textArea(idAttr := "members", cls := "members", rows := 8, placeholder := "Ana, ana@example.com, Smith\nBen, ben@example.com, Jones",
+      textArea(idAttr := "members", cls := tw"font-mono! text-sm!", rows := 8, placeholder := "Ana, ana@example.com, Smith\nBen, ben@example.com, Jones",
         controlled(value <-- text, onInput.mapToValue --> text)),
       Actions(Button.primary("Save people", onClick --> { _ =>
         Http.put[MembersSaved](s"/api/exchanges/$id/members", SaveMembers(text.now()).toJson).foreach {
@@ -312,21 +310,21 @@ final class Organize(id: String):
     def save(pairs: List[NeverPair], message: String): Unit =
       Http.put[Ok](s"/api/exchanges/$id/never-pairs", SaveNeverPairs(pairs).toJson).foreach(_.fold(notice.fail, _ => { flash.ok(message); load() }))
     def person(choice: Var[String], idValue: String) =
-      select(idAttr := idValue, controlled(value <-- choice, onChange.mapToValue --> choice), o.members.map(m => option(value := m.email, m.name)))
+      select(idAttr := idValue, cls := tw"w-auto! flex-[1_1_8rem]", controlled(value <-- choice, onChange.mapToValue --> choice), o.members.map(m => option(value := m.email, m.name)))
     if o.members.size < 2 then div()
     else
       div(
         h2("Never pair"),
         Text.muted("People who mustn't draw each other, on top of households", o.lastYear.fold("")(y => s" and last year's ($y) pairs"), "."),
-        ul(cls := "never-pairs", o.neverPairs.map { np =>
-          li(cls := "card person",
+        ul(cls := "list never-pairs", cls := tw"mb-2", o.neverPairs.map { np =>
+          li(cls := "card", cls := tw"flex items-center justify-between gap-2",
             span(s"${name.getOrElse(np.giver, np.giver)} won't draw ${name.getOrElse(np.receiver, np.receiver)}"),
             Button(cls := "small", "Remove", onClick --> { _ =>
               save(o.neverPairs.filterNot(_ == np), "Removed.")
               Undo.offer("Never-pair removed")(save(o.neverPairs, "Put back."))
             }))
         }),
-        div(cls := "never-add",
+        div(cls := tw"flex flex-wrap items-center gap-2",
           person(giver, "never-giver"), span(cls := "muted", " won't draw "), person(receiver, "never-receiver"),
           label(cls := "check", input(typ := "checkbox", controlled(checked <-- both, onClick.mapToChecked --> both)), " both ways"),
           Button("Add", onClick --> { _ =>
@@ -348,12 +346,11 @@ final class Organize(id: String):
     if o.members.isEmpty then div()
     else
       div(
-        cls := "change-email",
         h2("Change someone's email"),
         Text.muted("For someone who signs in with a different address than the one listed. Their draws and wish lists move with them."),
-        div(cls := "never-add",
-          select(idAttr := "change-who", controlled(value <-- who, onChange.mapToValue --> who), o.members.map(m => option(value := m.email, s"${m.name} (${m.email})"))),
-          input(idAttr := "change-to", typ := "email", placeholder := "new@example.com", controlled(value <-- to, onInput.mapToValue --> to)),
+        div(cls := tw"flex flex-wrap items-center gap-2",
+          select(idAttr := "change-who", cls := tw"w-auto! flex-[1_1_8rem]", controlled(value <-- who, onChange.mapToValue --> who), o.members.map(m => option(value := m.email, s"${m.name} (${m.email})"))),
+          input(idAttr := "change-to", cls := tw"w-auto! flex-[2_1_12rem]", typ := "email", placeholder := "new@example.com", controlled(value <-- to, onInput.mapToValue --> to)),
           Button("Change", disabled <-- to.signal.map(_.trim.isEmpty), onClick --> { _ =>
             Http.put[Ok](s"/api/exchanges/$id/email", ChangeEmail(who.now(), to.now()).toJson)
               .foreach(_.fold(notice.fail, _ => { flash.ok(s"Changed to ${to.now().trim.toLowerCase}."); load() }))
@@ -393,13 +390,13 @@ final class Organize(id: String):
           p(strong("Practice only."), " Nothing is saved or sent; the real draw is made fresh."),
           Button(child.text <-- reveal.signal.map(if _ then "Hide the pairs" else s"Show the ${r.pairs.size} pairs"),
             onClick --> (_ => reveal.update(!_))),
-          child.maybe <-- reveal.signal.map(on => Option.when(on)(ul(cls := "pairs", r.pairs.map(p => li(s"${p.giver} → ${p.receiver}"))))),
-          p(cls := "label", "The letter, as one person would get it:"),
-          pre(cls := "letter", r.sampleLetter),
+          child.maybe <-- reveal.signal.map(on => Option.when(on)(ul(cls := "pairs", cls := tw"pl-5", r.pairs.map(p => li(s"${p.giver} → ${p.receiver}"))))),
+          p(cls := tw"mt-2 mb-1 font-bold", "The letter, as one person would get it:"),
+          pre(cls := tw"max-h-88 overflow-auto rounded-lg border border-(--line) bg-(--bg) p-3 font-serif text-sm whitespace-pre-wrap", r.sampleLetter),
         )
       }),
       div(
-        cls := "card real-draw",
+        cls := "card", cls := tw"mt-4! border-(--accent)!",
         p(strong("The real draw"), s" emails each of the ${o.members.size} people their person, one every couple of minutes. It can't be undone."),
         Field(s"Type “${o.name}” to confirm", input(idAttr := "confirm", typ := "text", autoComplete := "off", controlled(value <-- confirm, onInput.mapToValue --> confirm))),
         Actions(Button.primary(disabled <-- confirm.signal.combineWith(drawing.signal).map((c, d) => d || c.trim != o.name || !o.canSend),
@@ -426,13 +423,13 @@ final class Organize(id: String):
     val saving  = Var(false)
     val notice  = Notice()
     li(cls := "card person", cls("on") := Board.finished(p), dataAttr("email") := p.email,
-      div(cls := "person-head",
+      div(cls := tw"flex flex-wrap items-center justify-between gap-2",
         strong(p.name),
         Board.marks(p),
       ),
       if !open then emptyNode
       else
-        div(cls := "wish-for",
+        div(cls := tw"mt-2",
           Button(cls := "small", child.text <-- editing.signal.map(if _ then "Close" else if p.hasWishes then "Wish list" else "Add their wish list"),
             onClick --> (_ => editing.update(!_))),
           child.maybe <-- editing.signal.map(on => Option.when(on)(div(
@@ -463,7 +460,7 @@ final class Organize(id: String):
       h2(s"${d.year}"),
       d.season.fold(emptyNode)(Seasons.bar),
       Text.muted("Who's done what. Nobody, you included, sees who has whom here."),
-      ul(cls := "people", d.people.map(p => personCard(d, p))),
+      ul(cls := "list", d.people.map(p => personCard(d, p))),
       if !d.season.forall(_.active) then emptyNode
       else Actions(Button("Remind people who are behind", onClick --> { _ =>
         Dialog.confirm("Email everyone who hasn't written a wish list, or whose recipient's list is in and hasn't bought yet?", yes = "Send reminders"):

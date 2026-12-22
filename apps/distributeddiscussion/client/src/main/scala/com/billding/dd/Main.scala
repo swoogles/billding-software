@@ -146,7 +146,6 @@ object Main:
     val discussionIdInput = Var("")
     
     div(
-      cls := "home-view",
       h1("Record a podcast together"),
       child.maybe <-- authUser.signal.map(_.flatMap(u => u.displayName.orElse(u.email))).distinct.map(_.map(name =>
         EditInPlace(name, "Your name, as others in a discussion see it", cls := "muted", cls := tw"w-fit", span("Others see you as"))(rename)
@@ -189,7 +188,7 @@ object Main:
       // Your discussions (only when signed in)
       child <-- authUser.signal.combineWith(recentDiscussions.signal).map {
         case (Some(_), discussions) if discussions.nonEmpty =>
-          Section("Your discussions")(div(cls := "discussion-list", discussions.map(discussionCard)))
+          Section("Your discussions")(div(discussions.map(discussionCard)))
         case (Some(_), Nil) =>
           Section("Your discussions")(Text.muted("None yet. Start one, or open an invite link."))
         case (None, _) => emptyNode
@@ -201,40 +200,38 @@ object Main:
     val durationSeconds = (d.totalDurationSeconds % 60).toInt
     val segments        = Phrase.count(d.segmentCount, "segment")
     Card(
-      cls := "discussion-card",
+      cls := tw"cursor-pointer hover:border-(--accent)!",
       role := "button",
       tabIndex := 0,
       onClick --> { _ => router.go(Route.Discussion(d.id)) },
       div(
-        cls := "discussion-card-header",
-        span(cls := "discussion-topic", d.topic),
+        cls := tw"flex items-center justify-between gap-3",
+        strong(d.topic),
         if d.status == "open" then Pill.good(d.status) else Pill(d.status),
       ),
-      p(cls := "muted discussion-card-stats", s"$segments · ${durationMinutes}m ${durationSeconds}s"),
+      Text.hint(s"$segments · ${durationMinutes}m ${durationSeconds}s"),
     )
 
   // ============ Discussion View ============
   def discussionView(discussionId: String, topic: String): HtmlElement =
     div(
-      cls := "discussion-view",
       // The first message from the server loads the stick and the segments.
       onMountCallback(_ => watchDiscussion(discussionId)),
       onUnmountCallback(_ => stopWatching()),
       
       div(
-        cls := "discussion-header",
+        cls := tw"mb-4 flex flex-wrap items-center gap-3",
         Button.quiet(
-          cls := "btn-back",
           "← Back",
           onClick --> { _ =>
             stopWatching()
             router.go(Route.Home)
           },
         ),
-        h2(topic),
+        h1(cls := tw"m-0! flex-1", topic),
         div(
-          cls := "discussion-id-row",
-          span(cls := "discussion-id", s"ID: $discussionId"),
+          cls := tw"flex items-center gap-2",
+          span(cls := "hint", cls := tw"m-0!", s"ID: $discussionId"),
           Button(
             cls := "small",
             title := "Copy discussion ID",
@@ -258,14 +255,14 @@ object Main:
       ),
       
       // Stick status indicator
-      div(
-        cls := "stick-status",
+      Card(
+        cls := tw"mb-4! text-center",
         child <-- stickStatus.signal.map {
-          case StickStatus.Free => span(cls := "status-free", "🟢 Stick is free")
-          case StickStatus.HeldByMe(_) => span(cls := "status-mine", "🎤 You have the stick")
-          case StickStatus.HeldByOther(_) => span(cls := "status-taken", "🔴 Stick is taken")
-          case StickStatus.Recording => span(cls := "status-recording", "🔴 Recording...")
-          case StickStatus.OnCooldown(s) => span(cls := "status-cooldown", s"⏳ Cooldown: ${s}s")
+          case StickStatus.Free => span(cls := tw"text-(--good)", "🟢 Stick is free")
+          case StickStatus.HeldByMe(_) => span(cls := tw"text-(--accent)", "🎤 You have the stick")
+          case StickStatus.HeldByOther(_) => span(cls := tw"text-(--warn)", "🔴 Stick is taken")
+          case StickStatus.Recording => span(cls := tw"text-(--rec)", "🔴 Recording...")
+          case StickStatus.OnCooldown(s) => span(cls := "muted", s"⏳ Cooldown: ${s}s")
         },
       ),
       
@@ -273,7 +270,7 @@ object Main:
       child <-- authUser.signal.map {
         case Some(_) =>
           div(
-            cls := "status-card",
+            cls := "status-card", cls := tw"text-center", // where the burst goes once a recording is sent
             child <-- recordingState.signal.combineWith(stickStatus.signal).map { (recState, stickSt) =>
               (recState, stickSt) match
                 case (RecordingState.Idle, StickStatus.Free) => statusIdle(discussionId)
@@ -334,17 +331,11 @@ object Main:
         .recover { case _ => loading.set(false) }
     
     Section("Episode so far")(
-      cls := "episode-draft-section",
       Text.muted("Every segment so far, joined and cleaned up."),
       onMountCallback { _ => loadEpisodeDraft() },
       child <-- audioUrl.signal.combineWith(loading.signal).map {
         case (Some(url), _) =>
-          audioTag(
-            src := url,
-            onMountCallback { ctx =>
-              ctx.thisNode.ref.asInstanceOf[dom.html.Audio].controls = true
-            },
-          )
+          player(url)
         case (None, true) => Text.muted("Loading the episode…")
         case (None, false) => Text.muted("The episode isn't ready yet.")
       },
@@ -364,17 +355,19 @@ object Main:
       case Left(problem) => errorMessage.set(Some(s"Couldn't make an invite link. $problem"))
     }
 
+  private def player(url: String): HtmlElement =
+    audioTag(cls := tw"h-10 w-full min-w-0 flex-1", src := url,
+      onMountCallback(_.thisNode.ref.asInstanceOf[dom.html.Audio].controls = true))
+
+  private def spinner: HtmlElement =
+    div(cls := tw"mx-auto my-5 size-10 animate-spin rounded-full border-4 border-solid border-(--line) border-t-(--accent)")
+
   def segmentCard(index: Int, seg: SegmentInfo): HtmlElement =
-    div(
-      cls := "segment-card",
+    Card(
+      cls := tw"flex items-center gap-3",
       span(s"Segment $index"),
-      span(cls := "duration", f"${seg.durationSeconds}%.1fs"),
-      audioTag(
-        src := seg.audioUrl,
-        onMountCallback { ctx =>
-          ctx.thisNode.ref.asInstanceOf[dom.html.Audio].controls = true
-        },
-      ),
+      span(cls := "hint", cls := tw"m-0!", f"${seg.durationSeconds}%.1fs"),
+      player(seg.audioUrl),
     )
 
   def statusIdle(discussionId: String): HtmlElement =
@@ -389,7 +382,7 @@ object Main:
   def statusCooldown(seconds: Int): HtmlElement =
     div(
       p(s"⏳ You're on cooldown."),
-      p(cls := "cooldown-timer", s"${seconds}s remaining"),
+      p(cls := "muted", cls := tw"text-3xl font-bold", s"${seconds}s remaining"),
     )
 
   def statusWaiting: HtmlElement =
@@ -401,18 +394,18 @@ object Main:
   def statusClaiming: HtmlElement =
     div(
       p("Claiming the stick..."),
-      div(cls := "spinner"),
+      spinner,
     )
 
   def statusClaimed(discussionId: String, timeout: Int): HtmlElement =
     div(
       p("✅ You claimed the stick!"),
       p(
-        cls := "claim-countdown",
+        cls := tw"text-2xl font-bold text-(--warn)",
         child.text <-- claimCountdown.signal.map(c => s"Start recording in ${c}s or lose it!"),
       ),
       Button.primary(
-        cls := "pulse",
+        cls := tw"animate-pulse",
         "🎙️ Start Recording NOW",
         onClick --> { _ => startRecordingFlow(discussionId) },
       ),
@@ -420,9 +413,9 @@ object Main:
 
   def statusRecording: HtmlElement =
     div(
-      p(cls := "recording-indicator", "🔴 Recording..."),
+      p(cls := tw"animate-pulse text-2xl", "🔴 Recording..."),
       p(
-        cls := "timer",
+        cls := tw"my-4 font-mono text-5xl font-bold text-(--accent) tabular-nums",
         child.text <-- recordingTime.signal.map(t => MinSec.format(t)),
       ),
       Button.danger(
@@ -434,8 +427,8 @@ object Main:
   def statusRecorded(discussionId: String): HtmlElement =
     div(
       p("✅ Recording complete!"),
-      div(
-        cls := "button-group",
+      Actions(
+        cls := tw"justify-center",
         Button(
           "🗑️ Discard",
           onClick --> { _ => discardRecording(discussionId) },
@@ -450,19 +443,13 @@ object Main:
   def statusUploading: HtmlElement =
     div(
       p("Uploading..."),
-      div(cls := "spinner"),
+      spinner,
     )
 
   def playbackSection(url: String): HtmlElement =
     div(
-      cls := "playback-section",
       h3("Preview"),
-      audioTag(
-        src := url,
-        onMountCallback { ctx =>
-          ctx.thisNode.ref.asInstanceOf[dom.html.Audio].controls = true
-        },
-      ),
+      player(url),
     )
 
   // ============ API Calls ============
