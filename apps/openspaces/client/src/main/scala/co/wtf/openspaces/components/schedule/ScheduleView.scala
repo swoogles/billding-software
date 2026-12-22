@@ -390,7 +390,7 @@ object LinearScheduleView:
                     if scheduledRooms.isEmpty then
                       div(
                         cls := "LinearEmptyTimeSlotMessage",
-                        cls := tw"rounded-2xl border border-dashed border-night-200 py-3 text-sm text-night-500",
+                        cls := tw"rounded-2xl border border-dashed border-night-200 px-4 py-3 text-sm text-night-500",
                         "No topics scheduled yet",
                       )
                     else

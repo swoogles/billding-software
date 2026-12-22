@@ -1,124 +1,21 @@
-
-*, *::before, *::after {
-    box-sizing: border-box;
-}
-
+/* OpenSpaces' colors on top of /platform.css. It is light only: index.html sets data-theme="light". */
 :root {
-    /* The shared tokens (/platform.css), in OpenSpaces' colors, for the app bar and shared pieces.
-       OpenSpaces is light only: index.html sets data-theme="light". */
     --accent: #4553b8; --on-accent: #ffffff; --bg: #f3f5fb; --surface: #ffffff; --fg: #161c36;
     --muted: #4a5568; --line: #e4e8f4;
-
-    --color-primary: #4553b8;
-    --color-primary-dark: #2a3358;
-    
-    
-    --color-text: #161c36;
-    --color-text-secondary: #4a5568;
-    --color-text-muted: #718096;
-    --color-text-subtle: #64748b;
-    
-    
-    --color-white: #ffffff;
-    --color-bg-page: #f3f5fb;
-    --color-bg-surface: #edf2f7;
-    --color-bg-elevated: #f8fbff;
-    --color-bg-dark: #0f172a;
-    
-    
-    --color-border: #e2e8f0;
-    --color-border-strong: #cbd5e0;
-    --color-border-section: #d4e2ef;
-    
-    
-    --color-success: #22c55e;
-    --color-success-muted: #38a169;
-    --color-success-light: #d4edda;
-    
-    
-    --color-error: #ef4444;
-    --color-error-dark: #c53030;
-    --color-error-light: #fed7d7;
-    
-    
-    --color-warning: #f59e0b;
-    --color-warning-dark: #92400e;
-    --color-warning-light: #fef3c7;
-    
-    
-    --color-interactive: #4a90d9;
-    --color-interactive-hover: #3a7fc8;
-    
-    
-    --color-card-scheduled: #C6DAD7;
-    --color-vote-interested: #e74c3c;
-    --color-vote-neutral: #7f8c8d;
-    
-    
-    --radius-sm: 4px;
-    --radius-md: 8px;
-    --radius-full: 50%;
-
-    --align-center: center;
-    --justify-center: center;
-
-    
-    --pad-0: 0;
-    --pad-xs: 4px;
-    --pad-sm: 8px;
-    --pad-md: 12px;
-    --pad-lg: 16px;
-
-    --font-weight-medium: 500;
-    --font-weight-semibold: 600;
-    --font-weight-bold: 700;
-
-    --line-height-tight: 1.3;
-    --line-height-normal: 1.5;
-    --line-height-relaxed: 1.6;
-
-    --font-size-xs: 12px;
-    --font-size-sm: 13px;
-    --font-size-md: 14px;
-    --font-size-lg: 15px;
-    --font-size-2xl: 18px;
-    --font-size-3xl: 20px;
-    --font-size-display: 28px;
-
-    --font-size-caption: 0.75rem;
-    --font-size-note: 0.8rem;
-    --font-size-meta: 0.85rem;
-    --font-size-subhead: 1.1rem;
-    --font-size-title: 1.5rem;
-    --font-size-hero: 2.5rem;
-    
-    
-    --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.1);
-    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.15);
-    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.2);
+    --yes: #38a169; --yes-soft: #d4edda; /* interested */
 }
 
 .Card {
-    padding: var(--pad-md);
+    padding: var(--space-3);
 }
 
 :is(
     .Card,
     .LightningTalk-list,
     .LightningTalk-night) {
-    background: var(--color-white);
-    border: 1px solid var(--color-border-section);
-    border-radius: var(--radius-md);
-}
-
-html {
-    background-color: var(--color-bg-page);
-    text-align: center;
-    height: 100%;
-    --gap-tight: var(--pad-xs);
-    --gap-default: var(--pad-sm);
-    --gap-room: var(--pad-md);
-    --gap-loose: var(--pad-lg);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--corner-md);
 }
 
 :is(
@@ -133,8 +30,8 @@ html {
     .VoteIndicator,
     .emptySlotWithActiveDiscussion
 ) {
-    align-items: var(--align-center);
-    justify-content: var(--justify-center);
+    align-items: center;
+    justify-content: center;
 }
 
 :is(
@@ -157,7 +54,7 @@ html {
     .connection-banner-content
 ) {
     display: flex;
-    gap: var(--gap-default);
+    gap: var(--space-2);
 }
 
 :is(
@@ -166,7 +63,7 @@ html {
     .ViewToggle,
     .VoteIndicator
 ) {
-    gap: var(--gap-tight);
+    gap: var(--space-1);
 }
 
 :is(
@@ -175,14 +72,14 @@ html {
     .HackathonProjects-createFormButtons,
     .HackathonProjectCard
 ) {
-    gap: var(--gap-room);
+    gap: var(--space-3);
 }
 
 :is(
     .TopicSubmission,
     .LightningTalks,
     .connection-banner) {
-    gap: var(--gap-loose);
+    gap: var(--space-4);
 }
 
 :is(
@@ -198,7 +95,7 @@ html {
     .AdminControls,
     .connection-banner-content
 ) {
-    gap: var(--gap-default);
+    gap: var(--space-2);
 }
 
 :is(
@@ -211,7 +108,7 @@ html {
 
 :is(
     .connection-banner) {
-    padding: var(--pad-md) var(--pad-lg);
+    padding: var(--space-3) var(--space-4);
 }
 
 .loading-screen {
@@ -220,7 +117,7 @@ html {
     left: 0;
     right: 0;
     bottom: 0;
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 100%);
     z-index: 9999;
     transition: opacity 0.3s ease-out;
 }
@@ -233,7 +130,7 @@ html {
 .loading-wtf {
     font-size: clamp(80px, 25vw, 200px);
     font-weight: 900;
-    color: var(--color-white);
+    color: var(--surface);
     text-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     animation: wtf-ripple 2s ease-in-out infinite;
     letter-spacing: 0.05em;
@@ -259,21 +156,11 @@ html {
 }
 
 .loading-subtitle {
-    margin-top: calc(var(--pad-lg) + var(--pad-sm));
+    margin-top: calc(var(--space-4) + var(--space-2));
     font-size: clamp(14px, 3vw, 18px);
     color: rgba(255, 255, 255, 0.85);
-    padding: 0 var(--pad-lg);
+    padding: 0 var(--space-4);
     font-style: italic;
-}
-
-body {
-    margin: 0;
-    font-size: var(--font-size-md);
-    background-color: var(--color-bg-page);
-    font-family: var(--font-sans);
-    font-weight: var(--font-weight-medium);
-    color: var(--color-text);
-    line-height: var(--line-height-normal);
 }
 
 :is(
@@ -283,7 +170,7 @@ body {
     .AdminControls-version,
     .connection-indicator-dot
 ) {
-    font-size: var(--font-size-xs);
+    font-size: var(--type-xs);
 }
 
 :is(
@@ -291,13 +178,7 @@ body {
     .DayHeader,
     .VoteIndicator-icon
 ) {
-    font-size: var(--font-size-subhead);
-}
-
-input,
-textarea,
-button {
-    font: inherit;
+    font-size: var(--type-lg);
 }
 
 .PageContainer {
@@ -309,39 +190,39 @@ button {
 
 .LoginScreen {
     min-height: 100vh;
-    padding: var(--pad-lg);
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
+    padding: var(--space-4);
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 100%);
 }
 
 .LoginScreen-logo {
     width: 120px;
     height: 120px;
-    border-radius: var(--radius-full);
-    margin-bottom: calc(var(--pad-lg) * 2);
+    border-radius: 50%;
+    margin-bottom: calc(var(--space-4) * 2);
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
 }
 
 .LoginScreen-content {
-    padding: var(--pad-lg) var(--pad-lg);
-    background: var(--color-white);
-    border-radius: var(--radius-md);
+    padding: var(--space-4) var(--space-4);
+    background: var(--surface);
+    border-radius: var(--corner-md);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
 }
 
 .LoginScreen-title {
-    margin: 0 0 var(--pad-lg) 0;
-    font-size: var(--font-size-display);
-    font-weight: var(--font-weight-bold);
+    margin: 0 0 var(--space-4) 0;
+    font-size: var(--type-2xl);
+    font-weight: 700;
 }
 
 .LoginScreen-description {
-    margin: 0 0 calc(var(--pad-lg) * 2) 0; 
-    line-height: var(--line-height-relaxed);
-    color: var(--color-text-secondary);
+    margin: 0 0 calc(var(--space-4) * 2) 0; 
+    line-height: 1.6;
+    color: var(--muted);
 }
 
 .LoginScreen-description strong {
-    color: var(--color-primary);
+    color: var(--accent);
 }
 
 .LoginScreen-buttonIcon {
@@ -353,10 +234,10 @@ button {
 }
 
 .TopicSubmission {
-    padding: var(--pad-lg);
-    margin: var(--pad-md) var(--pad-md) var(--pad-lg) var(--pad-md);
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
-    border-radius: var(--radius-md);
+    padding: var(--space-4);
+    margin: var(--space-3) var(--space-3) var(--space-4) var(--space-3);
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 100%);
+    border-radius: var(--corner-md);
     box-shadow: 0 4px 15px rgba(69, 83, 184, 0.3);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
@@ -377,40 +258,37 @@ button {
 .TopicSubmission-textArea {
     width: 100%;
     min-height: 80px;
-    padding: var(--pad-md) var(--pad-lg); 
+    padding: var(--space-3) var(--space-4); 
     background-color: rgba(255, 255, 255, 0.95);
     border: 2px solid transparent;
-    border-radius: var(--radius-md);
+    border-radius: var(--corner-md);
     resize: vertical;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .TopicSubmission-textArea::placeholder {
-    color: var(--color-text-muted);
+    color: var(--muted);
     font-style: italic;
 }
 
 .TopicSubmission-textArea:focus {
     outline: none;
-    border-color: var(--color-white);
+    border-color: var(--surface);
     box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.3);
 }
 
 .TopicSubmission-inlineError {
-    padding: var(--pad-sm) var(--pad-md);
-    border-radius: var(--radius-md);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--corner-md);
     background-color: rgba(127, 29, 29, 0.25);
     border: 1px solid rgba(254, 202, 202, 0.55);
-    color: var(--color-white);
-    line-height: var(--line-height-tight);
+    color: var(--surface);
+    line-height: 1.3;
 }
 
 .TopicsContainer {
     display: grid;
     width: 100%;
-}
-
-.LightningTalks {
 }
 
 .LightningTalk-adminControls {
@@ -419,7 +297,7 @@ button {
 
 .LightningTalk-list,
 .LightningTalk-night {
-    padding: var(--pad-md);
+    padding: var(--space-3);
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
@@ -432,10 +310,10 @@ button {
 
 .LightningTalk-row {
     grid-template-columns: 1fr;
-    border: 1px solid var(--color-border-section);
-    border-radius: var(--radius-md);
-    padding: var(--pad-sm);
-    background: var(--color-bg-elevated);
+    border: 1px solid var(--line);
+    border-radius: var(--corner-md);
+    padding: var(--space-2);
+    background: var(--surface);
 }
 
 .LightningTalk-slot {
@@ -443,7 +321,7 @@ button {
 }
 
 .LightningTalk-slotNumber {
-    color: var(--color-interactive);
+    color: var(--accent);
     font-weight: 800;
     min-width: 26px;
 }
@@ -455,17 +333,17 @@ button {
 }
 
 .LightningTalk-main--empty {
-    color: var(--color-text-muted);
+    color: var(--muted);
     font-style: italic;
 }
 
 .LightningTalk-title {
-    font-weight: var(--font-weight-bold);
-    line-height: var(--line-height-tight);
+    font-weight: 700;
+    line-height: 1.3;
 }
 
 .LightningTalk-meta {
-    color: var(--color-text-muted);
+    color: var(--muted);
 }
 
 .LightningTalk-metaRow {
@@ -477,10 +355,10 @@ button {
 .TopicCard,
 .HackathonProjectCard,
 .LightningTalk-slot {
-    --entity-card-bg: var(--color-white);
+    --entity-card-bg: var(--surface);
     --entity-card-border-color: var(--color-night-100);
     --entity-card-radius: 14px;
-    --entity-card-padding: var(--pad-md);
+    --entity-card-padding: var(--space-3);
     background: var(--entity-card-bg);
     border: 1px solid var(--entity-card-border-color);
     border-radius: var(--entity-card-radius);
@@ -530,7 +408,7 @@ button {
     grid-template-columns: 2fr 4fr;
     grid-template-rows: 1fr 9fr;
     grid-auto-rows: min-content;
-    gap: var(--gap-room) 0;
+    gap: var(--space-3) 0;
     grid-template-areas:
         "deadspace RoomHeaders"
         "TimeSlots TimeSlots";
@@ -555,8 +433,8 @@ button {
 }
 
 .RoomHeader {
-    font-weight: var(--font-weight-bold);
-    padding: var(--pad-sm);
+    font-weight: 700;
+    padding: var(--space-2);
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
@@ -573,7 +451,7 @@ button {
 }
 
 .TopicCard--neutral {
-    --entity-card-bg: var(--color-white);
+    --entity-card-bg: var(--surface);
 }
 
 .TopicCard--interested {
@@ -595,10 +473,10 @@ button {
     right: 6px;
     width: 24px;
     height: 24px;
-    border-radius: var(--radius-full);
-    border: 1px solid var(--color-border-strong);
+    border-radius: 50%;
+    border: 1px solid var(--line);
     background: rgba(255, 255, 255, 0.88);
-    color: var(--color-text-secondary);
+    color: var(--muted);
     font-size: 12px;
     line-height: 1;
     display: flex;
@@ -623,16 +501,15 @@ button {
 }
 
 .ActiveDiscussion {
-    border-radius: var(--radius-sm);
+    border-radius: var(--corner-sm);
     border-color: darkcyan;
     min-width: 0;
 }
 
 .MainActive {
     grid-area: MainActive;
-    font-weight: var(--font-weight-semibold);
-    line-height: var(--line-height-tight);
-    padding: var(--pad-sm) var(--pad-md) var(--pad-xs) var(--pad-md);
+    font-weight: 600;
+    line-height: 1.3;
     min-width: 0;
     overflow-wrap: break-word;
     word-wrap: break-word;
@@ -659,8 +536,8 @@ button {
     flex-shrink: 0;
     width: 28px;
     height: 28px;
-    padding: var(--pad-0);
-    border-radius: var(--radius-md);
+    padding: 0;
+    border-radius: var(--corner-md);
     display: flex;
     transition: all 0.15s ease;
     position: relative;
@@ -676,14 +553,14 @@ button {
 }
 
 .InlineEditableTitle-editBtn { 
-    color: var(--color-primary);
-    background: var(--color-bg-surface);
-    border: 1px solid var(--color-border-strong);
+    color: var(--accent);
+    background: var(--bg);
+    border: 1px solid var(--line);
 }
 
 .InlineEditableTitle-editBtn:hover {
-    background: var(--color-bg-page);
-    border-color: var(--color-primary);
+    background: var(--bg);
+    border-color: var(--accent);
 }
 
 .InlineEditableTitle-actions {
@@ -694,29 +571,29 @@ button {
 .InlineEditableTitle-input {
     flex: 1;
     min-width: 0;
-    padding: var(--pad-sm) var(--pad-md);
+    padding: var(--space-2) var(--space-3);
     font: inherit;
-    background-color: var(--color-white);
-    border: 2px solid var(--color-primary);
-    border-radius: var(--radius-md);
+    background-color: var(--surface);
+    border: 2px solid var(--accent);
+    border-radius: var(--corner-md);
     outline: none;
 }
 
 .InlineEditableTitle-cancelBtn {
-    color: var(--color-text-muted);
-    background: var(--color-bg-page);
-    border: 1px solid var(--color-border);
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--line);
 }
 
 .InlineEditableTitle-cancelBtn:hover {
-    background: var(--color-bg-surface);
-    color: var(--color-text-secondary);
+    background: var(--bg);
+    color: var(--muted);
 }
 
 .RoomSlot {
-    align-self: center;
-    font-size: var(--font-size-caption);
-    font-weight: var(--font-weight-semibold);
+    align-self: flex-start;
+    font-size: var(--type-xs);
+    font-weight: 600;
     color: var(--color-night-700);
     background-color: var(--color-night-50);
     padding: 2px 10px;
@@ -727,8 +604,8 @@ button {
 .RoomSlot--unscheduled {
     background-color: transparent;
     border-style: dashed;
-    color: var(--color-text-muted);
-    font-weight: var(--font-weight-medium);
+    color: var(--muted);
+    font-weight: 500;
 }
 
 .glyphicon {
@@ -741,7 +618,7 @@ button {
     height: 32px;
     width: 32px;
     vertical-align: middle;
-    border-radius: var(--radius-full);
+    border-radius: 50%;
     object-fit: cover;
 }
 
@@ -761,37 +638,37 @@ button {
 }
 
 .TimeOfSlot {
-    padding: var(--pad-sm) var(--pad-md);
+    padding: var(--space-2) var(--space-3);
     display: flex;
 }
 
 .DayHeader {
-    font-weight: var(--font-weight-bold);
+    font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    padding: var(--pad-md) var(--pad-sm) var(--pad-sm) var(--pad-sm);
-    margin-top: var(--pad-lg);
+    padding: var(--space-3) var(--space-2) var(--space-2) var(--space-2);
+    margin-top: var(--space-4);
 }
 
 .Menu {
     position: fixed;
-    background-color: var(--color-white);
-    border-radius: var(--radius-md);
-    padding: var(--pad-lg);
+    background-color: var(--surface);
+    border-radius: var(--corner-md);
+    padding: var(--space-4);
     width: min(350px, calc(100vw - 20px));
     max-width: calc(100vw - 20px);
     max-height: calc(100vh - 40px);
     overflow-y: auto;
     box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15), 0 2px 6px rgba(0, 0, 0, 0.1);
     z-index: 1001;
-    border: 2px solid var(--color-interactive);
+    border: 2px solid var(--accent);
 }
 
 @media (max-width: 400px) {
     .Menu {
-        padding: var(--pad-md);
-        left: var(--pad-sm) !important;
-        right: var(--pad-sm) !important;
+        padding: var(--space-3);
+        left: var(--space-2) !important;
+        right: var(--space-2) !important;
         width: auto !important;
     }
 
@@ -800,7 +677,7 @@ button {
     }
 
     .Menu-topic {
-        padding: var(--pad-sm);
+        padding: var(--space-2);
         flex-wrap: wrap;
     }
 
@@ -808,28 +685,28 @@ button {
 }
 
 .Menu-header {
-    font-weight: var(--font-weight-bold);
-    margin-bottom: var(--pad-md);
-    border-bottom: 1px solid var(--color-border);
-    padding-bottom: var(--pad-sm);
+    font-weight: 700;
+    margin-bottom: var(--space-3);
+    border-bottom: 1px solid var(--line);
+    padding-bottom: var(--space-2);
 }
 
 .Menu-section {
-    margin-bottom: var(--pad-md);
+    margin-bottom: var(--space-3);
 }
 
 .Menu-section--target {
-    margin-bottom: var(--pad-lg);
+    margin-bottom: var(--space-4);
 }
 
 .Menu-label {
-    color: var(--color-text-subtle);
-    margin-bottom: var(--pad-xs);
+    color: var(--muted);
+    margin-bottom: var(--space-1);
 }
 
 .Menu-topic {
-    padding: var(--pad-md);
-    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    border-radius: var(--corner-md);
     display: flex;
     min-width: 0;
     
@@ -842,49 +719,46 @@ button {
 }
 
 .Menu-topic--selected {
-    background-color: var(--color-bg-surface);
+    background-color: var(--bg);
 }
 
 .Menu-topic--target {
-    background-color: var(--color-warning-light);
+    background-color: var(--soft);
 }
 
 .Menu-topicName {
-    font-weight: var(--font-weight-bold);
+    font-weight: 700;
     word-wrap: break-word;
     overflow-wrap: break-word;
 }
 
 .Menu-roomSlot {
-    color: var(--color-text-subtle);
-}
-
-.Menu-actions {
+    color: var(--muted);
 }
 
 .Menu-textArea {
     width: 100%;
     min-height: 100px;
-    padding: var(--pad-sm) var(--pad-md);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-md);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--corner-md);
     resize: vertical;
 }
 
 .Menu-error {
-    margin-top: var(--pad-sm);
-    color: var(--color-error-dark);
+    margin-top: var(--space-2);
+    color: var(--danger);
 }
 
 .ErrorBanner {
     display: flex;
     justify-content: space-between;
-    background-color: var(--color-error-light);
-    border: 1px solid var(--color-error);
+    background-color: color-mix(in srgb, var(--danger) 12%, var(--surface));
+    border: 1px solid var(--danger);
     border-radius: 12px;
-    padding: var(--pad-md) var(--pad-lg);
-    margin: var(--pad-sm) 0;
-    color: var(--color-error-dark);
+    padding: var(--space-3) var(--space-4);
+    margin: var(--space-2) 0;
+    color: var(--danger);
 }
 
 .ErrorBanner-message {
@@ -894,13 +768,13 @@ button {
 .ErrorBanner-dismiss {
     background: none;
     border: none;
-    color: var(--color-error-dark);
-    font-size: var(--font-size-3xl);
-    padding: 0 0 0 var(--pad-lg);
+    color: var(--danger);
+    font-size: var(--type-xl);
+    padding: 0 0 0 var(--space-4);
 }
 
 .ErrorBanner-dismiss:hover {
-    color: var(--color-error-dark);
+    color: var(--danger);
 }
 
 .swap-topic-icon {
@@ -920,15 +794,15 @@ button {
 .AdminControls {
     display: flex;
     flex-wrap: wrap;
-    margin: var(--pad-sm) var(--pad-lg);
+    margin: var(--space-2) var(--space-4);
 }
 
 .AdminControls-version {
-    padding: var(--pad-sm) var(--pad-md);
+    padding: var(--space-2) var(--space-3);
     font-family: monospace;
-    color: var(--color-text-muted);
-    background-color: var(--color-bg-surface);
-    border-radius: var(--radius-md);
+    color: var(--muted);
+    background-color: var(--bg);
+    border-radius: var(--corner-md);
     align-self: center;
 }
 
@@ -946,53 +820,53 @@ button {
 }
 
 .AdminControls-confirmDialog {
-    background: var(--color-bg-surface);
-    border-radius: var(--radius-lg);
-    padding: var(--pad-xl);
+    background: var(--bg);
+    border-radius: var(--corner-lg);
+    padding: var(--space-5);
     max-width: 400px;
     width: 90%;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
 
 .AdminControls-confirmDialog h3 {
-    margin: 0 0 var(--pad-md) 0;
-    color: var(--color-text-primary);
+    margin: 0 0 var(--space-3) 0;
+    color: var(--fg);
 }
 
 .AdminControls-confirmDialog p {
-    margin: 0 0 var(--pad-md) 0;
-    color: var(--color-text-secondary);
+    margin: 0 0 var(--space-3) 0;
+    color: var(--muted);
 }
 
 .AdminControls-confirmHint {
     font-weight: 600;
-    color: var(--color-text-primary) !important;
+    color: var(--fg) !important;
 }
 
 .AdminControls-confirmInput {
     width: 100%;
-    padding: var(--pad-sm) var(--pad-md);
-    border: 2px solid var(--color-border);
-    border-radius: var(--radius-md);
+    padding: var(--space-2) var(--space-3);
+    border: 2px solid var(--line);
+    border-radius: var(--corner-md);
     font-size: 1rem;
-    margin-bottom: var(--pad-md);
+    margin-bottom: var(--space-3);
     box-sizing: border-box;
 }
 
 .AdminControls-confirmInput:focus {
     outline: none;
-    border-color: var(--color-primary);
+    border-color: var(--accent);
 }
 
 .AdminControls-confirmButtons {
     display: flex;
-    gap: var(--pad-sm);
+    gap: var(--space-2);
     justify-content: flex-end;
 }
 
 .SlackThreadLink {
     display: inline-flex;
-    margin-left: var(--pad-sm);
+    margin-left: var(--space-2);
     text-decoration: none;
     opacity: 0.7;
     transition: opacity 0.15s ease;
@@ -1018,22 +892,22 @@ button {
     font-size: 11px;
     font-weight: 600;
     color: white;
-    background: var(--color-primary);
+    background: var(--accent);
     border-radius: 9px;
 }
 
-.connection-connected { color: var(--color-success); }
+.connection-connected { color: var(--yes); }
 .connection-connecting,
-.connection-reconnecting { color: var(--color-warning); }
-.connection-disconnected { color: var(--color-error); }
-.connection-offline { color: var(--color-text-muted); }
+.connection-reconnecting { color: var(--soft-line); }
+.connection-disconnected { color: var(--danger); }
+.connection-offline { color: var(--muted); }
 
 .connection-indicator-dot {
     display: inline-flex;
     width: 20px;
     height: 20px;
-    margin-left: var(--pad-sm);
-    border-radius: var(--radius-full);
+    margin-left: var(--space-2);
+    border-radius: 50%;
 }
 
 .connection-indicator-dot.connection-connecting,
@@ -1047,22 +921,22 @@ button {
 }
 
 .connection-banner.connection-reconnecting {
-    background-color: var(--color-warning-light);
-    color: var(--color-warning-dark);
-    border-bottom: 2px solid var(--color-warning);
+    background-color: var(--soft);
+    color: var(--fg);
+    border-bottom: 2px solid var(--soft-line);
 }
 
 .connection-banner.connection-disconnected {
-    background-color: var(--color-error-light);
-    color: var(--color-error-dark);
-    border-bottom: 2px solid var(--color-error);
+    background-color: color-mix(in srgb, var(--danger) 12%, var(--surface));
+    color: var(--danger);
+    border-bottom: 2px solid var(--danger);
 }
 
 .connection-banner.connection-offline,
 .connection-banner.connection-syncing {
-    background-color: var(--color-bg-surface);
-    color: var(--color-text-secondary);
-    border-bottom: 2px solid var(--color-text-muted);
+    background-color: var(--bg);
+    color: var(--muted);
+    border-bottom: 2px solid var(--muted);
 }
 
 .connection-banner-content {
@@ -1096,25 +970,25 @@ button {
 
 /* Content area wrapper */
 .LinearScheduleView-content {
-    padding-top: var(--pad-md);
+    padding-top: var(--space-3);
 }
 
 /* Time header scrolls inline - aligned right to match sticky position */
 
 .LightningTalk-night--schedule {
-    margin-top: var(--pad-sm);
+    margin-top: var(--space-2);
 }
 
 .HackathonProjects-createForm--compact {
     display: flex;
     flex-direction: column;
-    gap: var(--pad-sm);
+    gap: var(--space-2);
 }
 
 /* What shows behind a card swiped to vote (platform/client's SwipeCard). */
-.swipe-card { --swipe-left: linear-gradient(90deg, var(--color-border), var(--color-bg-surface)); --swipe-right: var(--color-success-light);
-    --swipe-left-mark: var(--color-border-strong); --swipe-right-mark: var(--color-success);
-    --swipe-left-icon: var(--color-text-muted); --swipe-right-icon: var(--color-success-muted); border-radius: var(--radius-sm); }
+.swipe-card { --swipe-left: linear-gradient(90deg, var(--line), var(--bg)); --swipe-right: var(--yes-soft);
+    --swipe-left-mark: var(--line); --swipe-right-mark: var(--yes);
+    --swipe-left-icon: var(--muted); --swipe-right-icon: var(--yes); border-radius: var(--corner-sm); }
 
 .swipe-card .MainActive,
 .swipe-card .RoomSlot {
@@ -1141,19 +1015,16 @@ button {
 
 .VoteIndicator--interested {
     background-color: rgba(56, 161, 105, 0.15);
-    color: var(--color-success-muted);
+    color: var(--yes);
 }
 
 .VoteIndicator--notinterested {
     background-color: rgba(113, 128, 150, 0.15);
-    color: var(--color-text-muted);
-}
-
-.VoteIndicator-icon {
+    color: var(--muted);
 }
 
 .VoteIndicator-count {
-    font-size: var(--font-size-caption);
+    font-size: var(--type-xs);
 }
 
 .VoteIndicator--clickable {
@@ -1176,45 +1047,45 @@ button {
     overflow: hidden;
     opacity: 0;
     transition: max-height 0.3s ease, opacity 0.2s ease, margin 0.3s ease;
-    background: var(--color-gray-100);
-    border-radius: var(--radius-sm);
-    margin: 0 var(--pad-sm);
+    background: var(--bg);
+    border-radius: var(--corner-sm);
+    margin: 0 var(--space-2);
 }
 
 .ExpandableVoterList--expanded {
     max-height: 400px;
     opacity: 1;
     overflow-y: auto;
-    margin: var(--pad-sm) var(--pad-sm) var(--pad-xs) var(--pad-sm);
+    margin: var(--space-2) var(--space-2) var(--space-1) var(--space-2);
 }
 
 .ExpandableVoterList-content {
-    padding: var(--pad-sm);
+    padding: var(--space-2);
 }
 
 .ExpandableVoterList-item {
     display: flex;
     align-items: center;
-    gap: var(--pad-sm);
-    padding: var(--pad-xs) var(--pad-sm);
-    border-radius: var(--radius-xs);
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--corner-sm);
     transition: background-color 0.15s ease;
 }
 
 .ExpandableVoterList-item:hover {
-    background-color: var(--color-gray-100);
+    background-color: var(--bg);
 }
 
 .ExpandableVoterList-avatar {
     width: 28px;
     height: 28px;
-    border-radius: var(--radius-full);
+    border-radius: 50%;
     flex-shrink: 0;
 }
 
 .ExpandableVoterList-name {
-    font-size: var(--font-sm);
-    color: var(--color-text);
+    font-size: var(--type-sm);
+    color: var(--fg);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1232,17 +1103,21 @@ button {
     display: flex;
     align-items: center;
     position: relative;
-    /* Padding for VoteIndicator space on left, actions space on right */
-    padding-left: calc(var(--pad-lg) * 2 + var(--pad-xs));
-    padding-right: var(--pad-md);
+    padding: 0 var(--space-3);
+}
+
+/* Room for the vote down the left. */
+.TopicCard-main:has(.VoteIndicator--visible) {
+    padding-left: calc(32px + var(--space-3));
 }
 
 .TopicCard-content {
     flex: 1;
+    padding: var(--space-2) 0;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--pad-xs);
+    gap: var(--space-1);
 }
 
 .TopicCard-actions {
@@ -1252,7 +1127,7 @@ button {
     justify-content: center;
     gap: 4px;
     flex-shrink: 0;
-    margin-left: var(--pad-sm);
+    margin-left: var(--space-2);
 }
 
 .TopicCard-actions .TopicCardLockButton {
@@ -1269,13 +1144,13 @@ button {
 
 /* Compact mode for schedule view - tighter vertical spacing */
 .TopicCard--compact {
-    padding-top: var(--pad-xs) !important;
-    padding-bottom: var(--pad-xs) !important;
+    padding-top: var(--space-1) !important;
+    padding-bottom: var(--space-1) !important;
 }
 
 /* Warning variant (used for large hackathon groups) */
 .TopicCard--warning {
-    --entity-card-border-color: var(--color-warning-border);
+    --entity-card-border-color: var(--soft-line);
 }
 
 /* ============================================
@@ -1283,50 +1158,50 @@ button {
    ============================================ */
 
 .EntityCard-title {
-    font-size: var(--font-size-base);
+    font-size: var(--type-md);
     font-weight: 500;
-    color: var(--color-text-main);
+    color: var(--fg);
     margin: 0;
-    line-height: var(--line-height-tight);
+    line-height: 1.3;
 }
 
 .EntityCard-meta {
-    font-size: var(--font-size-note);
-    color: var(--color-text-muted);
-    margin-top: var(--pad-xs);
+    font-size: var(--type-sm);
+    color: var(--muted);
+    margin-top: var(--space-1);
 }
 
 .EntityCard-warning {
-    font-size: var(--font-size-note);
-    color: var(--color-warning-text);
-    background-color: var(--color-warning-light);
-    padding: var(--pad-xs) var(--pad-sm);
-    border-radius: var(--radius-sm);
-    margin-top: var(--pad-xs);
+    font-size: var(--type-sm);
+    color: var(--fg);
+    background-color: var(--soft);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--corner-sm);
+    margin-top: var(--space-1);
 }
 
 .EntityCard-editForm {
     display: flex;
     flex-direction: column;
-    gap: var(--pad-xs);
-    padding: var(--pad-sm);
-    background: var(--color-bg-page);
-    border-radius: var(--radius-sm);
-    margin-top: var(--pad-xs);
+    gap: var(--space-1);
+    padding: var(--space-2);
+    background: var(--bg);
+    border-radius: var(--corner-sm);
+    margin-top: var(--space-1);
 }
 
 .EntityCard-input {
-    padding: var(--pad-sm);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-note);
+    padding: var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--corner-sm);
+    font-size: var(--type-sm);
     width: 100%;
     box-sizing: border-box;
 }
 
 .EntityCard-input:focus {
     outline: none;
-    border-color: var(--color-accent);
+    border-color: var(--accent);
 }
 
 @keyframes vote-poof {
@@ -1390,7 +1265,7 @@ button {
     left: 50%;
     width: 8px;
     height: 8px;
-    border-radius: var(--radius-full);
+    border-radius: 50%;
     animation: particle-fly 0.5s ease-out forwards;
 }
 
@@ -1405,10 +1280,10 @@ button {
     }
 }
 
-.vote-particle:nth-child(1) { --particle-end: translate(-30px, -30px); background: var(--color-warning); }
+.vote-particle:nth-child(1) { --particle-end: translate(-30px, -30px); background: var(--soft-line); }
 .vote-particle:nth-child(2) { --particle-end: translate(30px, -30px); background: #10b981; }
 .vote-particle:nth-child(3) { --particle-end: translate(-35px, 0px); background: #3b82f6; }
-.vote-particle:nth-child(4) { --particle-end: translate(35px, 0px); background: var(--color-error); }
+.vote-particle:nth-child(4) { --particle-end: translate(35px, 0px); background: var(--danger); }
 .vote-particle:nth-child(5) { --particle-end: translate(-25px, 25px); background: #8b5cf6; }
 .vote-particle:nth-child(6) { --particle-end: translate(25px, 25px); background: #ec4899; }
 
@@ -1420,10 +1295,10 @@ button {
 .TopicCard.vote-celebrating--interested .vote-particle:nth-child(6) { background: #fbbf24; }
 
 .TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(1) { background: #94a3b8; }
-.TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(2) { background: var(--color-text-subtle); }
+.TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(2) { background: var(--muted); }
 .TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(3) { background: #475569; }
 .TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(4) { background: #94a3b8; }
-.TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(5) { background: var(--color-text-subtle); }
+.TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(5) { background: var(--muted); }
 .TopicCard.vote-celebrating--notinterested .vote-particle:nth-child(6) { background: #475569; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1487,13 +1362,13 @@ button {
 
 :is(.LightningTalks) {
     width: 100%;
-    padding: 0 var(--pad-md) calc(var(--pad-lg) * 4) var(--pad-md);
+    padding: var(--space-3);
 }
 
 .HackathonProjects-createForm {
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
-    padding: var(--pad-lg);
-    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent) 100%);
+    padding: var(--space-4);
+    border-radius: var(--corner-md);
 }
 
 .HackathonProjects-createFormButtons {
@@ -1509,9 +1384,9 @@ button {
 .InterestedPartyAvatars-avatar {
     width: 28px;
     height: 28px;
-    border-radius: var(--radius-full);
-    border: 2px solid var(--color-white);
-    margin-left: calc(-1 * var(--pad-sm));
+    border-radius: 50%;
+    border: 2px solid var(--surface);
+    margin-left: calc(-1 * var(--space-2));
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
@@ -1520,9 +1395,9 @@ button {
 }
 
 .InterestedPartyAvatars-overflow {
-    color: var(--color-text-subtle);
-    margin-left: var(--pad-xs);
-    font-size: var(--font-sm);
+    color: var(--muted);
+    margin-left: var(--space-1);
+    font-size: var(--type-sm);
 }
 
 .ReplayView {
@@ -1530,7 +1405,7 @@ button {
     inset: 0;
     width: 100vw;
     height: 100dvh;
-    background: var(--color-bg-dark);
+    background: #0f172a;
     overflow: hidden;
     z-index: 100;
 }
@@ -1539,12 +1414,12 @@ button {
     position: absolute;
     top: 10px;
     left: 10px;
-    color: var(--color-text-muted);
+    color: var(--muted);
     font-family: monospace;
     z-index: 101;
     background: rgba(15, 23, 42, 0.8);
-    padding: var(--pad-sm) var(--pad-md);
-    border-radius: var(--radius-md);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--corner-md);
 }
 
 .ReplayView-error {
@@ -1552,12 +1427,12 @@ button {
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    color: var(--color-error);
-    font-size: var(--font-size-2xl);
-    padding: var(--pad-lg);
+    color: var(--danger);
+    font-size: var(--type-lg);
+    padding: var(--space-4);
     background: rgba(15, 23, 42, 0.9);
-    border-radius: var(--radius-md);
-    border: 1px solid var(--color-error);
+    border-radius: var(--corner-md);
+    border: 1px solid var(--danger);
 }
 
 .ReplayView-grid {
@@ -1568,14 +1443,14 @@ button {
 }
 
 .ReplayView-avatar {
-    border-radius: var(--radius-sm);
+    border-radius: var(--corner-sm);
     overflow: hidden;
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
 .ReplayView-avatar img {
     display: block;
-    border-radius: var(--radius-sm);
+    border-radius: var(--corner-sm);
 }
 
 .ActivitiesView-divider {
@@ -1592,8 +1467,8 @@ button {
 
 /* Pending approval: platform.css's .note, set in from the page's edges. */
 .PendingApprovalBanner {
-    margin: var(--pad-sm) var(--pad-md) 0;
-    font-size: var(--font-size-sm);
+    margin: var(--space-2) var(--space-3) 0;
+    font-size: var(--type-sm);
 }
 
 /* ==========================================================================
@@ -1601,47 +1476,47 @@ button {
    ========================================================================== */
 
 .CalendarDayView {
-    padding: var(--pad-lg);
+    padding: var(--space-4);
     max-width: 1400px;
     margin: 0 auto;
 }
 
 .CalendarDayView-header {
     display: flex;
-    gap: var(--pad-sm);
-    margin-bottom: var(--pad-lg);
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
     flex-wrap: wrap;
 }
 
 .CalendarDayView-dayButton {
-    padding: var(--pad-sm) var(--pad-md);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-bg-card);
-    color: var(--color-text-primary);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--corner-md);
+    background: var(--surface);
+    color: var(--fg);
     cursor: pointer;
-    font-size: var(--font-size-body);
+    font-size: var(--type-md);
     transition: all 0.15s ease;
 }
 
 .CalendarDayView-dayButton:hover {
-    background: var(--color-bg-page);
-    border-color: var(--color-interactive);
+    background: var(--bg);
+    border-color: var(--accent);
 }
 
 .CalendarDayView-dayButton--active {
-    background: var(--color-interactive);
+    background: var(--accent);
     color: white;
-    border-color: var(--color-interactive);
+    border-color: var(--accent);
 }
 
 .CalendarDayView-grid {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    background: var(--color-border);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: var(--corner-md);
     overflow: hidden;
 }
 
@@ -1649,16 +1524,16 @@ button {
     display: grid;
     grid-template-columns: 100px repeat(4, 1fr);
     gap: 1px;
-    background: var(--color-border);
+    background: var(--line);
 }
 
 .CalendarDayView-row--header {
-    background: var(--color-bg-page);
+    background: var(--bg);
 }
 
 .CalendarDayView-timeCell {
-    background: var(--color-bg-card);
-    padding: var(--pad-md);
+    background: var(--surface);
+    padding: var(--space-3);
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -1666,43 +1541,43 @@ button {
 }
 
 .CalendarDayView-timeCell--header {
-    font-weight: var(--font-weight-bold);
-    color: var(--color-text-secondary);
+    font-weight: 700;
+    color: var(--muted);
     text-transform: uppercase;
-    font-size: var(--font-size-meta);
+    font-size: var(--type-sm);
     letter-spacing: 0.5px;
 }
 
 .CalendarDayView-timeStart {
-    font-weight: var(--font-weight-bold);
-    color: var(--color-text-primary);
+    font-weight: 700;
+    color: var(--fg);
 }
 
 .CalendarDayView-timeEnd {
-    font-size: var(--font-size-meta);
-    color: var(--color-text-muted);
+    font-size: var(--type-sm);
+    color: var(--muted);
 }
 
 .CalendarDayView-roomHeader {
-    background: var(--color-bg-page);
-    padding: var(--pad-md);
+    background: var(--bg);
+    padding: var(--space-3);
     text-align: center;
 }
 
 .CalendarDayView-roomName {
-    font-weight: var(--font-weight-bold);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-body);
+    font-weight: 700;
+    color: var(--fg);
+    font-size: var(--type-md);
 }
 
 .CalendarDayView-roomCapacity {
-    font-size: var(--font-size-meta);
-    color: var(--color-text-muted);
+    font-size: var(--type-sm);
+    color: var(--muted);
 }
 
 .CalendarDayView-cell {
-    background: var(--color-bg-card);
-    padding: var(--pad-md);
+    background: var(--surface);
+    padding: var(--space-3);
     min-height: 120px;
 }
 
@@ -1710,20 +1585,20 @@ button {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--color-text-muted);
+    color: var(--muted);
     font-style: italic;
 }
 
 .CalendarDayView-cell--filled {
     display: flex;
     flex-direction: column;
-    gap: var(--pad-xs);
+    gap: var(--space-1);
 }
 
 .CalendarDayView-topic {
-    font-weight: var(--font-weight-bold);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-body);
+    font-weight: 700;
+    color: var(--fg);
+    font-size: var(--type-md);
     line-height: 1.3;
     /* Truncate long topics */
     display: -webkit-box;
@@ -1733,8 +1608,8 @@ button {
 }
 
 .CalendarDayView-facilitator {
-    font-size: var(--font-size-meta);
-    color: var(--color-text-secondary);
+    font-size: var(--type-sm);
+    color: var(--muted);
 }
 
 .CalendarDayView-votes {
@@ -1743,24 +1618,24 @@ button {
 
 .CalendarDayView-voteCount {
     display: inline-block;
-    background: var(--color-interactive);
+    background: var(--accent);
     color: white;
     padding: 2px 8px;
     border-radius: 12px;
-    font-size: var(--font-size-meta);
-    font-weight: var(--font-weight-bold);
+    font-size: var(--type-sm);
+    font-weight: 700;
 }
 
 .CalendarDayView-voters {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin-top: var(--pad-xs);
+    margin-top: var(--space-1);
 }
 
 .CalendarDayView-voter {
-    background: var(--color-bg-page);
-    color: var(--color-text-secondary);
+    background: var(--bg);
+    color: var(--muted);
     padding: 2px 6px;
     border-radius: 4px;
     font-size: 11px;
@@ -1768,41 +1643,41 @@ button {
 
 .CalendarDayView-empty {
     text-align: center;
-    padding: var(--pad-xl);
-    color: var(--color-text-muted);
+    padding: var(--space-5);
+    color: var(--muted);
 }
 
 .CalendarDayView-debug {
     background: #fef3c7;
     color: #92400e;
-    padding: var(--pad-sm) var(--pad-md);
-    border-radius: var(--radius-md);
-    margin-bottom: var(--pad-md);
-    font-size: var(--font-size-meta);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--corner-md);
+    margin-bottom: var(--space-3);
+    font-size: var(--type-sm);
     font-family: monospace;
 }
 
 /* Activities section */
 .CalendarDayView-activitiesSection {
-    margin-top: var(--pad-lg);
-    padding: var(--pad-md);
-    background: var(--color-bg-card);
-    border-radius: var(--radius-md);
-    border: 1px solid var(--color-border);
+    margin-top: var(--space-4);
+    padding: var(--space-3);
+    background: var(--surface);
+    border-radius: var(--corner-md);
+    border: 1px solid var(--line);
 }
 
 .CalendarDayView-activitiesHeader {
-    font-weight: var(--font-weight-bold);
-    font-size: var(--font-size-title);
-    margin-bottom: var(--pad-md);
-    color: var(--color-text-primary);
+    font-weight: 700;
+    font-size: var(--type-lg);
+    margin-bottom: var(--space-3);
+    color: var(--fg);
 }
 
 .CalendarDayView-activity {
     display: flex;
-    gap: var(--pad-md);
-    padding: var(--pad-sm) 0;
-    border-bottom: 1px solid var(--color-border);
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--line);
 }
 
 .CalendarDayView-activity:last-child {
@@ -1810,8 +1685,8 @@ button {
 }
 
 .CalendarDayView-activityTime {
-    font-weight: var(--font-weight-bold);
-    color: var(--color-interactive);
+    font-weight: 700;
+    color: var(--accent);
     min-width: 80px;
 }
 
@@ -1820,23 +1695,23 @@ button {
 }
 
 .CalendarDayView-activityDescription {
-    font-weight: var(--font-weight-bold);
-    color: var(--color-text-primary);
+    font-weight: 700;
+    color: var(--fg);
 }
 
 .CalendarDayView-activityCreator {
-    font-size: var(--font-size-meta);
-    color: var(--color-text-secondary);
+    font-size: var(--type-sm);
+    color: var(--muted);
 }
 
 .CalendarDayView-activityMembers {
-    font-size: var(--font-size-meta);
-    color: var(--color-text-muted);
-    margin-top: var(--pad-xs);
+    font-size: var(--type-sm);
+    color: var(--muted);
+    margin-top: var(--space-1);
 }
 
 .CalendarDayView-memberList {
-    color: var(--color-text-secondary);
+    color: var(--muted);
 }
 
 /* ============================================
@@ -1847,25 +1722,25 @@ button {
 .CreateSheet-typeSelector {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: var(--pad-md);
+    gap: var(--space-3);
 }
 
 .CreateSheet-typeBtn {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--pad-sm);
-    padding: var(--pad-lg);
-    background: var(--color-gray-50);
-    border: 2px solid var(--color-border);
-    border-radius: var(--radius-md);
+    gap: var(--space-2);
+    padding: var(--space-4);
+    background: var(--bg);
+    border: 2px solid var(--line);
+    border-radius: var(--corner-md);
     cursor: pointer;
     transition: all 0.15s ease;
 }
 
 .CreateSheet-typeBtn:hover {
-    background: var(--color-white);
-    border-color: var(--color-primary);
+    background: var(--surface);
+    border-color: var(--accent);
 }
 
 .CreateSheet-typeIcon {
@@ -1873,41 +1748,41 @@ button {
 }
 
 .CreateSheet-typeLabel {
-    font-size: var(--font-size-sm);
+    font-size: var(--type-sm);
     font-weight: 500;
-    color: var(--color-text);
+    color: var(--fg);
 }
 
 /* Form styles */
 .CreateSheet-form {
     display: flex;
     flex-direction: column;
-    gap: var(--pad-md);
+    gap: var(--space-3);
 }
 
 .CreateSheet-backBtn {
     align-self: flex-start;
     background: none;
     border: none;
-    color: var(--color-primary);
-    font-size: var(--font-size-sm);
+    color: var(--accent);
+    font-size: var(--type-sm);
     cursor: pointer;
-    padding: var(--pad-xs) 0;
-    margin-bottom: var(--pad-sm);
+    padding: var(--space-1) 0;
+    margin-bottom: var(--space-2);
 }
 
 .CreateSheet-input {
     width: 100%;
-    padding: var(--pad-md);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-base);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--corner-sm);
+    font-size: var(--type-md);
     transition: border-color 0.15s ease;
 }
 
 .CreateSheet-input:focus {
     outline: none;
-    border-color: var(--color-primary);
+    border-color: var(--accent);
 }
 
 .CreateSheet-textArea {
@@ -1916,14 +1791,14 @@ button {
 }
 
 .CreateSheet-info {
-    padding: var(--pad-md);
-    background: var(--color-gray-50);
-    border-radius: var(--radius-sm);
-    color: var(--color-text-secondary);
+    padding: var(--space-3);
+    background: var(--bg);
+    border-radius: var(--corner-sm);
+    color: var(--muted);
 }
 
 .CreateSheet-info p {
-    margin: 0 0 var(--pad-sm);
+    margin: 0 0 var(--space-2);
 }
 
 .CreateSheet-info p:last-child {
@@ -1931,28 +1806,28 @@ button {
 }
 
 .CreateSheet-error {
-    padding: var(--pad-sm) var(--pad-md);
+    padding: var(--space-2) var(--space-3);
     background: rgba(220, 53, 69, 0.1);
-    border-radius: var(--radius-sm);
-    color: var(--color-danger);
-    font-size: var(--font-size-sm);
+    border-radius: var(--corner-sm);
+    color: var(--danger);
+    font-size: var(--type-sm);
 }
 
 .CreateSheet-submitBtn {
     width: 100%;
-    padding: var(--pad-md);
-    background: var(--color-primary);
-    color: var(--color-white);
+    padding: var(--space-3);
+    background: var(--accent);
+    color: var(--surface);
     border: none;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-base);
+    border-radius: var(--corner-sm);
+    font-size: var(--type-md);
     font-weight: 600;
     cursor: pointer;
     transition: background 0.15s ease;
 }
 
 .CreateSheet-submitBtn:hover {
-    background: var(--color-primary-dark);
+    background: var(--accent);
 }
 
 /* ============================================
@@ -1970,41 +1845,42 @@ button {
 
 /* Location Map Component */
 .LocationMap {
-    margin-bottom: var(--pad-lg);
-    background: var(--color-white);
-    border-radius: var(--radius-md);
-    border: 1px solid var(--color-border);
+    margin-bottom: var(--space-4);
+    background: var(--surface);
+    border-radius: var(--corner-md);
+    border: 1px solid var(--line);
     overflow: hidden;
 }
 
 .LocationMap-header {
     display: flex;
     align-items: center;
-    gap: var(--pad-md);
-    padding: var(--pad-md) var(--pad-lg);
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
     background: linear-gradient(135deg, #2a3358 0%, #4553b8 100%);
     color: white;
 }
 
 .LocationMap-title {
     margin: 0;
-    font-size: var(--font-size-lg);
+    font-size: var(--type-md);
     font-weight: 600;
     flex: 1;
+    white-space: nowrap;
 }
 
 .LocationMap-count {
-    font-size: var(--font-size-sm);
+    font-size: var(--type-sm);
     opacity: 0.9;
 }
 
 .LocationMap-toggle {
-    padding: var(--pad-xs) var(--pad-md);
+    padding: var(--space-1) var(--space-3);
     background: rgba(255, 255, 255, 0.2);
     border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: var(--radius-sm);
+    border-radius: var(--corner-sm);
     color: white;
-    font-size: var(--font-size-sm);
+    font-size: var(--type-sm);
     cursor: pointer;
     transition: background 0.15s ease;
 }
@@ -2014,24 +1890,24 @@ button {
 }
 
 .LocationMap-container {
-    padding: var(--pad-md);
+    padding: var(--space-3);
 }
 
 .LocationMap-leaflet {
     width: 100%;
     height: 300px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--corner-sm);
     overflow: hidden;
 }
 
 .LocationMap-empty {
-    padding: var(--pad-xl);
+    padding: var(--space-5);
     text-align: center;
-    color: var(--color-text-secondary);
+    color: var(--muted);
 }
 
 .LocationMap-empty p {
-    margin: var(--pad-sm) 0;
+    margin: var(--space-2) 0;
 }
 
 .LocationMap-empty .emoji {
@@ -2045,17 +1921,17 @@ button {
 
 .LocationPopup strong {
     display: block;
-    margin-bottom: var(--pad-xs);
+    margin-bottom: var(--space-1);
 }
 
 .LocationPopup small {
-    color: var(--color-text-secondary);
+    color: var(--muted);
 }
 
 .LocationPopup a {
     display: inline-block;
-    margin-top: var(--pad-sm);
-    color: var(--color-primary);
+    margin-top: var(--space-2);
+    color: var(--accent);
     text-decoration: none;
 }
 
@@ -2065,7 +1941,7 @@ button {
 
 /* The shared app bar (platform/client's AppBar) on white, as OpenSpaces' header always was. */
 .Banner.bar {
-    background: var(--color-white);
+    background: var(--surface);
     gap: 0.5rem;
 }
 .Banner .connection-indicator-dot { margin-left: 2px; }

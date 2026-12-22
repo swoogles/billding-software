@@ -42,9 +42,9 @@ object LightningTalksView:
               metaText = Some(LightningTalkProposalCard.locationLabel(proposal)),
               rowClass = "LightningTalk-row LightningTalk-row--myProposal",
             ),
-            span(cls := "LightningTalks-statusNote", "Spots will be randomly assigned...sometime. TBD."),
+            p(cls := "muted", "Spots will be randomly assigned...sometime. TBD."),
             button(
-              cls := "LightningTalks-optOutBtn",
+              cls := "text-button",
               onClick --> Observer { _ =>
                 if !connectionStatus.checkReady() then
                   setErrorMsg.onNext(Some("Reconnecting... please wait and try again."))
