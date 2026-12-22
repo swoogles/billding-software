@@ -18,7 +18,7 @@ object TripView:
     val browsing = trip.browsing.signal
     val showing  = browsing.combineWith(trip.isEmpty).map(!_ && !_)
     div(
-      cls := tw"pb-40", // clear of the bar along the bottom
+      cls := tw"pb-8", // the bar is two rows while a trip is named
       trip.keep(clock),
       div(
         cls := tw"my-2 flex-wrap items-center justify-between gap-2",
@@ -45,7 +45,7 @@ object TripView:
       )),
       rides(trip, browsing),
       div(child <-- addRide(trip, clock, db)),
-      div(cls := tw"fixed inset-x-0 bottom-0 z-20 border-0 border-t border-(--line) bg-(--bg) pb-(--safe-bottom)", display <-- browsing.map(if _ then "none" else "block"), TripBar(trip)),
+      TripBar(trip, hidden = browsing),
     )
 
   private def rides(trip: Trip, browsing: Signal[Boolean]): HtmlElement =

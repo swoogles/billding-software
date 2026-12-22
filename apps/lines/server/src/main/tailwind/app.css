@@ -15,14 +15,11 @@
 main { max-width: 42rem; }
 
 .plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--space-2); }
-.card.play { display: block; text-decoration: none; color: inherit; font-weight: 600; margin: 0; }
+.card.play { display: block; font-weight: 600; margin: 0; }
 .card.mine { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
 .add { margin-top: 1.25rem; }
 
 .controls { padding: var(--space-1) 0 var(--space-2); border-bottom: 1px solid var(--line); }
-/* While the other parts are being read: Stop and "Said it" stay in reach at the bottom. */
-.runbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center; gap: var(--space-2);
-  padding: var(--space-2) var(--space-4) calc(var(--space-2) + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
 .controls .field { margin-top: var(--space-1); }
 .views { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0; }
 .range { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -30,7 +27,6 @@ main { max-width: 42rem; }
 .range-pick select { min-height: 36px; padding: var(--space-1) var(--space-2); }
 .controls .actions { margin: var(--space-2) 0 0; }
 
-.script { padding-bottom: 5rem; }
 .act { font-size: var(--type-md); margin-top: var(--space-6); }
 .scene { font-size: var(--type-md); margin: var(--space-5) 0 var(--space-2); }
 .direction { font-style: italic; color: var(--muted); }
@@ -46,12 +42,9 @@ main { max-width: 42rem; }
 .word.masked:not(.revealed)::before { content: attr(data-hint); position: absolute; left: 0; color: var(--fg); }
 .word.revealed { color: var(--accent); }
 
-/* Room at the bottom for the bars below that stay in reach. */
-.page-foot { max-width: 42rem; padding-bottom: calc(5rem + var(--safe-bottom)); }
+.page-foot { max-width: 42rem; }
 
-/* « ‹ › » for your own lines, always in reach at the bottom. */
-.linenav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; justify-content: center; align-items: center; gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+/* « ‹ › » for your own lines (a FootBar). */
 .linenav .button { min-width: 3rem; font-size: var(--type-lg); padding: 0 var(--space-3); }
 .linenav .position { min-width: 6.5rem; text-align: center; font-size: var(--type-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .speech.focus { box-shadow: 0 0 0 3px var(--accent); }

@@ -326,6 +326,15 @@ object Ask:
   /** Takes the question away (neither answered nor skipped). */
   def dismiss(): Unit = current.set(None)
 
+/** A bar that stays along the bottom of the screen, in thumb reach: a field to add with, or a few
+  * buttons. The page makes room for it, it rides on top of the phone's keyboard, and [[Undo]] and
+  * [[Ask]] sit just above it. One row of full-size controls. (An app's main sections are
+  * [[BottomTabs]] instead.)
+  */
+object FootBar:
+  def apply(mods: Modifier[HtmlElement]*): HtmlElement = div(cls := "foot-bar", mods)
+  def form(mods: Modifier[HtmlElement]*): HtmlElement  = com.raquo.laminar.api.L.form(cls := "foot-bar", mods)
+
 /** Something fetched from the server: still coming, failed, or here. */
 object Loaded:
   type State[A] = Option[Either[String, A]]

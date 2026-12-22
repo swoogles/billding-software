@@ -87,7 +87,8 @@ label.field { display: block; font-weight: 700; margin: var(--space-4) 0 var(--s
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--corner-md); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-2); }
 .card.on { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
-/* A card that's one big button. */
+/* A card that's one big link or button. */
+a.card { color: inherit; text-decoration: none; }
 button.card { display: block; width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 button.card:disabled { opacity: 0.6; cursor: default; }
 .card h3 { margin: 0 0 var(--space-1); font-size: var(--type-lg); }
@@ -146,6 +147,20 @@ body:has(.undo-bar) .ask-host { bottom: calc(5rem + env(safe-area-inset-bottom))
 /* Above the on-screen keyboard while it's up (Pwa.Keyboard sets these on <html>). */
 :root[data-keyboard] .undo-host, :root[data-keyboard] .ask-host { bottom: calc(1rem + var(--keyboard-inset)); }
 :root[data-keyboard] body:has(.undo-bar) .ask-host { bottom: calc(5rem + var(--keyboard-inset)); }
+
+/* FootBar (platform/client): stays along the bottom; Undo and Ask sit above it, and the page ends clear of them all.
+   Holds still while screens cross-fade (Router's View Transitions). */
+.foot-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) max(var(--space-4), calc((100% - 34rem) / 2)) calc(var(--space-2) + var(--safe-bottom));
+  background: var(--bg); border-top: 1px solid var(--line); view-transition-name: foot-bar; }
+body:has(.foot-bar) { padding-bottom: calc(4.5rem + var(--safe-bottom)); }
+body:has(.foot-bar):has(.undo-bar) { padding-bottom: calc(8.5rem + var(--safe-bottom)); }
+body:has(.foot-bar):has(.ask-bar) { padding-bottom: calc(13rem + var(--safe-bottom)); }
+body:has(.foot-bar) :is(.undo-host, .ask-host) { bottom: calc(4.6rem + var(--safe-bottom)); }
+body:has(.foot-bar):has(.undo-bar) .ask-host { bottom: calc(8.6rem + var(--safe-bottom)); }
+:root[data-keyboard] .foot-bar { bottom: var(--keyboard-inset); padding-bottom: var(--space-2); }
+:root[data-keyboard] body:has(.foot-bar) :is(.undo-host, .ask-host) { bottom: calc(4.6rem + var(--keyboard-inset)); }
+:root[data-keyboard] body:has(.foot-bar):has(.undo-bar) .ask-host { bottom: calc(8.6rem + var(--keyboard-inset)); }
 
 /* Dialog (platform/client): a question drawn over the page. */
 dialog.dialog { width: min(26rem, calc(100vw - 2rem)); margin: auto; border: 1px solid var(--line); border-radius: var(--corner-lg); padding: var(--space-4) 1.2rem;

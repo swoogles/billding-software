@@ -2,7 +2,7 @@ package com.billding.list
 
 import com.billding.platform.text.*
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, BackOnScreen, Burst, Button, Cached, Checklist, CopyText, Dialog, EditInPlace, Field, Geolocation, Http, LiveUpdates, NewId, Outbox, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
+import com.billding.platform.client.{AppBar, Ask, BackOnScreen, Burst, Button, Cached, Card, Checklist, CopyText, Dialog, EditInPlace, Field, FootBar, Geolocation, Http, LiveUpdates, Menu, NewId, Outbox, Pill, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -408,8 +408,8 @@ object Main:
     div(
       cls := tw"flex flex-col gap-2",
       child.maybe <-- freshKey.signal.map(_.map(key =>
-        div(
-          cls := "shortcut-key",
+        Card(
+          cls := "on shortcut-key",
           p(cls := tw"m-0 font-semibold", "Your Shortcut key"),
           CopyText(key, "Copy key"),
           Text.hint("Copy it now: it won't be shown again. It can only add to your lists. Keep it to yourself."),
@@ -458,7 +458,7 @@ object Main:
           cls := tw"mt-2 flex flex-col",
           others.map(l =>
             button(
-              typ := "button", cls := "list-pick",
+              typ := "button", cls := "menu-item", cls := tw"justify-between px-0!",
               span(l.name), span(cls := "muted", if l.open > 0 then l.open.toString else ""),
               onClick --> (_ => { settings.close(); openList(l.id) }),
             )
@@ -503,12 +503,12 @@ object Main:
 
   /** /siri: making the iOS Shortcut by hand, step by step, with the address and the key at hand. */
   private def siriScreen: HtmlElement =
-    def step(title: String, body: Modifier[HtmlElement]*) = li(cls := "siri-step", strong(cls := "siri-step-title", title), body)
+    def step(title: String, body: Modifier[HtmlElement]*) = li(strong(cls := tw"block", title), body)
     mainTag(
-      cls := "list-main siri",
+      cls := tw"wrap-anywhere",
       div(
         cls := tw"pt-2",
-        button(typ := "button", cls := "list-back", aria.label := "Back to List", span(aria.hidden := true, "‹"), "List",
+        backButton("List", "Back to List",
           onClick --> (_ => goHome())),
         h1(cls := "list-title", "Add with Siri"),
       ),
@@ -518,12 +518,13 @@ object Main:
       shortcutKeyPanel,
       h2("2. Make the Shortcut"),
       ol(
-        cls := "siri-steps",
+        cls := tw"my-2 grid gap-3 pl-5",
         step("Open the Shortcuts app and tap +."),
         step("Add “Dictate Text”.", Text.hint("Search the actions for it. Leave Stop Listening on After Pause.")),
         step("Add “Get Contents of URL”, and paste this as its URL:", CopyText(shortcutUrl)),
         step("Tap the arrow on that action to see more, then:",
           ul(
+            cls := tw"mt-1 grid gap-1 pl-4",
             li("Method: ", strong("POST")),
             li("Headers: add one. Key ", code("Authorization"), ", text ", code("Bearer "), " and then your key (one space after Bearer)."),
             li("Request Body: ", strong("JSON"), ". Add a Text field named ", code("text"), " and set it to Dictated Text (tap the field, then pick it above the keyboard)."),
@@ -537,7 +538,7 @@ object Main:
       h2("3. From the share sheet"),
       Text.muted("iPhone doesn't let web apps into the share sheet, but the same Shortcut can be there:"),
       ol(
-        cls := "siri-steps",
+        cls := tw"my-2 grid gap-3 pl-5",
         step("Open the Shortcut, tap ⓘ (or the name, then Details) and turn on “Show in Share Sheet”."),
         step("At the top, set what it receives to Text only, and “If there's no input” to “Ask For Text”."),
         step("Delete “Dictate Text”, and set the text field to Shortcut Input instead."),
@@ -546,7 +547,7 @@ object Main:
       h2("Optional: open List when you arrive at a store"),
       Text.muted("Web apps can't notice you arriving on their own (no background location), but an iPhone automation can open List for you. Nothing is sent until you tap Start."),
       ol(
-        cls := "siri-steps",
+        cls := tw"my-2 grid gap-3 pl-5",
         step("In Shortcuts, tap Automation, then + (New Automation), and pick “Arrive”."),
         step("Choose the store's location, and “Run Immediately” (or “Run After Confirmation”)."),
         step("Add “Open URLs” with this address, the store's name as List knows it at the end:",
@@ -562,7 +563,6 @@ object Main:
       // The screen stays on while a trip is open (Settings: Keep screen on while shopping).
       WakeLock.whileTrue(view.map(_.exists(_.trip.isDefined)).combineWith(keepAwake).map(_ && _).distinct),
       mainTag(
-        cls := "list-main",
         header,
         outbox.chip(cls := tw"mt-2"),
         child.maybe <-- failed.signal.map(_.map(e => Text.error(e))),
@@ -580,6 +580,9 @@ object Main:
   /** The kind of the list on screen, once it's drawn. */
   private lazy val kind: Signal[String] = view.map(_.fold(Kind.Groceries)(_.list.kind)).distinct
 
+  private def backButton(to: String, label: String, mods: Modifier[HtmlElement]*): HtmlElement =
+    Button.quiet(cls := tw"-mb-2 text-base! no-underline!", aria.label := label, span(aria.hidden := true, "‹ "), to, mods)
+
   /** A way back (to Groceries in grocery mode, to the overview otherwise) unless this is home;
     * the list's name; Start shopping (store lists) and the list's own settings (not Groceries).
     */
@@ -589,12 +592,11 @@ object Main:
       child.maybe <-- router.signal.combineWith(allLists).map {
         case (Page.Home, _) => None
         case (_, all)       =>
-          Some(button(typ := "button", cls := "list-back", aria.label := (if all then "Back to lists" else "Back to Groceries"),
-            span(aria.hidden := true, "‹"), if all then "Lists" else "Groceries", onClick --> (_ => goHome())))
+          Some(backButton(if all then "Lists" else "Groceries", if all then "Back to lists" else "Back to Groceries", onClick --> (_ => goHome())))
       },
       div(
         cls := tw"flex items-center justify-between gap-2",
-        h1(cls := "list-title", child.text <-- view.map(_.fold("List")(_.list.name))),
+        h1(cls := "list-title", cls := tw"min-w-0 wrap-anywhere", child.text <-- view.map(_.fold("List")(_.list.name))),
         div(
           cls := tw"flex shrink-0 items-center gap-1",
           child.maybe <-- view.map(_.filter(v => Kind.storeLike(v.list.kind)).map(v =>
@@ -605,7 +607,7 @@ object Main:
               case None    => Button("Start shopping", cls := tw"shrink-0", onClick --> (_ => openStores(None)))
           )),
           child.maybe <-- view.map(_.filterNot(_.list.groceries).map(_.list.name)).distinct.map(_.map(name =>
-            button(typ := "button", cls := "list-more", aria.label := s"About $name", "⋯",
+            button(typ := "button", cls := "bar-icon", cls := tw"text-(--muted)!", aria.label := s"About $name", "⋯",
               onClick --> (_ => listOpen.set(true)))
           )),
         ),
@@ -660,11 +662,11 @@ object Main:
 
   /** One field at the bottom, in thumb reach: "milk, 2 cups flour" adds two. */
   private def addBar: HtmlElement =
-    form(
+    FootBar.form(
       cls := "add-bar",
       onSubmit.preventDefault --> (_ => { add(draft.now()); draft.set("") }),
       input(
-        typ := "text", cls := tw"flex-1", aria.label := "Add items",
+        typ := "text", cls := tw"flex-1 rounded-full! px-4!", aria.label := "Add items",
         placeholder <-- kind.map {
           case Kind.Packing => "Add toothbrush, charger…"
           case Kind.Gifts   => "Add Ana: scarf, Ben: lego…"
@@ -759,8 +761,7 @@ object Main:
   private def overviewScreen: HtmlElement =
     div(
       mainTag(
-        cls := "list-main",
-        h1(cls := "list-title", cls := tw"pt-2", "Lists"),
+        h1(cls := "list-title", "Lists"),
         outbox.chip(cls := tw"mt-2"),
         child.maybe <-- failed.signal.map(_.map(e => Text.error(e))),
         child <-- lists.signal.map(_.isDefined).combineWith(lists.problem.signal).distinct.map {
@@ -770,15 +771,15 @@ object Main:
               children <-- lists.signal.map(_.getOrElse(Nil).filterNot(_.archived)).split(_.id) { (id, _, l) =>
                 router.link(
                   Page.Open(id),
-                  cls := "list-card",
+                  cls := "card list-card", cls := tw"m-0! flex min-h-16 items-center gap-3",
                   onClick --> (_ => openedHere = true),
-                  span(cls := "list-card-icon", aria.hidden := true, child.text <-- l.map(s => kindIcon(s.kind))),
+                  span(cls := tw"text-2xl", aria.hidden := true, child.text <-- l.map(s => kindIcon(s.kind))),
                   span(
-                    cls := "list-card-text",
-                    span(cls := "list-card-name", child.text <-- l.map(_.name)),
-                    span(cls := "list-card-preview", child.text <-- l.map(s => if s.preview.nonEmpty then s.preview else "Nothing on it")),
+                    cls := tw"grid min-w-0 flex-1",
+                    strong(cls := "list-card-name", child.text <-- l.map(_.name)),
+                    span(cls := "muted", cls := tw"truncate text-sm", child.text <-- l.map(s => if s.preview.nonEmpty then s.preview else "Nothing on it")),
                   ),
-                  span(cls := "list-card-count", cls("list-card-count--none") <-- l.map(_.open == 0),
+                  Pill(cls := tw"text-sm!", cls("good") <-- l.map(_.open > 0),
                     aria.label <-- l.map(s => s"${s.open} to go"), child.text <-- l.map(_.open.toString)),
                 )
               },
@@ -786,7 +787,7 @@ object Main:
                 Option.when(archived.nonEmpty)(detailsTag(
                   cls := tw"mt-4",
                   summaryTag(cls := "muted", s"Archived (${archived.size})"),
-                  archived.map(l => button(typ := "button", cls := "list-pick", span(l.name), onClick --> (_ => openList(l.id)))),
+                  archived.map(l => button(typ := "button", cls := "card", cls := tw"mt-2", l.name, onClick --> (_ => openList(l.id)))),
                 ))
               ),
             )
@@ -795,7 +796,7 @@ object Main:
           case (false, None) => Text.muted("Loading…")
         },
       ),
-      div(
+      FootBar(
         cls := "add-bar",
         Button.primary(cls := tw"flex-1", "New list", onClick --> (_ => { newList.set(""); newListOpen.set(true) })),
       ),
@@ -932,8 +933,8 @@ object Main:
       () => storesOpen.set(false),
       child.maybe <-- nearby.signal.combineWith(tripStore).map { (n, at) =>
         n.filterNot(name => at.exists(_.equalsIgnoreCase(name))).map(name =>
-          div(
-            cls := "store-nearby",
+          Card(
+            cls := "on store-nearby", cls := tw"mb-4! flex items-center justify-between gap-3",
             div(cls := tw"min-w-0", strong(name), Text.hint(child.text <-- nearbyWhy.signal)),
             Button.primary("Start here", aria.label := s"Start at $name", cls := tw"shrink-0", onClick --> (_ => startTrip(name))),
           )
@@ -1037,10 +1038,9 @@ object Main:
     val count = sharing.signal.map(_.getOrElse(Nil).count(_.on))
     div(
       mainTag(
-        cls := "list-main",
         div(
-          cls := tw"flex items-center justify-between gap-2 pt-2",
-          h1(cls := "share-title", "Shared with List"),
+          cls := tw"flex items-center justify-between gap-2",
+          h1("Shared with List"),
           Button.quiet("Cancel", onClick --> (_ => leaveShare(GroceriesId))),
         ),
         child <-- sharing.signal.map(_.exists(_.isEmpty)).distinct.map {
@@ -1057,20 +1057,19 @@ object Main:
                   onClick --> (_ => { lists.refresh(); shareListsOpen.set(true) })),
               ),
               div(
-                cls := "share-pieces",
+                cls := "share-pieces", cls := tw"mt-3",
                 // Keyed by what's shown, so a piece is drawn again when the server's reading comes.
                 children <-- sharing.signal.map(_.getOrElse(Nil).zipWithIndex).split((s, i) => (i, s.name, s.amount, s.section)) { (key, initial, piece) =>
                   val (i, first) = (key._1, initial._1)
                   Toggle(first.name, piece.map(_._1.on), on => sharing.update(_.map(all => all.updated(i, all(i).copy(on = on)))),
-                    hint = Phrase.dotted(first.amount, first.section.getOrElse("")))
+                    hint = Phrase.dotted(first.amount, first.section.getOrElse("")), cls := tw"border-0 border-t border-(--line) py-1")
                 },
               ),
             )
         },
       ),
       child.maybe <-- sharing.signal.map(_.exists(_.nonEmpty)).distinct.map(Option.when(_)(
-        div(
-          cls := "add-bar share-bar",
+        FootBar(
           Button.primary(
             cls := tw"flex-1",
             disabled <-- count.map(_ == 0),
@@ -1082,22 +1081,8 @@ object Main:
     )
 
   private def shareListSheet: HtmlElement =
-    Sheet(
-      "Add to which list?",
-      shareListsOpen.signal,
-      () => shareListsOpen.set(false),
-      div(
-        cls := tw"flex flex-col",
-        children <-- lists.signal.combineWith(shareTo.signal).map { (all, chosen) =>
-          val open = all.getOrElse(Nil).filterNot(_.archived)
-          (if open.exists(_.groceries) then open else ListSummary(GroceriesId, "Groceries", true, false, 0) :: open).map(l =>
-            button(
-              typ := "button", cls := "list-pick",
-              aria.current := (if l.id == chosen then "page" else "false"),
-              span(l.name), span(cls := "muted", if l.open > 0 then l.open.toString else ""),
-              onClick --> (_ => { shareTo.set(l.id); shareListsOpen.set(false) }),
-            )
-          )
-        },
-      ),
-    )
+    Menu("Add to which list?", shareListsOpen, lists.signal.combineWith(shareTo.signal).map { (all, chosen) =>
+      val open = all.getOrElse(Nil).filterNot(_.archived)
+      (if open.exists(_.groceries) then open else ListSummary(GroceriesId, "Groceries", true, false, 0) :: open).map(l =>
+        Menu.Item(if l.id == chosen then "✓" else "", l.name, () => shareTo.set(l.id), if l.open > 0 then s"${l.open} to go" else ""))
+    })

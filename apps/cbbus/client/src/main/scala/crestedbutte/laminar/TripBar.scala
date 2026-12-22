@@ -1,6 +1,6 @@
 package crestedbutte.laminar
 
-import com.billding.platform.client.{Button, Menu, Pwa, Share}
+import com.billding.platform.client.{Button, FootBar, Menu, Pwa, Share}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.*
 import crestedbutte.*
@@ -12,14 +12,14 @@ import scala.concurrent.ExecutionContext.Implicits.global
   * with a row above it for naming one while it's saved or edited.
   */
 object TripBar:
-  def apply(trip: Trip): HtmlElement =
+  def apply(trip: Trip, hidden: Signal[Boolean]): HtmlElement =
     val menuOpen = Var(false)
     val naming   = Var(false) // a new trip, about to be saved
-    div(
-      display <-- trip.isEmpty.combineWith(trip.hasSaved.signal).map((empty, saved) => if empty && !saved then "none" else "block"),
+    FootBar(
+      display <-- trip.isEmpty.combineWith(trip.hasSaved.signal, hidden).map((empty, saved, hide) => if hide || (empty && !saved) then "none" else "flex"),
       Menu("Trip options", menuOpen, options(trip, naming)),
       div(
-        cls := tw"mx-auto flex max-w-xl flex-col gap-2 px-4 py-3",
+        cls := tw"flex min-w-0 flex-1 flex-col gap-2",
         child.maybe <-- naming.signal.combineWith(trip.saved.signal, trip.locked.signal).map {
           case (true, _, _) =>
             Some(nameRow(Trip.suggestedName, "", "✕", name => if trip.saveAs(name) then naming.set(false), () => naming.set(false)))

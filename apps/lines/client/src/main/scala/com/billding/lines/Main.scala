@@ -1,6 +1,7 @@
 package com.billding.lines
 
 import com.billding.platform.client.*
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -212,8 +213,8 @@ object LineNav:
       val next = math.max(0, math.min(lines.size - 1, if at.now() < 0 && by > 0 then by - 1 else at.now() + by))
       at.set(next)
       show(script, lines(next))
-    div(
-      cls := "linenav", role := "group", aria.label := "Your lines",
+    FootBar(
+      cls := "linenav", cls := tw"justify-center", role := "group", aria.label := "Your lines",
       documentEvents(_.onKeyDown).filter(e => !e.target.isInstanceOf[dom.HTMLInputElement] && !e.target.isInstanceOf[dom.HTMLTextAreaElement] && !e.target.isInstanceOf[dom.HTMLSelectElement]) --> { e =>
         e.key match
           case "ArrowRight" => e.preventDefault(); move(1)
@@ -258,7 +259,8 @@ object RunLines:
           disabled <-- Main.place.signal.map(_.as.isEmpty).combineWith(running.signal).map(_ || _),
           onClick --> (_ => start(s))),
         child.maybe <-- running.signal.map(on => Option.when(on)(
-          div(cls := "runbar", role := "group", aria.label := "Reading the other parts",
+          // Over the line buttons while the other parts are being read.
+          FootBar(cls := tw"z-30! justify-center [view-transition-name:none]!", role := "group", aria.label := "Reading the other parts",
             Button("Stop", onClick --> (_ => stop())),
             child.maybe <-- waiting.signal.map(w => Option.when(w)(button(typ := "button", cls := "button primary next", "Said it: go on", onClick --> (_ => next())))),
           ))),
