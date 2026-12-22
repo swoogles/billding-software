@@ -67,7 +67,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
                     }
                   case _ => ZIO.succeed(first)
       views  <- ZIO.foreach(mine)(familyView)
-    yield Response.json(Me(me, views, SignedInUser.isGranted(request)).toJson)
+    yield ok(Me(me, views, SignedInUser.isGranted(request)))
 
   private def createFamily(request: Request) =
     for
@@ -80,7 +80,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       _    <- ZIO.logInfo(s"Family started with ${ks.size} kid(s)") @@ ZIOAspect.annotated("stage" -> "sayings-family", "by" -> me)
       f    <- families.family(id).someOrFail(IllegalStateException("family vanished"))
       view <- familyView(f)
-    yield Response.json(view.toJson).status(Status.Created)
+    yield ok(view).status(Status.Created)
 
   private def renameFamily(raw: String, request: Request) =
     for
@@ -97,7 +97,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       n       <- name(in.name, "A kid's name", 40)
       b       <- birthDate(in.birthDate)
       kid     <- families.addKid(id, n, b)
-    yield Response.json(KidView(kid.toString, n, b.map(_.toString)).toJson).status(Status.Created)
+    yield ok(KidView(kid.toString, n, b.map(_.toString))).status(Status.Created)
 
   private def updateKid(raw: String, rawKid: String, request: Request) =
     for
@@ -106,9 +106,8 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       in      <- body[NewKid](request)
       n       <- name(in.name, "A kid's name", 40)
       b       <- birthDate(in.birthDate)
-      ok      <- families.updateKid(id, kid, n, b)
-      _       <- refuse(Status.NotFound, "no such kid").unless(ok)
-    yield Response.json(KidView(kid.toString, n, b.map(_.toString)).toJson)
+      _       <- families.updateKid(id, kid, n, b).filterOrElse(identity)(refuse(Status.NotFound, "no such kid"))
+    yield ok(KidView(kid.toString, n, b.map(_.toString)))
 
   private def removeKid(raw: String, rawKid: String, request: Request) =
     for
@@ -121,7 +120,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
     for
       (id, me) <- member(raw, request)
       list     <- families.members(id)
-    yield Response.json(list.map(m => MemberView(m.email, m.joinedAt.toString, m.email == me)).toJson)
+    yield ok(list.map(m => MemberView(m.email, m.joinedAt.toString, m.email == me)))
 
   /** Anyone in a family can remove anyone, themselves included (leaving), but not the last member. */
   private def removeMember(raw: String, who: String, request: Request) =
@@ -143,13 +142,13 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       _        <- refuse(Status.BadRequest, "unknown kind of invite").unless(Set("join", "new_family", "share").contains(in.kind))
       invite   <- families.createInvite(in.kind, id, me)
       _        <- ZIO.logInfo(s"Invite link made (${in.kind})") @@ ZIOAspect.annotated("stage" -> "sayings-invite", "by" -> me)
-    yield Response.json(inviteView(invite).toJson).status(Status.Created)
+    yield ok(inviteView(invite)).status(Status.Created)
 
   private def pendingInvites(raw: String, request: Request) =
     for
       (id, _) <- member(raw, request)
       list    <- families.pendingInvites(id)
-    yield Response.json(list.map(inviteView).toJson)
+    yield ok(list.map(inviteView))
 
   private def cancelInvite(raw: String, token: String, request: Request) =
     for
@@ -168,7 +167,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
                    case Some(i) if i.usedAt.isDefined             => "used"
                    case Some(i) if i.expiresAt.isBefore(Instant.now) => "expired"
                    case Some(_)                                   => "ok"
-    yield Response.json(InviteInfo(found.fold("")(_.kind), found.fold("")(_.familyName), status, already).toJson)
+    yield ok(InviteInfo(found.fold("")(_.kind), found.fold("")(_.familyName), status, already))
 
   private def acceptInvite(token: String, request: Request) =
     for
@@ -197,7 +196,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
                     yield id.map(_ => into)
       family <- ZIO.fromOption(result).orElse(refuse(Status.Gone, "That invite link has already been used or has expired. Ask for a new one."))
       _      <- ZIO.logInfo(s"Invite accepted (${found.kind})") @@ ZIOAspect.annotated("stage" -> "sayings-invite", "by" -> me)
-    yield Response.json(Map("familyId" -> family.toString).toJson)
+    yield ok(Map("familyId" -> family.toString))
 
   // ---- Sharing ----
 
@@ -246,18 +245,17 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       (id, me) <- member(raw, request)
       entries  <- store.all(id)
       out      <- views(entries, id, me)
-    yield Response.json(out.toJson)
+    yield ok(out)
 
   /** Another family's list, read-only, while they share with this one. */
   private def theirList(raw: String, rawOther: String, request: Request) =
     for
       (id, me) <- member(raw, request)
       other    <- pathId(rawOther, "family")
-      ok       <- families.canSee(id, other)
-      _        <- refuse(Status.NotFound, "That family doesn't share with yours.").unless(ok)
+      _        <- families.canSee(id, other).filterOrElse(identity)(refuse(Status.NotFound, "That family doesn't share with yours."))
       entries  <- store.all(other)
       out      <- views(entries, id, me)
-    yield Response.json(out.toJson)
+    yield ok(out)
 
   /** One saying at random, from this family and the families sharing with it. */
   private def random(raw: String, request: Request) =
@@ -267,7 +265,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       not       = request.queryParam("not").flatMap(n => Try(UUID.fromString(n)).toOption)
       pick     <- store.random(id :: seeing.map(_.id), not)
       out      <- views(pick.toList, id, me)
-    yield out.headOption.fold(Response.json("null"))(v => Response.json(v.toJson))
+    yield ok(out.headOption)
 
   /** The photos in a multipart form: every file field named `photo`. */
   private def photosIn(form: Form) =
@@ -299,7 +297,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       now <- Clock.instant
       author = nameFrom(email)
       entry <- store.add(id, kid, saying, email, author, now, Nil)
-    yield Response.json(Map("id" -> entry.toString, "submitter" -> author).toJson).status(Status.Created)
+    yield ok(Map("id" -> entry.toString, "submitter" -> author)).status(Status.Created)
 
   private def add(raw: String, request: Request) =
     for
@@ -320,7 +318,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       entry    <- store.find(entryId).someOrFail(IllegalStateException("entry not found after saving"))
       out      <- views(List(entry), id, me)
       _        <- ZIO.logInfo(s"Saying added with ${photos.size} photo(s)") @@ ZIOAspect.annotated("stage", "sayings-add")
-    yield Response.json(out.head.toJson).status(Status.Created)
+    yield ok(out.head).status(Status.Created)
 
   /** An entry of this family, or not found. */
   private def ownEntry(familyId: UUID, raw: String) =
@@ -336,7 +334,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
       _        <- store.addPhotos(entry.id, photos)
       updated  <- store.find(entry.id).someOrFail(IllegalStateException("entry vanished"))
       out      <- views(List(updated), id, me)
-    yield Response.json(out.head.toJson)
+    yield ok(out.head)
 
   /** Only whoever wrote an entry can delete it. */
   private def delete(raw: String, rawEntry: String, request: Request) =
@@ -372,7 +370,7 @@ final class Api(store: SayingsStore, families: FamilyStore, publicUrl: String):
     // Read current memberships without the legacy auto-join on /api/me.
     Method.GET / "api" / "families" -> handler((r: Request) => handle("sayings-families") {
       me(r).flatMap(families.familiesOf).flatMap(fs => ZIO.foreach(fs)(f =>
-        store.count(f.id).map(n => RefView(f.id.toString, f.name, n)))).map(rows => Response.json(rows.toJson))
+        store.count(f.id).map(n => RefView(f.id.toString, f.name, n)))).map(ok(_))
     }),
     Method.POST / "api" / "sayings" -> handler((r: Request) => handle("sayings-add")(addSaying(r))),
     Method.GET / "api" / "me"                         -> handler((r: Request) => handle("sayings-me")(whoAmI(r))),

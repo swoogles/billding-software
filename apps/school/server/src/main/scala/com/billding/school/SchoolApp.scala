@@ -64,8 +64,7 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
       (days, menus) = found
     yield ok(Lunch(days, menus, MenuReader.MenuPage))
 
-  private final case class AddMenu(url: String)
-  private given JsonDecoder[AddMenu] = DeriveJsonDecoder.gen
+  private final case class AddMenu(url: String) derives JsonDecoder
 
   /** A month's menu from its link: downloaded, read by the LLM, checked, saved. */
   private def addMenu(request: Request): Task[Response] =
@@ -84,8 +83,8 @@ final class Api(store: MenuStore, reader: Option[MenuReader]):
                                ZIOAspect.annotated("stage" -> "school-menu", "warnings" -> menu.warnings.mkString(" | "))
             yield MenuRead(menu.month.toString, menu.days.count(!_.noSchool), menu.days.count(_.noSchool), menu.warnings))
               .tapError(e => ZIO.logWarning(s"Lunch menu not read: ${e.message}") @@ ZIOAspect.annotated("stage" -> "school-menu", "link" -> url.take(300)))
-              .fold(e => error(Status.fromInt(e.status), e.message), read => ok(read))
-        yield replied
+              .mapError(_.refused)
+        yield ok(replied)
 
   private def pdf(raw: String): Task[Response] =
     Try(YearMonth.parse(raw)).toOption.fold(ZIO.succeed(Response.status(Status.NotFound)))(month =>

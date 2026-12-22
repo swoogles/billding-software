@@ -5,6 +5,7 @@ import com.billding.platform.hosting.AppTool.Field
 import zio.*
 import zio.http.*
 import zio.json.*
+import zio.json.ast.Json
 
 object SayingsTools:
   val all = List(
@@ -21,7 +22,7 @@ object SayingsTools:
         ).orElseFail("Choose a family from my_families.")
         _ <- ZIO.fail("The saying is longer than 5000 characters.").when(args("text").length > 5000)
         body = Api.NewSaying(family.id, args("text"), args.get("speaker"))
-        result <- ctx.request(Request.post(URL.root / "api" / "sayings", Body.fromString(body.toJson)))
+        result <- ctx.post[Json](URL.root / "api" / "sayings", body)
       yield result
     },
   )

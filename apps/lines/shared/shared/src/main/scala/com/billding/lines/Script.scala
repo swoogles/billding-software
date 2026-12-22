@@ -166,5 +166,18 @@ object Plays:
 /** Someone's own script, kept private to them. */
 final case class MyScript(id: String, title: String, text: String, updatedAt: String) derives JsonCodec
 final case class MyScriptInfo(id: String, title: String, updatedAt: String) derives JsonCodec
-final case class SaveScript(text: String) derives JsonCodec
+final case class SaveScript(text: String) derives JsonCodec:
+  /** The script as it will be kept, or why it can't be. */
+  def parse: Either[String, SaveScript.Checked] =
+    lazy val script = Script.parse(text)
+    if text.length > SaveScript.MaxLength then Left("That script is too long (600 KB at most).")
+    else if script.characters.isEmpty then
+      Left("No speeches found. Start each speech with the speaker's name in capitals and a colon, like HAMLET: To be, or not to be.")
+    else Right(SaveScript.Checked(script.title.take(200), text, script.characters.size))
+
+object SaveScript:
+  /** Big enough for any play (Hamlet is about 180 KB). */
+  val MaxLength = 600_000
+
+  final case class Checked(title: String, text: String, characters: Int)
 final case class Saved(id: String, title: String, characters: Int) derives JsonCodec

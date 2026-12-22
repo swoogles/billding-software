@@ -2,7 +2,7 @@ package com.billding.lines
 
 import com.billding.platform.db.{Sql, database}
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Requests, SignedInUser}
-import com.billding.platform.hosting.Requests.error
+import com.billding.platform.hosting.Requests.{body, ok, pathId, refuse, valid}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -11,7 +11,6 @@ import zio.json.*
 import java.sql.Connection
 import java.util.UUID
 import javax.sql.DataSource
-import scala.util.Try
 
 /** Learn your lines, at lines.<domain>: the revival of memorizemylines.com. The public-domain
   * plays are open to anyone, no sign-in; adding your own script takes signing in, and it stays
@@ -105,27 +104,15 @@ final class ScriptStore(ds: DataSource):
 final class Api(store: ScriptStore):
   import LinesApp.web
 
-  /** Big enough for any play (Hamlet is about 180 KB). */
-  val MaxScript = 600_000
-
   private def as(stage: String, request: Request)(f: String => Task[Response]): UIO[Response] =
     Requests.as(stage, request, signIn = "Sign in to keep your own scripts.")(f)
 
-  private def id(raw: String): Option[UUID] = Try(UUID.fromString(raw)).toOption
+  private val notYours = "That isn't one of yours."
 
-  /** The script's title and character count, or why it can't be saved. */
-  private def check(request: Request): Task[Either[Response, (String, String, Int)]] =
-    request.body.asString.map(_.fromJson[SaveScript]).map {
-      case Left(_) => Left(error(Status.BadRequest, "That request didn't make sense."))
-      case Right(SaveScript(text)) if text.length > MaxScript => Left(error(Status.BadRequest, "That script is too long (600 KB at most)."))
-      case Right(SaveScript(text)) =>
-        val script = Script.parse(text)
-        if script.characters.isEmpty then
-          Left(error(Status.BadRequest, "No speeches found. Start each speech with the speaker's name in capitals and a colon, like HAMLET: To be, or not to be."))
-        else Right((script.title.take(200), text, script.characters.size))
-    }
+  private def script(request: Request): IO[Throwable, SaveScript.Checked] =
+    body[SaveScript](request).flatMap(s => valid(s.parse))
 
-  private val notFound = error(Status.NotFound, "That isn't one of yours.")
+  private def saved(id: UUID, s: SaveScript.Checked) = ok(Saved(id.toString, s.title, s.characters))
 
   private def play(file: String): Response =
     Plays.all.find(p => s"${p.id}.txt" == file).fold(Response.status(Status.NotFound))(p =>
@@ -135,26 +122,30 @@ final class Api(store: ScriptStore):
   val routes: Routes[Any, Response] = Routes(
     Method.GET / ""                  -> handler(web.page),
     Method.GET / "plays" / string("file") -> handler((f: String, _: Request) => play(f)),
-    Method.GET / "api" / "mine"      -> handler((r: Request) => as("lines-list", r)(e => store.list(e).map(l => Response.json(l.toJson)))),
+    Method.GET / "api" / "mine"      -> handler((r: Request) => as("lines-list", r)(e => store.list(e).map(ok(_)))),
     Method.GET / "api" / "mine" / string("id") -> handler((raw: String, r: Request) => as("lines-get", r) { e =>
-      id(raw).fold(ZIO.succeed(notFound))(i => store.get(e, i).map(_.fold(notFound)(s => Response.json(s.toJson))))
+      for
+        i <- pathId(raw).orElse(refuse(Status.NotFound, notYours))
+        s <- store.get(e, i).someOrElseZIO(refuse(Status.NotFound, notYours))
+      yield ok(s)
     }),
     Method.POST / "api" / "mine"     -> handler((r: Request) => as("lines-create", r) { e =>
-      check(r).flatMap {
-        case Left(response)           => ZIO.succeed(response)
-        case Right((title, text, n))  => store.create(e, title, text).map(i => Response.json(Saved(i.toString, title, n).toJson))
-      }
+      for
+        s <- script(r)
+        i <- store.create(e, s.title, s.text)
+      yield saved(i, s)
     }),
     Method.PUT / "api" / "mine" / string("id") -> handler((raw: String, r: Request) => as("lines-update", r) { e =>
-      (id(raw), ()) match
-        case (None, _) => ZIO.succeed(notFound)
-        case (Some(i), _) =>
-          check(r).flatMap {
-            case Left(response)          => ZIO.succeed(response)
-            case Right((title, text, n)) => store.update(e, i, title, text).map(if _ then Response.json(Saved(i.toString, title, n).toJson) else notFound)
-          }
+      for
+        i <- pathId(raw).orElse(refuse(Status.NotFound, notYours))
+        s <- script(r)
+        _ <- store.update(e, i, s.title, s.text).filterOrElse(identity)(refuse(Status.NotFound, notYours))
+      yield saved(i, s)
     }),
     Method.DELETE / "api" / "mine" / string("id") -> handler((raw: String, r: Request) => as("lines-delete", r) { e =>
-      id(raw).fold(ZIO.succeed(notFound))(i => store.delete(e, i).map(if _ then Response.json("{}") else notFound))
+      for
+        i <- pathId(raw).orElse(refuse(Status.NotFound, notYours))
+        _ <- store.delete(e, i).filterOrElse(identity)(refuse(Status.NotFound, notYours))
+      yield Response.json("{}")
     }),
   ) ++ web.routes

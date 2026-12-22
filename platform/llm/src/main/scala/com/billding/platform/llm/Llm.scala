@@ -44,7 +44,10 @@ enum Need(val capability: String, val label: String):
   case Pdfs   extends Need("pdf", "PDFs")
 
 /** A failed request, with what to tell the person (`status` is the HTTP status to answer with). */
-final case class LlmError(status: Int, message: String) extends Exception(message, null, false, false)
+final case class LlmError(status: Int, message: String) extends Exception(message, null, false, false):
+  /** The answer to the request that asked: `{"error": message}` with `status`. */
+  def refused: com.billding.platform.hosting.Refused =
+    com.billding.platform.hosting.Refused(com.billding.platform.hosting.Requests.error(zio.http.Status.fromInt(status), message))
 
 /** An LLM for any app on the host: one-shot reading and extracting (recipes, menus), on llm4s.
   * Each call is logged with its app's stage, who asked, the model and the tokens it used.

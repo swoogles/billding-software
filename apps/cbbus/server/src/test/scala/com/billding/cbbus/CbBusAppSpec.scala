@@ -23,18 +23,17 @@ object CbBusAppSpec extends ZIOSpecDefault:
     },
     test("next bus links decode into the actual scheduled plan, including the next service day") {
       import crestedbutte.*
-      import zio.json.*
       val time = java.time.ZonedDateTime.parse("2026-12-16T05:21:00-07:00[America/Denver]")
       def result(now: java.time.ZonedDateTime) =
         CbBusTools.next(Location.RecCenter, Location.MountaineerSquare, now, "https://bus.example")
-          .flatMap(_.fromJson[Map[String, String]]).toOption.get
+          .toOption.get
       val trip = result(time)
       val segment = UrlEncoding.decodePlan(trip("plan")).toOption.get.routeSegments.head
       val night = CbBusTools.next(Location.MountaineerSquare, Location.RecCenter, time.withHour(23), "https://bus.example")
       assertTrue(trip("planUrl") == s"https://bus.example/?plan=${trip("plan")}&add=1", trip("departure").startsWith("2026-12-16 05:51"), segment.start.l == Location.RecCenter,
         segment.end.l == Location.MountaineerSquare, segment.end.t.toString == "06:57 AM",
         result(time.withHour(23))("departure").startsWith("2026-12-17 05:21"),
-        night.exists(_.contains("2026-12-17 12:16 AM")), CbBusTools.next(Location.Almont, Location.Almont, time, "").isLeft)
+        night.exists(_.values.exists(_.contains("2026-12-17 12:16 AM"))), CbBusTools.next(Location.Almont, Location.Almont, time, "").isLeft)
     },
     test("every page path is the app; files are themselves") {
       for

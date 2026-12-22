@@ -86,24 +86,24 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
   /** First contact after Wi-Fi setup: a key, the claim code, and the claim screen. */
   private def setup(r: Request): Task[Response] =
     header(r, "ID") match
-      case None => ZIO.succeed(Response.json(Map("status" -> "404", "message" -> "No device ID was sent.").toJson).status(Status.NotFound))
+      case None => ZIO.succeed(ok(Map("status" -> "404", "message" -> "No device ID was sent.")).status(Status.NotFound))
       case Some(mac) =>
         for
           d        <- store.setup(mac.toUpperCase(java.util.Locale.ROOT), header(r, "Model").getOrElse(""), header(r, "FW-Version").getOrElse(""))
           picture  <- screens.claim(d.friendlyId, Report.size(header(r, "Width"), header(r, "Height")))
           (url, _) <- offer(picture)
           _        <- ZIO.logInfo(s"TRMNL ${d.friendlyId} set up (${d.model} ${d.firmware})") @@ ZIOAspect.annotated("stage", "trmnl-setup")
-        yield Response.json(SetupReply(200, d.apiKey, d.friendlyId, url, s"Claim it at ${publicUrl.stripPrefix("https://")} with code ${d.friendlyId}").toJson)
+        yield ok(SetupReply(200, d.apiKey, d.friendlyId, url, s"Claim it at ${publicUrl.stripPrefix("https://")} with code ${d.friendlyId}"))
 
   /** Every wake: the picture to show and when to wake next. */
   private def display(r: Request): Task[Response] =
     header(r, "Access-Token") match
-      case None => ZIO.succeed(Response.json(DisplayReply(500, "", "", 300, error = Some("No access token was sent.")).toJson).status(Status.Unauthorized))
+      case None => ZIO.succeed(ok(DisplayReply(500, "", "", 300, error = Some("No access token was sent."))).status(Status.Unauthorized))
       case Some(key) =>
         store.byKey(key).flatMap {
           case None =>
             // Unknown key (forgotten on the page): set up again for a new one.
-            ZIO.succeed(Response.json(DisplayReply(500, "", "", 300, resetFirmware = true, error = Some("Unknown device; set it up again.")).toJson))
+            ZIO.succeed(ok(DisplayReply(500, "", "", 300, resetFirmware = true, error = Some("Unknown device; set it up again."))))
           case Some(d) =>
             val report = Report.from(header(r, _))
             val pressed = header(r, "special_function")
@@ -125,7 +125,7 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
                            ZIO.logWarning(s"TRMNL ${d.friendlyId} restarted after $why") @@ ZIOAspect.annotated("stage", "trmnl-device-reset"))
               _       <- ZIO.logInfo(s"TRMNL ${d.friendlyId} shows $showing (${picture.length} bytes${action.fold("")(a => s", button: $a")})") @@
                            ZIOAspect.annotated("stage", "trmnl-display")
-            yield Response.json(DisplayReply(0, offered._1, offered._2, config.refreshMinutes * 60, special_function = config.button).toJson)
+            yield ok(DisplayReply(0, offered._1, offered._2, config.refreshMinutes * 60, special_function = config.button))
         }
 
   /** The display's own problem reports, kept in our logs. */

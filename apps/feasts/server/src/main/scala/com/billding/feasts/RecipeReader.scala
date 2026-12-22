@@ -2,12 +2,13 @@ package com.billding.feasts
 
 import com.billding.platform.llm.{Llm, LlmError, Part}
 import zio.*
+import zio.json.*
 
 import java.util.Base64
 import scala.util.Try
 
 /** A photo of a recipe page (shrunk on the phone) or a PDF of the recipe, base64. */
-final case class RecipePhoto(mediaType: String, data: String)
+final case class RecipePhoto(mediaType: String, data: String) derives JsonDecoder
 
 /** Hands recipe photos or a page to the LLM and returns its reply, which the phone reads with
   * RecipeImport.parse, exactly as it reads a reply pasted from the Claude app.

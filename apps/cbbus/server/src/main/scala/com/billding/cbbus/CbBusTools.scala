@@ -65,7 +65,7 @@ object CbBusTools:
   private val routes = List(RTA.Northbound.fullSchedule, RTA.Southbound.fullSchedule)
 
   private[cbbus] def next(from: Location, to: Location, now: ZonedDateTime, base: String,
-      origin: Option[GpsCoordinates] = None, destination: Option[GpsCoordinates] = None): Either[String, String] =
+      origin: Option[GpsCoordinates] = None, destination: Option[GpsCoordinates] = None): Either[String, Map[String, String]] =
     val trips = routes.flatMap(_.routeWithTimes.legs.flatMap(_.segmentFrom(from, to)))
     val minutes = now.getHour * 60 + now.getMinute
     trips.minByOption(s => Math.floorMod(s.start.t.localTime.value - minutes - 1, 1440)) match
@@ -83,7 +83,7 @@ object CbBusTools:
         Right((proximity("from", s.start.l, origin) ++ proximity("to", s.end.l, destination) ++ Map("from" -> label(s.start.l), "to" -> label(s.end.l),
           "departure" -> s"$date ${s.start.t}", "arrival" -> s"$arrival ${s.end.t}",
           "zone" -> "America/Denver", "plan" -> UrlEncoding.encode(Plan(List(s))),
-          "planUrl" -> s"$base/?plan=${UrlEncoding.encode(Plan(List(s)))}&add=1")).toJson)
+          "planUrl" -> s"$base/?plan=${UrlEncoding.encode(Plan(List(s)))}&add=1")))
 
   val all = List(
     AppTool("next_bus", "Next direct scheduled bus in Mountain time. Use stop names or user-approved latitude,longitude. Nearest stops use straight-line distance. No walking time is included. Ask for a destination if missing. Hosts that render views show the trip as the app does, with other times and a save button: then answer in one short sentence and don't repeat the times. Otherwise show planUrl as a tappable link; opening it adds the trip to the device's plan.",

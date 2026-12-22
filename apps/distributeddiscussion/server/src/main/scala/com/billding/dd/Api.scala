@@ -5,11 +5,10 @@ import com.billding.dd.db.*
 import com.billding.dd.stick.*
 import com.billding.dd.storage.*
 import com.billding.platform.hosting.{LiveUpdates, Refused, SignedInUser}
-import com.billding.platform.hosting.Requests.{handle, pathId, refuse}
+import com.billding.platform.hosting.Requests.{checked, handle, ok, pathId, refuse}
 import zio.*
 import zio.http.*
 import zio.json.*
-import zio.json.ast.Json
 
 import java.time.Instant
 import java.util.UUID
@@ -21,21 +20,11 @@ object Api:
   type Env = ParticipantRepo & DiscussionRepo & DiscussionParticipantRepo & SegmentRepo & InviteLinkRepo &
     AudioStorage & TalkingStick & EpisodeService & LiveUpdates[UUID, Changed]
 
-  /** What a discussion's open pages are told (over `/api/discussions/<id>/live`): which part
-    * changed, so they fetch just that.
-    */
-  final case class Changed(stick: Boolean = false, segments: Boolean = false) derives JsonEncoder
-  object Changed:
-    val Stick      = Changed(stick = true)
-    val Everything = Changed(stick = true, segments = true)
-
   private def tell(id: UUID, changed: Changed) = ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.publish(id, changed))
 
   /** A hold runs out on its own (TalkingStick drops it when next read); say so when it does. */
   private def tellWhenExpired(id: UUID, after: Duration) =
     ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.publishAfter(id, after.plusMillis(250), Changed.Stick))
-
-  private def obj(fields: (String, Json)*): Response = Response.json(Json.Obj(fields*).toJson)
 
   // ---- Who is asking ----
 
@@ -79,34 +68,17 @@ object Api:
   private def escape(s: String) =
     s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-  // ---- Request bodies ----
-
-  final case class CreateDiscussion(topic: String, targetDurationSeconds: Option[Int]) derives JsonDecoder
-  final case class Rename(displayName: String) derives JsonDecoder
-
-  private def parse[A: JsonDecoder](request: Request) =
-    request.body.asString.flatMap(body => ZIO.fromEither(body.fromJson[A]).orElse(refuse(Status.BadRequest, "That request was malformed.")))
-
   // ---- Handlers ----
 
   private def getMe(request: Request) =
-    me(request).map(p =>
-      obj(
-        "id"          -> Json.Str(p.id.toString),
-        "email"       -> Json.Str(p.email),
-        "displayName" -> p.displayName.fold(Json.Null)(Json.Str(_)),
-        "canCreate"   -> Json.Bool(SignedInUser.isGranted(request)),
-      )
-    )
+    me(request).map(p => ok(MeReply(p.id.toString, Some(p.email), p.displayName, SignedInUser.isGranted(request))))
 
   private def rename(request: Request) =
     for
       caller <- me(request)
-      body   <- parse[Rename](request)
-      name    = body.displayName.trim
-      _      <- refuse(Status.BadRequest, "A name is 1 to 60 characters.").unless(name.nonEmpty && name.length <= 60)
+      name   <- checked[Rename](request)(_.valid).map(_.displayName)
       _      <- ZIO.serviceWithZIO[ParticipantRepo](_.updateDisplayName(caller.id, name))
-    yield obj("displayName" -> Json.Str(name))
+    yield ok(Renamed(name))
 
   private def listDiscussions(request: Request) =
     for
@@ -114,32 +86,24 @@ object Api:
       discussions <- ZIO.serviceWithZIO[DiscussionRepo](_.findByParticipant(caller.id))
       withCounts  <- ZIO.foreach(discussions) { d =>
                        ZIO.serviceWithZIO[SegmentRepo](_.findByDiscussion(d.id)).map(segs =>
-                         Json.Obj(
-                           "id"                   -> Json.Str(d.id.toString),
-                           "topic"                -> Json.Str(d.topic),
-                           "status"               -> Json.Str(d.status),
-                           "segmentCount"         -> Json.Num(segs.size),
-                           "totalDurationSeconds" -> Json.Num(segs.map(_.durationSeconds).sum),
-                           "createdAt"            -> Json.Str(d.createdAt.toString),
-                         )
+                         DiscussionSummary(d.id.toString, d.topic, d.status, segs.size, segs.map(_.durationSeconds).sum, d.createdAt.toString)
                        )
                      }
-    yield obj("discussions" -> Json.Arr(withCounts*))
+    yield ok(Discussions(withCounts))
 
   private def createDiscussion(request: Request) =
     for
       caller <- me(request)
       _      <- refuse(Status.Forbidden, "Starting discussions needs an invitation from Bill.").unless(SignedInUser.isGranted(request))
-      body   <- parse[CreateDiscussion](request)
-      topic   = body.topic.trim
-      _      <- refuse(Status.BadRequest, "A topic is 1 to 200 characters.").unless(topic.nonEmpty && topic.length <= 200)
+      in     <- checked[CreateDiscussion](request)(_.valid)
+      topic   = in.topic
       id      = UUID.randomUUID()
       now    <- Clock.instant
       _      <- ZIO.serviceWithZIO[DiscussionRepo](_.create(DiscussionRow(
                   id = id,
                   topic = topic,
                   creatorId = caller.id,
-                  targetDurationSeconds = body.targetDurationSeconds.filter(_ > 0).getOrElse(600),
+                  targetDurationSeconds = in.targetDurationSeconds.getOrElse(600),
                   status = "open",
                   scheduledStart = None,
                   isLocked = false,
@@ -148,7 +112,7 @@ object Api:
                 )))
       _      <- ZIO.serviceWithZIO[DiscussionParticipantRepo](_.addParticipant(id, caller.id))
       _      <- ZIO.logInfo("Created a discussion") @@ ZIOAspect.annotated("discussion", id.toString)
-    yield obj("id" -> Json.Str(id.toString))
+    yield ok(Created(id.toString))
 
   private def getDiscussion(rawId: String, request: Request) =
     for
@@ -156,27 +120,14 @@ object Api:
       discussion <- ZIO.serviceWithZIO[DiscussionRepo](_.findById(id)).someOrElseZIO(refuse(Status.NotFound, "No such discussion."))
       segments   <- ZIO.serviceWithZIO[SegmentRepo](_.findByDiscussion(id))
       stick      <- ZIO.serviceWithZIO[TalkingStick](_.getState(id))
-    yield obj(
-      List(
-        "id"                   -> Json.Str(discussion.id.toString),
-        "topic"                -> Json.Str(discussion.topic),
-        "status"               -> Json.Str(discussion.status),
-        "segmentCount"         -> Json.Num(segments.size),
-        "totalDurationSeconds" -> Json.Num(segments.map(_.durationSeconds).sum),
-      ) ++ stick.heldBy.fold(List("stickFree" -> Json.Bool(true)))(h => List("stickHeldBy" -> Json.Str(h.toString)))*
-    )
+    yield ok(DiscussionReply(discussion.id.toString, discussion.topic, discussion.status, segments.size,
+      segments.map(_.durationSeconds).sum, stick.heldBy.map(_.toString)))
 
   private def getSegments(rawId: String, request: Request) =
     for
       (id, _)  <- member(rawId, request)
       segments <- ZIO.serviceWithZIO[SegmentRepo](_.findByDiscussion(id))
-    yield obj("segments" -> Json.Arr(segments.map(s =>
-      Json.Obj(
-        "id"              -> Json.Str(s.id.toString),
-        "durationSeconds" -> Json.Num(s.durationSeconds),
-        "audioUrl"        -> Json.Str(s"/audio/${s.storageKey}"),
-      )
-    )*))
+    yield ok(Segments(segments.map(s => SegmentInfo(s.id.toString, s.durationSeconds, s"/audio/${s.storageKey}"))))
 
   private def invite(rawId: String, request: Request) =
     for
@@ -188,7 +139,7 @@ object Api:
                       }
       now          <- Clock.instant
       _            <- ZIO.serviceWithZIO[InviteLinkRepo](_.create(InviteLinkRow(UUID.randomUUID(), id, caller.id, token, now)))
-    yield obj("token" -> Json.Str(token), "shareUrl" -> Json.Str(s"/join/$token"))
+    yield ok(Invite(token, s"/join/$token"))
 
   /** An invite link: whoever opens it (signed in, thanks to the gate) joins the discussion. */
   private def join(token: String, request: Request) =
@@ -212,38 +163,25 @@ object Api:
       stick        <- ZIO.service[TalkingStick]
       state        <- stick.getState(id)
       cooldown     <- stick.isOnCooldown(id, caller.id)
-    yield obj(
-      state.heldBy.fold(List("free" -> Json.Bool(true)))(h => List("heldBy" -> Json.Str(h.toString))) ++
-        state.recordingStartedAt.map(_ => "recording" -> Json.Bool(true)) ++
-        cooldown.map(c => "cooldownSeconds" -> Json.Num(c))*
-    )
+    yield ok(StickReply(state.heldBy.isEmpty, state.heldBy.map(_.toString), state.recordingStartedAt.isDefined, cooldown))
 
   private def claimStick(rawId: String, request: Request) =
     for
       (id, caller) <- member(rawId, request)
       stick        <- ZIO.service[TalkingStick]
       cooldown     <- stick.isOnCooldown(id, caller.id)
-      response     <- cooldown match
-                        case Some(seconds) =>
-                          ZIO.succeed(obj("error" -> Json.Str("You spoke last; give someone else a turn first."), "secondsRemaining" -> Json.Num(seconds)).status(Status.TooManyRequests))
-                        case None =>
-                          stick.claim(id, caller.id).tap(r => (tell(id, Changed.Stick) *> tellWhenExpired(id, TalkingStick.ClaimTimeout)).when(r.isRight)).map {
-                            case Right(claimedAt) =>
-                              obj("claimed" -> Json.Bool(true), "claimedAt" -> Json.Str(claimedAt.toString),
-                                "timeoutSeconds" -> Json.Num(TalkingStick.ClaimTimeout.toSeconds))
-                            case Left(heldBy) =>
-                              obj("claimed" -> Json.Bool(false), "heldBy" -> Json.Str(heldBy.toString), "error" -> Json.Str("Someone else has the stick.")).status(Status.Conflict)
-                          }
-    yield response
+      _            <- refuse(Status.TooManyRequests, "You spoke last; give someone else a turn first.").when(cooldown.nonEmpty)
+      claimedAt    <- stick.claim(id, caller.id).map(_.toOption).someOrElseZIO(refuse(Status.Conflict, "Someone else has the stick."))
+      _            <- tell(id, Changed.Stick) *> tellWhenExpired(id, TalkingStick.ClaimTimeout)
+    yield ok(Claimed(claimed = true, Some(claimedAt.toString), Some(TalkingStick.ClaimTimeout.toSeconds.toInt)))
 
   private def startRecording(rawId: String, request: Request) =
     for
       (id, caller) <- member(rawId, request)
       started      <- ZIO.serviceWithZIO[TalkingStick](_.startRecording(id, caller.id))
-      _            <- (tell(id, Changed.Stick) *> tellWhenExpired(id, TalkingStick.MaxRecording)).when(started)
-    yield
-      if started then obj("recording" -> Json.Bool(true), "maxSeconds" -> Json.Num(TalkingStick.MaxRecording.toSeconds))
-      else obj("error" -> Json.Str("Your claim on the stick expired. Claim it again.")).status(Status.BadRequest)
+      _            <- refuse(Status.BadRequest, "Your claim on the stick expired. Claim it again.").unless(started)
+      _            <- tell(id, Changed.Stick) *> tellWhenExpired(id, TalkingStick.MaxRecording)
+    yield ok(Started(recording = true, Some(TalkingStick.MaxRecording.toSeconds.toInt)))
 
   /** Giving the stick back without submitting. With three or more people, that costs a lockout,
     * so nobody can hog the stick by claiming and discarding.
@@ -256,7 +194,7 @@ object Api:
       count        <- ZIO.serviceWithZIO[DiscussionParticipantRepo](_.getParticipantCount(id))
       _            <- stick.setCooldown(id, caller.id, 60).when(count >= 3)
       _            <- tell(id, Changed.Stick)
-    yield obj("released" -> Json.Bool(true))
+    yield ok(Released(true))
 
   // ---- Audio ----
 
@@ -290,7 +228,7 @@ object Api:
       _             <- stick.release(id, caller.id)
       _             <- stick.setCooldown(id, caller.id, 30)
       _             <- tell(id, Changed.Everything)
-    yield obj("id" -> Json.Str(segmentId.toString), "storageKey" -> Json.Str(storageKey), "processedDuration" -> Json.Num(processed))
+    yield ok(Uploaded(segmentId.toString, storageKey, processed))
 
   private def rawAudio(rawId: String, filename: String, request: Request) =
     for

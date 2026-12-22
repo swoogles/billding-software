@@ -73,6 +73,20 @@ object Requests:
       a    <- ZIO.fromEither(text.fromJson[A]).orElse(refuse(Status.BadRequest, "That request didn't make sense."))
     yield a
 
+  /** The body read as `A` and passed through `check`, a pure parse that tidies it or says why it
+    * won't do: its `Left(reason)` is a 400 with that reason.
+    *
+    * {{{
+    * draft <- checked[RecipeDraft](request)(_.valid)
+    * }}}
+    */
+  def checked[A: JsonDecoder](request: Request, maxBytes: Int = DefaultMaxBody)(check: A => Either[String, A]): IO[Throwable, A] =
+    body[A](request, maxBytes).flatMap(a => valid(check(a)))
+
+  /** The value, or a 400 with the reason it isn't valid: what a pure parse found, for the API. */
+  def valid[A](parsed: Either[String, A]): IO[Refused, A] =
+    ZIO.fromEither(parsed).catchAll(refuse(Status.BadRequest, _))
+
   /** An id from the path; a 404 ("No such <what>.") if it isn't one. */
   def pathId(raw: String, what: String = "thing"): IO[Refused, UUID] =
     ZIO.fromOption(Try(UUID.fromString(raw)).toOption).orElse(refuse(Status.NotFound, s"No such $what."))

@@ -34,18 +34,6 @@ object Main:
     canCreate: Boolean,
   )
 
-  // ============ Replies from the API ============
-  final case class MeReply(id: String, email: Option[String] = None, displayName: Option[String] = None, canCreate: Boolean = false) derives JsonDecoder
-  final case class Renamed(displayName: String) derives JsonDecoder
-  final case class Discussions(discussions: List[DiscussionSummary]) derives JsonDecoder
-  final case class Created(id: String) derives JsonDecoder
-  final case class DiscussionReply(topic: String) derives JsonDecoder
-  final case class Segments(segments: List[SegmentInfo]) derives JsonDecoder
-  final case class StickReply(free: Boolean = false, heldBy: Option[String] = None, recording: Boolean = false, cooldownSeconds: Option[Int] = None) derives JsonDecoder
-  final case class Claimed(claimed: Boolean, timeoutSeconds: Option[Int] = None) derives JsonDecoder
-  final case class Started(recording: Boolean) derives JsonDecoder
-  final case class Invite(shareUrl: String) derives JsonDecoder
-
   val authUser = Var(Option.empty[AuthUser])
 
   def loadMe(): Unit =
@@ -57,7 +45,7 @@ object Main:
   def rename(): Unit =
     val current = authUser.now().flatMap(_.displayName).getOrElse("")
     Option(dom.window.prompt("Your name, as others in a discussion see it:", current)).map(_.trim).filter(_.nonEmpty).foreach { name =>
-      Http.put[Renamed]("/api/me/name", js.JSON.stringify(js.Dynamic.literal(displayName = name))).foreach {
+      Http.put[Renamed]("/api/me/name", Rename(name).toJson).foreach {
         case Right(r)      => authUser.update(_.map(_.copy(displayName = Some(r.displayName))))
         case Left(problem) => errorMessage.set(Some(s"Couldn't change your name. $problem"))
       }
@@ -121,8 +109,6 @@ object Main:
   val successMessage = Var(Option.empty[String])
   val segments       = Var(List.empty[SegmentInfo])
 
-  case class SegmentInfo(id: String, durationSeconds: Double, audioUrl: String) derives JsonDecoder
-
   // Recording state
   var mediaRecorder: Option[MediaRecorder] = None
   var audioChunks: js.Array[dom.Blob]      = js.Array()
@@ -167,15 +153,6 @@ object Main:
     )
 
   // ============ Home View ============
-  
-  case class DiscussionSummary(
-    id: String,
-    topic: String,
-    status: String,
-    segmentCount: Int,
-    totalDurationSeconds: Double,
-    createdAt: String,
-  ) derives JsonDecoder
   
   val recentDiscussions = Var(List.empty[DiscussionSummary])
   
@@ -519,7 +496,7 @@ object Main:
   def createDiscussion(topic: String): Unit =
     authUser.now() match
       case Some(_) =>
-        Http.post[Created]("/api/discussions", js.JSON.stringify(js.Dynamic.literal(topic = topic))).foreach {
+        Http.post[Created]("/api/discussions", CreateDiscussion(topic).toJson).foreach {
           case Right(c) =>
             router.go(Route.Discussion(c.id))
           case Left(problem) => errorMessage.set(Some(s"Couldn't start the discussion. $problem"))
@@ -541,8 +518,6 @@ object Main:
   // The server says when the stick or the segments change (platform/client's LiveUpdates), and
   // the page fetches just that part. Its first message on every connection loads both, so a page
   // that was offline or asleep catches up.
-
-  final case class Changed(stick: Boolean = false, segments: Boolean = false) derives JsonDecoder
 
   var live: Option[LiveUpdates[Changed]] = None
   var lastSegmentCount: Int             = 0

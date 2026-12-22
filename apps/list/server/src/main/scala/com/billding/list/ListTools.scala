@@ -52,7 +52,7 @@ object ListTools:
       for
         list <- find(ctx, args.get("list"))
         view <- ctx.json[ListView](Request.get(URL.root / "api" / "lists" / list.id))
-      yield compact(ctx.base, view).toJson
+      yield compact(ctx.base, view)
     },
     AppTool("add_items", "Add items to a family shopping list (Groceries unless another list is named) as the signed-in member, only when the user asks. Amounts go in the text (\"2 cups flour\"); an item already there gets the amount added. Pass a new requestId per request: retrying with the same one adds nothing twice.",
       List(
@@ -76,7 +76,7 @@ object ListTools:
                     case None    => Random.nextUUID.map(u => s"c-$u")
         list   <- find(ctx, args.get("list"))
         body    = AddItems(pieces.zipWithIndex.map((t, i) => Piece(s"$prefix-$i", t)))
-        view   <- ctx.json[ListView](Request.post(URL.root / "api" / "lists" / list.id / "items", Body.fromString(body.toJson)))
-      yield Added(view.list.name, pieces, view.list.open, url(ctx.base, view.list)).toJson
+        view   <- ctx.post[ListView](URL.root / "api" / "lists" / list.id / "items", body)
+      yield Added(view.list.name, pieces, view.list.open, url(ctx.base, view.list))
     },
   )

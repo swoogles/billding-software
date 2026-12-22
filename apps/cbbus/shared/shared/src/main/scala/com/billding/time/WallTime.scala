@@ -1,6 +1,7 @@
 package com.billding.time
 
 import scala.util.matching.Regex
+import zio.json.*
 
 case class Minutes private (
   value: Int) {
@@ -32,7 +33,7 @@ object Minutes {
 
 }
 
-sealed trait HourNotation
+sealed trait HourNotation derives JsonCodec
 
 object HourNotation {
   case object Twelve extends HourNotation
@@ -191,6 +192,10 @@ case class WallTime private (
 }
 
 object WallTime {
+  /** On the wire as its minutes of the day. */
+  implicit val codec: JsonCodec[WallTime] =
+    JsonCodec.int.transform(WallTime.fromMinutes, _.localTime.value)
+
   def fromMinutes(
     m: Int,
   ) = WallTime(Minutes.safe(m), HourNotation.Twelve)

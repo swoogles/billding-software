@@ -1,94 +1,62 @@
 package com.billding.feasts
 
+import com.augustnagro.magnum.*
 import com.billding.cookbook.Ingredient
-import com.billding.platform.db.Sql
+import com.billding.platform.db.{Pg, Sql}
+import com.billding.platform.db.Pg.given
 import zio.*
-import zio.json.*
 
-import java.sql.{Connection, ResultSet}
+import java.time.Instant
 import javax.sql.DataSource
 
 /** Recipes in the `feasts` schema. */
 final class RecipeStore(ds: DataSource):
+  import RecipeStore.{given, *}
+
   private val db = Sql(ds, "feasts")
-
-  private val Columns =
-    "id, title, servings, ingredients::text, steps::text, notes, source_url, tags, created_by, updated_by, created_at, updated_at"
-
-  private def read(rs: ResultSet): Recipe =
-    def json[A: JsonDecoder](col: Int) = rs.getString(col).fromJson[A].fold(e => throw IllegalStateException(s"bad JSON in column $col: $e"), identity)
-    Recipe(
-      id = rs.getString(1),
-      title = rs.getString(2),
-      servings = Option(rs.getObject(3)).map(_.asInstanceOf[Number].intValue),
-      ingredients = json[List[Ingredient]](4),
-      steps = json[List[Step]](5),
-      notes = Option(rs.getString(6)),
-      sourceUrl = Option(rs.getString(7)),
-      tags = rs.getArray(8).getArray.asInstanceOf[Array[AnyRef]].map(_.toString).toList,
-      createdBy = rs.getString(9),
-      updatedBy = rs.getString(10),
-      createdAt = rs.getTimestamp(11).toInstant.toString,
-      updatedAt = rs.getTimestamp(12).toInstant.toString,
-    ).groceriesFirst
 
   /** Newest first. */
   def all: Task[List[Recipe]] =
-    db("list") { c =>
-      val rs = c.createStatement().executeQuery(s"SELECT $Columns FROM recipes ORDER BY created_at DESC, id")
-      val b  = List.newBuilder[Recipe]
-      while rs.next() do b += read(rs)
-      b.result()
-    }
+    db.connect("list")(sql"SELECT $Columns FROM recipes ORDER BY created_at DESC, id".query[Row].run().map(_.recipe).toList)
+
+  def find(id: String): Task[Option[Recipe]] =
+    db.connect("find")(sql"SELECT $Columns FROM recipes WHERE id = $id".query[Row].run().headOption.map(_.recipe))
 
   /** A new recipe, with an id like the original app's Firestore ones (20 letters and digits). */
-  def create(draft: RecipeDraft, by: String): Task[String] =
+  def create(d: RecipeDraft, by: String): Task[String] =
     val id = scala.util.Random.alphanumeric.take(20).mkString
-    db("create") { c =>
-      val s = c.prepareStatement(
-        """INSERT INTO recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by)
-          |VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?)""".stripMargin
-      )
-      fill(c, s, draft, 2)
-      s.setString(1, id); s.setString(9, by); s.setString(10, by)
-      s.executeUpdate()
+    db.connect("create") {
+      sql"""INSERT INTO recipes (id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by)
+            VALUES ($id, ${d.title}, ${d.servings}, ${d.ingredients}, ${d.steps}, ${d.notes}, ${d.sourceUrl}, ${d.tags}, $by, $by)"""
+        .update.run()
       id
     }
 
   /** False when there's no such recipe. */
-  def update(id: String, draft: RecipeDraft, by: String): Task[Boolean] =
-    db("update") { c =>
-      val s = c.prepareStatement(
-        """UPDATE recipes SET title = ?, servings = ?, ingredients = ?::jsonb, steps = ?::jsonb, notes = ?, source_url = ?, tags = ?,
-          |  updated_by = ?, updated_at = now() WHERE id = ?""".stripMargin
-      )
-      fill(c, s, draft, 1)
-      s.setString(8, by); s.setString(9, id)
-      s.executeUpdate() == 1
+  def update(id: String, d: RecipeDraft, by: String): Task[Boolean] =
+    db.connect("update") {
+      sql"""UPDATE recipes SET title = ${d.title}, servings = ${d.servings}, ingredients = ${d.ingredients}, steps = ${d.steps},
+              notes = ${d.notes}, source_url = ${d.sourceUrl}, tags = ${d.tags}, updated_by = $by, updated_at = now()
+            WHERE id = $id""".update.run() == 1
     }
 
   def delete(id: String): Task[Unit] =
-    db("delete") { c =>
-      val s = c.prepareStatement("DELETE FROM recipes WHERE id = ?")
-      s.setString(1, id)
-      s.executeUpdate()
-      ()
-    }
+    db.connect("delete")(sql"DELETE FROM recipes WHERE id = $id".update.run()).unit
 
-  /** Sets a draft's seven columns, starting at parameter `from`. */
-  private def fill(c: Connection, s: java.sql.PreparedStatement, d: RecipeDraft, from: Int): Unit =
-    s.setString(from, d.title)
-    d.servings.fold(s.setNull(from + 1, java.sql.Types.INTEGER))(n => s.setInt(from + 1, n))
-    s.setString(from + 2, d.ingredients.toJson)
-    s.setString(from + 3, d.steps.toJson)
-    s.setString(from + 4, d.notes.orNull)
-    s.setString(from + 5, d.sourceUrl.orNull)
-    s.setArray(from + 6, c.createArrayOf("text", d.tags.toArray[AnyRef]))
+object RecipeStore:
+  private given ingredients: DbCodec[List[Ingredient]] = Pg.jsonb
+  private given steps: DbCodec[List[Step]]             = Pg.jsonb
 
-  def find(id: String): Task[Option[Recipe]] =
-    db("find") { c =>
-      val s = c.prepareStatement(s"SELECT $Columns FROM recipes WHERE id = ?")
-      s.setString(1, id)
-      val rs = s.executeQuery()
-      Option.when(rs.next())(read(rs))
-    }
+  private val Columns = SqlLiteral(
+    "id, title, servings, ingredients, steps, notes, source_url, tags, created_by, updated_by, created_at, updated_at"
+  )
+
+  /** A `recipes` row, in [[Columns]] order. */
+  private final case class Row(
+    id: String, title: String, servings: Option[Int], ingredients: List[Ingredient], steps: List[Step],
+    notes: Option[String], sourceUrl: Option[String], tags: List[String], createdBy: String, updatedBy: String,
+    createdAt: Instant, updatedAt: Instant,
+  ) derives DbCodec:
+    def recipe: Recipe =
+      Recipe(id, title, servings, ingredients, steps, notes, sourceUrl, tags, createdBy, updatedBy,
+        createdAt.toString, updatedAt.toString).groceriesFirst

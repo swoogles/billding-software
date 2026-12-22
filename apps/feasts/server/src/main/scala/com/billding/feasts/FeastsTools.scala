@@ -26,9 +26,9 @@ object FeastsTools:
             Try(URI.create(url)).toOption.exists(u => u.getHost != null && u.getUserInfo == null))
         list <- ctx.json[List[Recipe]](Request.get(recipes))
       yield list.find(_.sourceUrl.exists(_.takeWhile(_ != '#') == url.takeWhile(_ != '#'))) match
-        case Some(r) => Map("existing" -> r.title, "url" -> s"${ctx.base}/recipes/${r.id}").toJson
+        case Some(r) => Map("existing" -> r.title, "url" -> s"${ctx.base}/recipes/${r.id}")
         case None => Map("reviewUrl" -> s"${ctx.base}/recipes/new?review=${URLEncoder.encode(url, UTF_8)}",
-          "next" -> "Confirm paid extraction in Feasts, then review and save.").toJson
+          "next" -> "Confirm paid extraction in Feasts, then review and save.")
     },
     AppTool("prepare_groceries", "A recipe's checked ingredients for the family's Groceries list (in the List app). By default only prepares them and changes nothing. Set add=true only when the user asks to put them on Groceries: they go on as the recipe's, replacing what it had there, so Undo and Remove in Feasts and List still work.",
       List(Field("id", "Recipe ID from list_recipes.", "recipe-123"),
@@ -48,11 +48,11 @@ object FeastsTools:
         url = s"${ctx.base}/recipes/$id#groceries"
         result <-
           if add then
-            ctx.json[GroceryStatus](Request.post(recipes / id / "groceries", Body.fromString(AddGroceries(chosen.map(_.id)).toJson)))
+            ctx.post[GroceryStatus](recipes / id / "groceries", AddGroceries(chosen.map(_.id)))
               .as(Prepared(recipe.title, selected, url, added = true, next = "On Groceries now. To undo, remove them on the recipe in Feasts or from one of its items in List."))
           else ZIO.succeed(Prepared(recipe.title, selected, url, added = false,
             next = if ctx.mayWrite then "Not added yet. Call again with add=true if the user wants them on Groceries."
                    else "Not added. Offer the recipe link, whose Add to Groceries button adds them."))
-      yield result.toJson
+      yield result
     },
   )

@@ -6,7 +6,7 @@ import com.billding.platform.db.database
 import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Running, SignedInUser}
 import com.billding.list.Groceries
 import com.billding.platform.hosting.Refused
-import com.billding.platform.hosting.Requests.{body, error, handle, me, refuse}
+import com.billding.platform.hosting.Requests.{body, checked, handle, me, ok, refuse}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -58,61 +58,53 @@ final class Api(store: RecipeStore, reader: Option[RecipeReader] = None, groceri
   import FeastsApp.web
 
   /** What the phone sends to import: a link, or photos of the pages. */
-  private final case class ImportRequest(url: Option[String] = None, photos: Option[List[RecipePhoto]] = None)
-  private given JsonDecoder[RecipePhoto]   = DeriveJsonDecoder.gen
-  private given JsonDecoder[ImportRequest] = DeriveJsonDecoder.gen
+  private final case class ImportRequest(url: Option[String] = None, photos: Option[List[RecipePhoto]] = None) derives JsonDecoder
+
+  private final case class Imported(text: String) derives JsonEncoder
+
+  private def badImport = refuse(Status.BadRequest, s"Send a link, or between 1 and ${RecipeReader.MaxPhotos} photos.")
 
   /** The LLM's reading of a recipe, as text the phone parses; or what went wrong, in plain words. */
   private def importRecipe(request: Request): Task[Response] =
-    reader match
-      case None => ZIO.succeed(error(Status.ServiceUnavailable, "Recipe import is not set up on the server yet."))
-      case Some(reader) =>
-        request.body.asString.map(_.fromJson[ImportRequest]).flatMap {
-          case Right(ImportRequest(Some(url), _)) =>
-            RecipePage.load(url)
-              .tapError(e =>
-                ZIO.logWarning(s"Recipe link refused: ${e.message}") @@
-                  ZIOAspect.annotated("stage" -> "feasts-import-page", "upstream" -> e.upstream, "link" -> url.take(300))
-              )
-              .mapError(e => LlmError(e.status, e.message))
-              .flatMap(page => reader.readPage(page, who(request)))
-              .fold(e => error(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
-          case Right(ImportRequest(None, Some(photos))) =>
-            reader.readPhotos(photos, who(request))
-              .fold(e => error(Status.fromInt(e.status), e.message), text => Response.json(Map("text" -> text).toJson))
-          case _ => ZIO.succeed(error(Status.BadRequest, s"Send a link, or between 1 and ${RecipeReader.MaxPhotos} photos."))
-        }
+    for
+      reader <- ZIO.fromOption(reader).orElse(refuse(Status.ServiceUnavailable, "Recipe import is not set up on the server yet."))
+      in     <- body[ImportRequest](request).orElse(badImport)
+      text   <- (in.url, in.photos) match
+                  case (Some(url), _)       => fromPage(reader, url, who(request)).mapError(_.refused)
+                  case (None, Some(photos)) => reader.readPhotos(photos, who(request)).mapError(_.refused)
+                  case _                    => badImport
+    yield ok(Imported(text))
+
+  private def fromPage(reader: RecipeReader, url: String, by: String): IO[LlmError, String] =
+    RecipePage.load(url)
+      .tapError(e =>
+        ZIO.logWarning(s"Recipe link refused: ${e.message}") @@
+          ZIOAspect.annotated("stage" -> "feasts-import-page", "upstream" -> e.upstream, "link" -> url.take(300))
+      )
+      .mapError(e => LlmError(e.status, e.message))
+      .flatMap(reader.readPage(_, by))
 
   private val page = handler(web.page)
 
-  /** The saved recipe, or why not: no title, or a body that isn't a recipe. */
-  private def draftOf(request: Request): Task[Either[Response, RecipeDraft]] =
-    request.body.asString.map(_.fromJson[RecipeDraft].map(_.tidy) match
-      case Left(_)                       => Left(error(Status.BadRequest, "That isn't a recipe."))
-      case Right(d) if d.title.isEmpty   => Left(error(Status.BadRequest, "A recipe needs a title."))
-      case Right(d)                      => Right(d)
-    )
-
   private def who(request: Request) = SignedInUser.email(request).getOrElse("")
 
+  private def found(id: String): IO[Throwable, Recipe] =
+    store.find(id).someOrElseZIO(refuse(Status.NotFound, "No such recipe."))
+
   private def create(request: Request): Task[Response] =
-    draftOf(request).flatMap {
-      case Left(refused) => ZIO.succeed(refused)
-      case Right(draft)  =>
-        store.create(draft, who(request)).flatMap(store.find).map(_.fold(error(Status.InternalServerError, "It was not saved. Try again."))(r =>
-          Response.json(r.toJson).status(Status.Created)
-        )) <* (ZIO.logInfo("Recipe added") @@ ZIOAspect.annotated("stage", "feasts-create"))
-    }
+    for
+      draft <- checked[RecipeDraft](request)(_.valid)
+      id    <- store.create(draft, who(request))
+      saved <- store.find(id).someOrElseZIO(refuse(Status.InternalServerError, "It was not saved. Try again."))
+      _     <- ZIO.logInfo("Recipe added") @@ ZIOAspect.annotated("stage", "feasts-create")
+    yield ok(saved).status(Status.Created)
 
   private def update(id: String, request: Request): Task[Response] =
-    draftOf(request).flatMap {
-      case Left(refused) => ZIO.succeed(refused)
-      case Right(draft)  =>
-        store.update(id, draft, who(request)).flatMap {
-          case false => ZIO.succeed(error(Status.NotFound, "No such recipe."))
-          case true  => store.find(id).map(_.fold(error(Status.NotFound, "No such recipe."))(r => Response.json(r.toJson)))
-        }
-    }
+    for
+      draft <- checked[RecipeDraft](request)(_.valid)
+      _     <- store.update(id, draft, who(request)).filterOrElse(identity)(refuse(Status.NotFound, "No such recipe."))
+      saved <- found(id)
+    yield ok(saved)
 
   // ---- Groceries (the List app) ----
 
@@ -125,11 +117,10 @@ final class Api(store: RecipeStore, reader: Option[RecipeReader] = None, groceri
     )
 
   private def recipe(id: String): IO[Throwable, Recipe] =
-    refuse(Status.NotFound, "No such recipe.").unless(id.matches(RecipeId)) *>
-      store.find(id).someOrElseZIO(refuse(Status.NotFound, "No such recipe."))
+    refuse(Status.NotFound, "No such recipe.").unless(id.matches(RecipeId)) *> found(id)
 
   private def status(g: Groceries, id: String, removal: Option[String] = None): Task[Response] =
-    g.recipeStatus(id).map(n => Response.json(GroceryStatus(n, removal).toJson))
+    g.recipeStatus(id).map(n => ok(GroceryStatus(n, removal)))
 
   /** The chosen ingredients onto Groceries, as this recipe's (replacing what it had there). */
   private def addGroceries(id: String, request: Request): Task[Response] =
@@ -155,9 +146,9 @@ final class Api(store: RecipeStore, reader: Option[RecipeReader] = None, groceri
     Method.GET / "share"                           -> page,
     Method.POST / "api" / "import"                 -> handler((r: Request) => handle("feasts-import")(importRecipe(r))),
     Method.GET / "api" / "me"                      -> handler((r: Request) =>
-      Response.json(Map("email" -> SignedInUser.email(r).getOrElse("")).toJson)
+      ok(Map("email" -> who(r)))
     ),
-    Method.GET / "api" / "recipes"                 -> handler((_: Request) => handle("feasts-list")(store.all.map(rs => Response.json(rs.toJson)))),
+    Method.GET / "api" / "recipes"                 -> handler((_: Request) => handle("feasts-list")(store.all.map(ok(_)))),
     Method.POST / "api" / "recipes"                -> handler((r: Request) => handle("feasts-create")(create(r))),
     Method.PUT / "api" / "recipes" / string("id")  -> handler((id: String, r: Request) => handle("feasts-update")(update(id, r))),
     Method.DELETE / "api" / "recipes" / string("id") -> handler((id: String, _: Request) =>
@@ -193,6 +184,6 @@ final class Api(store: RecipeStore, reader: Option[RecipeReader] = None, groceri
       )
     ),
     Method.GET / "api" / "recipes" / string("id")  -> handler((id: String, _: Request) =>
-      handle("feasts-get")(store.find(id).map(_.fold(error(Status.NotFound, "No such recipe."))(r => Response.json(r.toJson))))
+      handle("feasts-get")(found(id).map(ok(_)))
     ),
   ) ++ web.routes

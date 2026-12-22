@@ -20,16 +20,16 @@ object DanceTools:
 
   val all = List(
     AppTool("practice_piece", "Return the practice player link for a piece. The user presses Play.", List(pieceField)) { (ctx, args) =>
-      piece(args("piece")).map(p => Map("piece" -> p.name, "url" -> s"${ctx.base}/?piece=${p.id}#music").toJson)
+      piece(args("piece")).map(p => Map("piece" -> p.name, "url" -> s"${ctx.base}/?piece=${p.id}#music"))
     },
     AppTool("rehearsals_left", "Count regular rehearsals for one piece, including any in progress, as on Home.", List(pieceField)) { (_, args) =>
       for
         p <- piece(args("piece"))
         events <- upcoming(Kind.Rehearsal, includeCurrent = true)
-      yield Map("remaining" -> events.count(_.pieces(p.id))).toJson
+      yield Map("remaining" -> events.count(_.pieces(p.id)))
     },
     AppTool("next_showing", "Next choreography showing, with time, venue and notes. Null if the season's showings are over.") { (_, _) =>
-      upcoming(Kind.Showing).map(_.headOption.toJson)
+      upcoming(Kind.Showing).map(_.headOption)
     },
     AppTool("next_rehearsal", "Next regular rehearsal across my saved pieces, or for a specified piece. Includes time, piece and venue. Null if none remain.",
       List(pieceField.copy(optional = true))) { (ctx, args) =>
@@ -39,6 +39,6 @@ object DanceTools:
           case None => ctx.json[Prefs](Request.get(URL.root / "api" / "me")).map(_.pieces)
         _ <- ZIO.fail("No saved pieces. Ask which piece to check.").when(ids.isEmpty)
         events <- upcoming(Kind.Rehearsal)
-      yield events.find(_.involves(ids)).toJson
+      yield events.find(_.involves(ids))
     },
   )

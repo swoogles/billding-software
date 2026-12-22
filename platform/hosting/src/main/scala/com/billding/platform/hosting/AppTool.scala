@@ -1,7 +1,7 @@
 package com.billding.platform.hosting
 
 import zio.IO
-import zio.http.Request
+import zio.http.{Body, Header, MediaType, Method, Request, URL}
 import zio.json.*
 
 /** App-owned operations. The host supplies an app-local, authenticated request runner.
@@ -17,12 +17,24 @@ import zio.json.*
   *                   tool is offered to everyone and reads, but may write (send anything but GET)
   *                   only when the connection holds that permission: see [[AppTool.Context.mayWrite]].
   */
-final case class AppTool(
-  name: String, description: String, fields: List[AppTool.Field] = Nil, writes: Boolean = false,
-  view: Option[String] = None, permission: Option[String] = None,
-)(val run: (AppTool.Context, Map[String, String]) => IO[String, String])
+final class AppTool private (
+  val name: String, val description: String, val fields: List[AppTool.Field], val writes: Boolean,
+  val view: Option[String], val permission: Option[String],
+  /** The result as JSON text, which the model reads (and a view gets as `structuredContent`). */
+  val run: (AppTool.Context, Map[String, String]) => IO[String, String],
+)
 
 object AppTool:
+  /** A tool whose `run` answers with any value that has a JSON encoder (a case class that
+    * `derives JsonEncoder`, a `Map`, an `Option`, a `Json` from another server); the tool writes
+    * it as JSON, so tools never call `.toJson` themselves.
+    */
+  def apply[A: JsonEncoder](
+    name: String, description: String, fields: List[Field] = Nil, writes: Boolean = false,
+    view: Option[String] = None, permission: Option[String] = None,
+  )(run: (Context, Map[String, String]) => IO[String, A]): AppTool =
+    new AppTool(name, description, fields, writes, view, permission, (ctx, args) => run(ctx, args).map(_.toJson))
+
   /** One input. Every value reaches `run` as a string: a `Strings` field's items joined with new
     * lines, a `Flag` as "true" or "false". The `example` is written the same way.
     */
@@ -37,3 +49,12 @@ object AppTool:
   final case class Context(base: String, request: Request => IO[String, String], mayWrite: Boolean = false):
     def json[A: JsonDecoder](req: Request): IO[String, A] =
       request(req).flatMap(body => zio.ZIO.fromEither(body.fromJson[A]).mapError(_ => "Unexpected app response."))
+
+    /** `ctx.post[Answer](url, body)`: sends `body` as JSON and reads the app's answer as `Answer`. */
+    def post[A]: Send[A] = Send(Method.POST)
+    def put[A]: Send[A]  = Send(Method.PUT)
+
+    final class Send[A] private[Context] (method: Method):
+      def apply[B: JsonEncoder](url: URL, body: B)(using JsonDecoder[A]): IO[String, A] =
+        json[A](Request(method = method, url = url, body = Body.fromString(body.toJson))
+          .addHeader(Header.ContentType(MediaType.application.json)))

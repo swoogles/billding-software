@@ -92,12 +92,12 @@ object CentralTools:
       .addHeader(Header.Accept(MediaType.application.json, MediaType.text.`event-stream`))
       .addHeader("MCP-Protocol-Version", "2025-11-25")
 
-  /** The tool's structured result as JSON text, or its own error message. */
-  private def answer(body: String): Either[String, String] =
+  /** The tool's structured result (or its text), or its own error message. */
+  private def answer(body: String): Either[String, Json] =
     val result = body.fromJson[Json].toOption.flatMap(_.asObject).flatMap(_.get("result")).flatMap(_.asObject)
     def text = result.flatMap(_.get("content")).flatMap(_.asArray).toList.flatten
       .flatMap(_.asObject).flatMap(_.get("text")).flatMap(_.asString).mkString("\n")
     result match
       case None => Left("OpenSpaces didn't answer.")
       case Some(r) if r.get("isError").contains(Json.Bool(true)) => Left(Some(text).filter(_.nonEmpty).getOrElse("OpenSpaces refused."))
-      case Some(r) => Right(r.get("structuredContent").map(_.toJson).getOrElse(text))
+      case Some(r) => Right(r.get("structuredContent").getOrElse(Json.Str(text)))

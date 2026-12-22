@@ -48,13 +48,14 @@ object RecipeForm:
     ).tidy
 
     def submit(): Unit =
-      val d = draft
-      if d.title.isEmpty then error.set(Some("A recipe needs a title."))
-      else if !dom.window.navigator.onLine then error.set(Some("No signal. Saving needs a connection; your changes stay here until then."))
-      else
-        saving.set(true)
-        error.set(None)
-        save(d, problem => { saving.set(false); error.set(problem) })
+      draft.valid match
+        case Left(problem) => error.set(Some(problem))
+        case Right(_) if !dom.window.navigator.onLine =>
+          error.set(Some("No signal. Saving needs a connection; your changes stay here until then."))
+        case Right(d) =>
+          saving.set(true)
+          error.set(None)
+          save(d, problem => { saving.set(false); error.set(problem) })
 
     def field(label: String, hint: Option[String], control: HtmlElement) =
       com.raquo.laminar.api.L.label(label, hint.fold(emptyNode)(h => span(cls := "hint", " ", h)), control)

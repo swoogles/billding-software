@@ -17,7 +17,7 @@ lazy val platformHosting = (project in file("platform/hosting"))
 // The shared Postgres database: a connection pool and per-app schema migrations.
 lazy val platformDb = (project in file("platform/db"))
   .dependsOn(platformHosting)
-  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.postgres, Deps.hikari, Deps.flyway, Deps.flywayPostgres))
+  .settings(libraryDependencies ++= Seq(Deps.zio, Deps.postgres, Deps.hikari, Deps.flyway, Deps.flywayPostgres, Deps.magnum))
 
 // An LLM for any app, by tier (cheap or smart) rather than by vendor: llm4s underneath, the
 // provider and models from the environment (LLM_PROVIDER, LLM_MODEL_*), with logging.

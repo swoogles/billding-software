@@ -53,3 +53,7 @@ final case class RecipeDraft(
     sourceUrl = sourceUrl.map(_.trim).filter(_.nonEmpty),
     tags = tags.map(_.trim.toLowerCase).filter(_.nonEmpty).distinct,
   )
+
+  /** Tidied and ready to save, or why not. */
+  def valid: Either[String, RecipeDraft] =
+    Some(tidy).filter(_.title.nonEmpty).toRight("A recipe needs a title.")

@@ -77,7 +77,7 @@ object DistributedDiscussionApp extends HostedApp:
       Repositories.discussionParticipantLayer,
       AudioStorage.layer,
       TalkingStick.layer,
-      ZLayer(com.billding.platform.hosting.LiveUpdates.make[java.util.UUID, Api.Changed]),
+      ZLayer(com.billding.platform.hosting.LiveUpdates.make[java.util.UUID, Changed]),
       AudioProcessorConfig.layer,
       AudioProcessor.layer,
       EpisodeStorageConfig.layer,
