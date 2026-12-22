@@ -2,19 +2,13 @@ package co.wtf.openspaces.discussions
 
 import co.wtf.openspaces.Person
 
-/** Represents the user's voting state for a topic, used for styling.
+/** Represents the user's voting state for a topic, in words.
   *   - VotedFor: User has voted in favor (most visible)
   *   - NotVoted: User has not voted (neutral)
   *   - VotedAgainst: User has voted against (least visible)
   */
 enum VotingState:
   case VotedFor, NotVoted, VotedAgainst
-
-  /** Returns the CSS class name for this voting state */ // TODO Does not belong here.
-  def cssClass: String = this match
-    case VotedFor      => "vote-state-for"
-    case NotVoted      => "vote-state-neutral"
-    case VotedAgainst  => "vote-state-against"
 
   /** Returns an accessible label describing this voting state */
   def ariaLabel: String = this match

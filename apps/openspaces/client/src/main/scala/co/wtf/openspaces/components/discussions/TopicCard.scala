@@ -155,6 +155,7 @@ object DiscussionSubview:
   ): HtmlElement =
     div(
       cls := "TopicsContainer",
+      cls := tw"grid gap-3",
       children <--
         topicsOfInterest
           .splitTransition(_.id)(

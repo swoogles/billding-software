@@ -1,5 +1,7 @@
 package co.wtf.openspaces
 
+import com.billding.platform.client.{Alert, Button}
+import com.jamesward.tailwind4s.tw
 import com.billding.platform.client.Every
 import com.raquo.laminar.api.L.*
 import com.raquo.laminar.nodes.ReactiveElement
@@ -35,15 +37,6 @@ enum ConnectionState:
   /** Device is offline (no network connectivity) */
   case Offline
 
-  /** CSS class for styling the connection indicator */
-  def cssClass: String = this match
-    case Connected                => "connection-connected"
-    case Connecting               => "connection-connecting"
-    case Reconnecting(_, _)       => "connection-reconnecting"
-    case Waiting                  => "connection-reconnecting"
-    case Disconnected             => "connection-disconnected"
-    case Offline                  => "connection-offline"
-
   /** Human-readable status message */
   def message: String = this match
     case Connected                    => "Connected"
@@ -52,15 +45,6 @@ enum ConnectionState:
     case Waiting                      => "Reconnecting…"
     case Disconnected                 => "Disconnected"
     case Offline                      => "No internet connection"
-
-  /** Icon representation (using unicode for simplicity) */
-  def icon: String = this match
-    case Connected                => "●"  // Solid circle
-    case Connecting               => "◐"  // Half circle (animates via CSS)
-    case Reconnecting(_, _)       => "◐"  // Half circle
-    case Waiting                  => "◐"
-    case Disconnected             => "○"  // Empty circle
-    case Offline                  => "◇"  // Diamond (distinct from server issues)
 
   /** Whether the connection is in a healthy state */
   def isHealthy: Boolean = this == Connected
@@ -566,103 +550,19 @@ class ConnectionStatusManager[Receive, Send](
   /** Combined sync message signal for UI */
   val syncMessage: Signal[String] = syncState.signal.map(_.message)
 
-/** UI component for displaying connection status */
-object ConnectionStatusIndicator:
-
-  /** Small indicator dot for header/nav bar */
-  def dot(state: Signal[ConnectionState]): HtmlElement =
-    span(
-      cls := "connection-indicator-dot",
-      cls <-- state.map(_.cssClass),
-      aria.label <-- state.map(s => s"Connection status: ${s.message}"),
-      title <-- state.map(_.message),
-      child.text <-- state.map(_.icon),
-    )
-
-  /** Full status display with icon and message */
-  def full(state: Signal[ConnectionState]): HtmlElement =
-    div(
-      cls := "connection-indicator-full",
-      cls <-- state.map(_.cssClass),
-      aria.live := "polite",
-      span(cls := "connection-icon", child.text <-- state.map(_.icon)),
-      span(cls := "connection-message", child.text <-- state.map(_.message)),
-    )
-
-/** Banner component shown when connection is unhealthy or syncing */
+/** Says so when the connection is down or catching up, with Retry when it won't come back by itself. */
 object ConnectionStatusBanner:
-
-  /** Renders a warning banner when disconnected/reconnecting */
-  def apply(
-    state: Signal[ConnectionState],
-    onManualReconnect: Observer[Unit],
-  ): HtmlElement =
-    div(
-      cls := "connection-banner",
-      cls <-- state.map(_.cssClass),
-      display <-- state.map(s => if s.shouldShowBanner then "flex" else "none"),
-      aria.live := "assertive",
-      role := "alert",
-      div(
-        cls := "connection-banner-content",
-        span(cls := "connection-banner-icon", child.text <-- state.map(_.icon)),
-        span(cls := "connection-banner-message", child.text <-- state.map(_.message)),
-      ),
-      child <-- state.map {
-        case ConnectionState.Disconnected | ConnectionState.Waiting =>
-          button(
-            cls := "connection-banner-retry button small danger",
-            onClick.mapToUnit --> onManualReconnect,
-            "Retry",
-          )
-        case _ =>
-          span()
-      },
-    )
-
-  /** Renders a banner that shows both connection and sync status */
-  def withSyncStatus(
-    connectionState: Signal[ConnectionState],
-    syncMessage: Signal[String],
-    onManualReconnect: Observer[Unit],
-  ): HtmlElement =
-    val combinedMessage: Signal[String] = connectionState
-      .combineWith(syncMessage)
-      .map {
-        case (ConnectionState.Connected, sync) if sync.nonEmpty => sync
-        case (connState, _) => connState.message
-      }
-    
-    val shouldShow: Signal[Boolean] = connectionState
-      .combineWith(syncMessage)
-      .map {
-        case (connState, sync) =>
-          connState.shouldShowBanner || sync.nonEmpty
-      }
-    
-    div(
-      cls := "connection-banner",
-      cls <-- connectionState.map(_.cssClass),
-      cls <-- connectionState.combineWith(syncMessage).map {
-        case (ConnectionState.Connected, sync) if sync.nonEmpty => "connection-syncing"
-        case _ => ""
-      },
-      display <-- shouldShow.map(show => if show then "flex" else "none"),
-      aria.live := "assertive",
-      role := "alert",
-      div(
-        cls := "connection-banner-content",
-        span(cls := "connection-banner-icon", child.text <-- connectionState.map(_.icon)),
-        span(cls := "connection-banner-message", child.text <-- combinedMessage),
-      ),
-      child <-- connectionState.map {
-        case ConnectionState.Disconnected | ConnectionState.Waiting =>
-          button(
-            cls := "connection-banner-retry button small danger",
-            onClick.mapToUnit --> onManualReconnect,
-            "Retry",
-          )
-        case _ =>
-          span()
-      },
-    )
+  def apply(state: Signal[ConnectionState], syncMessage: Signal[String], onManualReconnect: Observer[Unit]): Modifier[HtmlElement] =
+    child.maybe <-- state.combineWith(syncMessage).map { (now, sync) =>
+      val message = if now == ConnectionState.Connected then sync else if now.shouldShowBanner then now.message else sync
+      Option.when(message.nonEmpty)(
+        Alert(
+          message,
+          Option.when(now == ConnectionState.Disconnected || now == ConnectionState.Waiting)(
+            Button.quiet("Retry", onClick.mapToUnit --> onManualReconnect)
+          ),
+        )
+          // Stays under the app bar as the page scrolls.
+          .amend(cls := tw"sticky top-[calc(4rem+var(--safe-top))] z-20")
+      )
+    }

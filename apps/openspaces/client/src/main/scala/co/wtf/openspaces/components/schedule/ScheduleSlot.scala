@@ -57,9 +57,6 @@ object ScheduleSlotComponent:
             val $animatedX = $offset.map(_._1).spring
             val $animatedY = $offset.map(_._2).spring
 
-            // Calculate voting state for styling
-            val votingState = VotingState.forUser(value, name.now())
-
             span(
               cls := "swap-topic-icon",
               cls := tw"grid cursor-pointer",
@@ -80,11 +77,7 @@ object ScheduleSlotComponent:
                 }
               else emptyMod,
               onClick.mapTo(value) --> updateDiscussion,
-              GitHubAvatar.withVotingState(
-                value.facilitator,
-                votingState,
-                value.topicName,
-              ),
+              GitHubAvatar(value.facilitator, s"${value.topicName} - ${VotingState.forUser(value, name.now()).ariaLabel}"),
             )
           case None =>
             discussionO match

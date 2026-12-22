@@ -3,8 +3,7 @@ package co.wtf.openspaces.components
 import com.raquo.laminar.api.L.{*, given}
 import neotype.unwrap
 import org.scalajs.dom
-import co.wtf.openspaces.{AppState, ConnectionState, Person}
-import co.wtf.openspaces.ConnectionStatusIndicator
+import co.wtf.openspaces.{AppState, Person}
 import co.wtf.openspaces.services.GeolocationService
 import co.wtf.openspaces.location.LocationAction
 import com.jamesward.tailwind4s.tw
@@ -12,7 +11,6 @@ import com.jamesward.tailwind4s.tw
 object NameBadge:
   def apply(
     name: Var[Person],
-    connectionState: Signal[ConnectionState],
     soundMuted: Var[Boolean],
     sendLocationAction: LocationAction => Unit,
   ) =
@@ -65,8 +63,6 @@ object NameBadge:
               dom.window.alert("Location services are not available in this browser.")
           },
         ),
-        // Connection status indicator dot
-        ConnectionStatusIndicator.dot(connectionState),
       ),
     ).amend(cls := "Banner")
 
@@ -93,15 +89,6 @@ object NameBadge:
               hint = "Show the loading screen over the page."),
           )
       },
-    )
-
-  /** Banner logo only (for simpler contexts) */
-  def logo() =
-    div(width := "100%",
-        img(cls := "LogoImg",
-            src := "./wtf-web-nodate.jpg",
-            role := "img",
-        ),
     )
 
 /** What index.html shows until the app starts. */

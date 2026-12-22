@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components
 
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
@@ -22,7 +23,7 @@ object SlackLinkButton:
           href <-- username.map(authHref),
           title := "Connect Slack to get @mentions",
           aria.label := "Connect Slack",
-          img(src := "/images/slack.svg", cls := "SlackIcon", alt := "", widthAttr := 20, heightAttr := 20),
+          img(src := "/images/slack.svg", cls := tw"size-5", alt := ""),
         )
     }
 

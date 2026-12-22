@@ -239,6 +239,7 @@ object LinearScheduleView:
       // Main content area - scroll-based tracking for day/time/progress
       div(
         cls := "LinearScheduleView-content",
+        cls := tw"pt-3",
         onMountCallback { ctx =>
           val contentEl = ctx.thisNode.ref
           

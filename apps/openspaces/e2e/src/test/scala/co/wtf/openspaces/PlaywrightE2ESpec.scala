@@ -396,18 +396,18 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
                  " window.WebSocket.prototype = Real.prototype; Object.assign(window.WebSocket, Real); })()"))
           _ <- authenticate(page, "e2e-reconnect-user")
           _ <- goToApp(page)
-          _ <- waitForElement(page, ".connection-indicator-dot.connection-connected", 20.seconds)
+          _ <- waitForElement(page, "[data-connection=connected]", 20.seconds)
           // The page notes the moment the indicator leaves "connected". The app can get back in the
           // instant before the test goes offline, so a test that only looked now and then could miss it.
           _ <- ZIO.attemptBlocking(page.evaluate(
                  """() => {
                    window.__sawDrop = false
                    const check = () => {
-                     const dot = document.querySelector('.connection-indicator-dot')
-                     if (dot && !dot.classList.contains('connection-connected')) window.__sawDrop = true
+                     const app = document.querySelector('[data-connection]')
+                     if (app && app.dataset.connection !== 'connected') window.__sawDrop = true
                    }
                    new MutationObserver(check).observe(document.body,
-                     { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+                     { subtree: true, childList: true, attributes: true, attributeFilter: ['data-connection'] })
                  }"""))
           // Closed first: with the network already off, the close handshake would never finish.
           _ <- ZIO.attemptBlocking(page.evaluate("window.__sockets.forEach(ws => ws.close())"))
@@ -417,7 +417,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           // No reload: a new socket, open, and the indicator says so.
           _ <- ZIO.attemptBlocking(page.waitForFunction(
                  "() => window.__sockets.length > 1 && window.__sockets.at(-1).readyState === 1 && " +
-                   "document.querySelector('.connection-indicator-dot')?.classList.contains('connection-connected')"))
+                   "document.querySelector('[data-connection=connected]') !== null"))
         yield assertCompletes
       }
     },

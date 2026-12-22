@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components
 
+import com.billding.platform.client.{Alert, Button}
 import com.raquo.laminar.api.L.{*, given}
 import co.wtf.openspaces.*
 import io.laminext.websocket.*
@@ -22,34 +23,10 @@ case class ErrorBanner(
     localError.set(msg)
   }
   
-  val component =
-    div(
-      child <--
-        // Merge local errors with connectionStatus errors
-        localError.signal.combineWith(connectionStatus.userErrorSignal).map {
-          case (Some(msg), _) =>
-            // Local error takes precedence
-            div(
-              cls := "ErrorBanner",
-              span(cls := "ErrorBanner-message", "Error: " + msg),
-              button(
-                cls := "ErrorBanner-dismiss",
-                onClick --> Observer(_ => localError.set(None)),
-                "×",
-              ),
-            )
-          case (None, Some(msg)) =>
-            // Show connection status error
-            div(
-              cls := "ErrorBanner",
-              span(cls := "ErrorBanner-message", "Error: " + msg),
-              button(
-                cls := "ErrorBanner-dismiss",
-                onClick --> Observer(_ => connectionStatus.clearError()),
-                "×",
-              ),
-            )
-          case (None, None) =>
-            div()
-        },
-    )
+  /** A local error first, or else the connection's. */
+  val component: Modifier[HtmlElement] =
+    child.maybe <-- localError.signal.combineWith(connectionStatus.userErrorSignal).map { (local, connection) =>
+      local.map(_ -> (() => clearError())).orElse(connection.map(_ -> (() => connectionStatus.clearError()))).map { (message, dismiss) =>
+        Alert.bad(s"Error: $message", Button.quiet("✕", aria.label := "Dismiss", onClick --> (_ => dismiss())))
+      }
+    }

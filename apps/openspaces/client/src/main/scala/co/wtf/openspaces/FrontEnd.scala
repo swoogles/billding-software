@@ -263,6 +263,10 @@ object FrontEnd extends ZIOAppDefault{
   val app =
     div(
       cls := "PageContainer",
+      // A phone-width column, with room for the tabs along the bottom.
+      cls := tw"mx-auto w-full max-w-[420px] pb-[120px]",
+      // For the tests: connected, connecting, waiting…
+      dataAttr("connection") <-- connectionStatus.state.map(_.toString.takeWhile(_ != '(').toLowerCase),
       // Hide loading screen when app mounts and fetch auth status
       onMountCallback { _ =>
         LoadingScreen.show(false)
@@ -298,12 +302,6 @@ object FrontEnd extends ZIOAppDefault{
       connectionStatus.bind,
       topicUpdates.closed --> connectionStatus.closeObserver,
       topicUpdates.connected --> connectionStatus.connectedObserver,
-      // Connection status banner (shows when disconnected/reconnecting/syncing)
-      ConnectionStatusBanner.withSyncStatus(
-        connectionStatus.state,
-        connectionStatus.syncMessage,
-        Observer(_ => connectionStatus.forceReconnect()),
-      ),
       // Swap action menu at top level
       child <-- swapMenuState.signal.map {
         case Some((selectedDiscussion, targetDiscussion)) =>
@@ -571,9 +569,11 @@ object FrontEnd extends ZIOAppDefault{
                 case other =>
                   org.scalajs.dom.console.log(s"Received unhandled WebSocket message: ${other.getClass.getName}")
           },
-          errorBanner.component,
           // The app bar, with Settings (sound, admin switches)
-          NameBadge(name, connectionStatus.state, soundMuted, sendLocationAction),
+          NameBadge(name, soundMuted, sendLocationAction),
+          // Shown while disconnected, reconnecting or syncing
+          ConnectionStatusBanner(connectionStatus.state, connectionStatus.syncMessage, Observer(_ => connectionStatus.forceReconnect())),
+          errorBanner.component,
           // Under the bar, for people not approved yet.
           PendingApprovalBanner(),
           // Admin controls (only visible when admin AND admin mode enabled)

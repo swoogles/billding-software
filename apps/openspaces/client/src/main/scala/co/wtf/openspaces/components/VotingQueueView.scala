@@ -95,6 +95,7 @@ object VotingQueueView:
         },
         div(
           cls := "TopicsContainer",
+          cls := tw"grid gap-3",
           children <-- $nextUnvoted.splitTransition(_.votableId) {
             (id: Id, item: T, signal: Signal[T], transition: Transition) =>
               val isFirstUnvoted = $firstUnvotedId.map(_.contains(id))
@@ -120,6 +121,7 @@ object VotingQueueView:
         },
         div(
           cls := "TopicsContainer",
+          cls := tw"grid gap-3",
           children <-- $voted.splitTransition(_.votableId) {
             (id: Id, item: T, signal: Signal[T], transition: Transition) =>
               renderViewedCard(item, signal, Some(transition))

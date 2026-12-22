@@ -99,6 +99,17 @@ object Text:
   def note(mods: Modifier[HtmlElement]*): HtmlElement  = p(cls := "note", mods)
   def error(mods: Modifier[HtmlElement]*): HtmlElement = p(cls := "error", role := "alert", mods)
 
+/** A message across the page with, usually, one thing to do about it: offline and Retry, an error and
+  * ✕. `bad` is for what went wrong.
+  *
+  * {{{ Alert("No internet connection", Button.quiet("Retry", onClick --> …)) }}}
+  */
+object Alert:
+  def apply(message: Modifier[HtmlElement], action: Modifier[HtmlElement]*): HtmlElement =
+    div(cls := "note alert", role := "status", span(cls := "alert-text", message), action)
+  def bad(message: Modifier[HtmlElement], action: Modifier[HtmlElement]*): HtmlElement =
+    div(cls := "note alert bad", role := "alert", span(cls := "alert-text", message), action)
+
 /** A line of text with a ✎ that turns it into a field: Enter or tapping elsewhere saves, Escape or
   * ✕ puts it back. `save` is called only with something new, trimmed and not empty.
   *
