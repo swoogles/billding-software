@@ -9,7 +9,7 @@ import crestedbutte.NotificationStuff.desiredAlarms
 import crestedbutte.dom.StopContext
 import crestedbutte.laminar.TouchControls.Swipe
 import crestedbutte.pwa.Persistence
-import com.billding.platform.client.{Geolocation, Pwa}
+import com.billding.platform.client.{Geolocation, Pwa, Share}
 import scala.concurrent.ExecutionContext.Implicits.global
 import crestedbutte.{RTA, RouteWithTimes}
 import java.time.format.DateTimeFormatter
@@ -1069,13 +1069,7 @@ object Components {
               label = "Share as text",
               onClick = () => {
                 val text = $plan.now().plainTextRepresentation
-                if (js.typeOf(dom.window.navigator.asInstanceOf[js.Dynamic].share) != "undefined") {
-                  dom.window.navigator.asInstanceOf[js.Dynamic].share(
-                    js.Dynamic.literal(title = "Bus Schedule", text = text)
-                  )
-                } else {
-                  dom.window.navigator.clipboard.writeText(text)
-                }
+                Share("Bus Schedule", text = text)
               },
               hidden = !hasSegments,
             ),
@@ -1086,13 +1080,7 @@ object Components {
               onClick = () => {
                 val plan = $plan.now()
                 val url = s"${dom.window.location.origin}/?plan=${UrlEncoding.encode(plan)}"
-                if (js.typeOf(dom.window.navigator.asInstanceOf[js.Dynamic].share) != "undefined") {
-                  dom.window.navigator.asInstanceOf[js.Dynamic].share(
-                    js.Dynamic.literal(title = "Bus Schedule", url = url)
-                  )
-                } else {
-                  dom.window.navigator.clipboard.writeText(url)
-                }
+                Share("Bus Schedule", url = url)
               },
               hidden = !hasSegments,
             ),

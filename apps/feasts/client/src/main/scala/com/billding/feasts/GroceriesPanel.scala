@@ -2,13 +2,12 @@ package com.billding.feasts
 
 import com.billding.platform.text.*
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{Button, Http, Toggle, Undo}
+import com.billding.platform.client.{Button, Http, Router, Toggle, Undo}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.scalajs.js
 
 /** A recipe's groceries, onto the List app's Groceries. One `Toggle` per ingredient, each starting
   * from its `onList` flag (for this add only), then "Add N to Groceries". Once there: "On
@@ -25,7 +24,7 @@ object GroceriesPanel:
     val loc = dom.window.location
     s"${loc.protocol}//${loc.host.replaceFirst("^feasts\\.", "list.")}/"
 
-  private def path(id: String) = s"/api/recipes/${js.URIUtils.encodeURIComponent(id)}/groceries"
+  private def path(id: String) = s"/api/recipes/${Router.encode(id)}/groceries"
 
   def apply(r: Recipe): HtmlElement =
     val usable  = r.ingredients.filter(i => Ingredients.forGroceries(i).nonEmpty)
@@ -50,7 +49,7 @@ object GroceriesPanel:
         shown(result)
         result.foreach(_.removal.foreach(id =>
           Undo.offer(s"${r.title}'s items removed")(
-            Http.post[GroceryStatus](s"/api/groceries/undo/${js.URIUtils.encodeURIComponent(id)}", "").foreach(shown)
+            Http.post[GroceryStatus](s"/api/groceries/undo/${Router.encode(id)}", "").foreach(shown)
           )
         ))
       }

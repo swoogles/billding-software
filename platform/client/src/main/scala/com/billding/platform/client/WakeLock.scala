@@ -40,20 +40,30 @@ object WakeLock:
     * element it's put in is mounted (leaving releases it).
     */
   def whileTrue(wanted: Signal[Boolean]): Modifier[HtmlElement] =
-    var want     = false
-    var sentinel = Option.empty[js.Dynamic]
-    var asking   = false
+    val lock = Holder()
+    Seq(
+      wanted --> (lock.want(_)),
+      onMountUnmountCallback(_ => lock.start(), _ => lock.stop()),
+    )
 
-    def visible = dom.document.visibilityState == "visible"
+  /** The same for something that goes on whichever screen is showing (a song playing): `start()`
+    * once, then `want(true)` and `want(false)`.
+    */
+  final class Holder:
+    private var wanted   = false
+    private var sentinel = Option.empty[js.Dynamic]
+    private var asking   = false
 
-    def release(): Unit =
+    private def visible = dom.document.visibilityState == "visible"
+
+    private def release(): Unit =
       sentinel.foreach(s => scala.util.Try(s.release()))
       sentinel = None
 
-    def sync(): Unit =
+    private def sync(): Unit =
       // A lock the browser let go (page hidden) counts as gone.
       if sentinel.exists(_.released.asInstanceOf[js.UndefOr[Boolean]].contains(true)) then sentinel = None
-      step(want, visible, sentinel.isDefined || asking) match
+      step(wanted, visible, sentinel.isDefined || asking) match
         case Step.Acquire if supported =>
           asking = true
           scala.util.Try(dom.window.navigator.asInstanceOf[js.Dynamic].wakeLock.request("screen").asInstanceOf[js.Promise[js.Dynamic]])
@@ -61,17 +71,20 @@ object WakeLock:
             .fold { asking = false } { p =>
               p.toFuture.onComplete { result =>
                 asking = false
-                result.foreach(s => if want && visible then sentinel = Some(s) else scala.util.Try(s.release()))
+                result.foreach(s => if wanted && visible then sentinel = Some(s) else scala.util.Try(s.release()))
               }(using scala.concurrent.ExecutionContext.Implicits.global)
             }
         case Step.Release => release()
         case _            => ()
 
-    val onVisibility: js.Function1[dom.Event, Unit] = _ => sync()
-    Seq(
-      wanted --> { w => want = w; sync() },
-      onMountUnmountCallback(
-        _ => dom.document.addEventListener("visibilitychange", onVisibility),
-        _ => { dom.document.removeEventListener("visibilitychange", onVisibility); want = false; release() },
-      ),
-    )
+    private val onVisibility: js.Function1[dom.Event, Unit] = _ => sync()
+
+    def want(on: Boolean): Unit =
+      wanted = on
+      sync()
+
+    def start(): Unit = dom.document.addEventListener("visibilitychange", onVisibility)
+
+    def stop(): Unit =
+      dom.document.removeEventListener("visibilitychange", onVisibility)
+      want(false)

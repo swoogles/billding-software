@@ -1,15 +1,13 @@
-package com.billding.feasts
+package com.billding.platform.client
 
-import com.billding.platform.client.Pwa
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
 import scala.scalajs.js
 
-/** Hides the browser's tabs and address bar, for a tablet propped up in the kitchen; cook mode
-  * does it by itself. The whole
-  * page goes full screen, so moving between recipes and cook mode keeps it. Safari on iPad
-  * only has the prefixed calls before 16.4. Not offered where it can't work (iPhone Safari) or
+/** Hides the browser's tabs and address bar, from a button or for as long as one screen is open
+  * (Feasts' cook mode, on a tablet propped up in the kitchen). The whole page goes full screen, so
+  * moving between the app's screens keeps it. Safari on iPad only has the prefixed calls before 16.4. Not offered where it can't work (iPhone Safari) or
   * isn't needed (opened from the Home Screen, which already has no browser bars).
   */
 object FullScreen:
@@ -38,25 +36,25 @@ object FullScreen:
         result.asInstanceOf[js.Promise[Any]].`then`[Unit]((_: Any) => (), (e: Any) => dom.console.warn(s"full screen: refused: $e"))
     }
 
-  // Whether cook mode turned it on, so closing cook mode turns it off only then.
-  private var forCooking = false
+  // Whether `enter` turned it on, so `leave` turns it off only then.
+  private var entered = false
 
-  /** Cook mode opens from a tap, which is what browsers ask for before going full screen. Opened
-    * any other way (a reload), the browser refuses and cooking carries on as it is.
+  /** For a screen that wants the whole display while it's open. Browsers ask for a tap first, so
+    * a screen opened any other way (a reload) is refused and carries on as it is.
     */
-  def enterForCooking(): Unit =
+  def enter(): Unit =
     if offered && !on.now() then
-      forCooking = true
+      entered = true
       call(root, "requestFullscreen", "webkitRequestFullscreen")
 
-  def leaveCooking(): Unit =
-    if forCooking then
-      forCooking = false
+  /** Undoes `enter`; full screen that someone chose themselves stays. */
+  def leave(): Unit =
+    if entered then
+      entered = false
       if on.now() then call(doc, "exitFullscreen", "webkitExitFullscreen")
 
   def toggle(): Unit =
-    forCooking = false
-
+    entered = false
     if on.now() then call(doc, "exitFullscreen", "webkitExitFullscreen")
     else call(root, "requestFullscreen", "webkitRequestFullscreen")
 

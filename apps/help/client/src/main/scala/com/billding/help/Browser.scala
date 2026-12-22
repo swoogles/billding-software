@@ -1,20 +1,15 @@
 package com.billding.help
 
-import com.billding.platform.client.{Http, Push}
+import com.billding.platform.client.{Files, Http, Push}
 import org.scalajs.dom
-import scala.concurrent.{Future, Promise}
+import scala.concurrent.Future
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import zio.json.*
 
 object Browser:
   def upload(file: dom.File, revision: String): Future[Either[String, Imported]] =
-    val read = Promise[String]()
-    val reader = new dom.FileReader()
-    reader.onload = _ => read.success(reader.result.toString.dropWhile(_ != ',').drop(1))
-    reader.onerror = _ => read.failure(new Exception("Couldn’t read that file."))
-    reader.readAsDataURL(file)
-    read.future.flatMap(data => Http.put[Imported]("/api/documents/" + revision, Upload(file.name, data).toJson))
+    Files.base64(file).flatMap(data => Http.put[Imported]("/api/documents/" + revision, Upload(file.name, data).toJson))
 
   def zone: String = js.Dynamic.global.Intl.DateTimeFormat().resolvedOptions().timeZone.asInstanceOf[String]
 

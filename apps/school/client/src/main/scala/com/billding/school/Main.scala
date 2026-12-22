@@ -7,25 +7,17 @@ import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.scalajs.js
-import scala.util.Try
 
 /** School in the browser: the coming lunches as week rows, and adding a month's menu. */
 object Main:
   private val lunch    = Cached[Lunch]("school.lunch", "/api/lunch", "Could not load the menu.")
   private val problem  = lunch.problem
-  private val online   = Var(dom.window.navigator.onLine)
   private val reading  = Var(false)
   private val result   = Var(Option.empty[Either[String, MenuRead]])
   private val linkText = Var("")
   private val open     = Var(Set.empty[String]) // days showing their allergens
 
-  /** Today on this phone, as 2026-12-08. */
-  private def today(): String =
-    val d = new js.Date()
-    f"${d.getFullYear().toInt}%04d-${d.getMonth().toInt + 1}%02d-${d.getDate().toInt}%02d"
-
-  private val todayVar = Var(today())
+  private val todayVar = Var(Dates.today)
 
   private def refresh(): Unit = lunch.refresh()
 
@@ -45,10 +37,8 @@ object Main:
         }
 
   def main(args: Array[String]): Unit =
-    dom.window.addEventListener("online", (_: dom.Event) => online.set(true))
-    dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
     // Back to the app the next day: today moves on, so yesterday drops off.
-    dom.document.addEventListener("visibilitychange", (_: dom.Event) => if dom.document.visibilityState == "visible" then { todayVar.set(today()); refresh() })
+    dom.document.addEventListener("visibilitychange", (_: dom.Event) => if dom.document.visibilityState == "visible" then { todayVar.set(Dates.today); refresh() })
     lunch.start()
     // Android's Share menu lands on /share (see the manifest); the link may be inside the text.
     if dom.window.location.pathname == "/share" then
@@ -64,7 +54,7 @@ object Main:
     div(
       AppBar("School"),
       mainTag(
-        child.maybe <-- online.signal.map(on => Option.unless(on)(Text.note(role := "status", "No signal. This is the menu as last loaded."))),
+        child.maybe <-- Online.signal.map(on => Option.unless(on)(Text.note(role := "status", "No signal. This is the menu as last loaded."))),
         child.maybe <-- problem.signal.map(_.map(e => Text.error(e))),
         h1("Lunch"),
         child <-- lunch.signal.combineWith(todayVar.signal).map {

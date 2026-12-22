@@ -2,7 +2,7 @@ package com.billding.list
 
 import com.billding.platform.text.*
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Dialog, Field, Geolocation, Http, LiveUpdates, Outbox, Push, Pwa, Router, Settings, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
+import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Dialog, Field, Geolocation, Http, LiveUpdates, NewId, Outbox, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -101,8 +101,6 @@ object Main:
         if c.what == "lists" || c.what == "everything" then lists.refresh()
       })
 
-  /** An id made here (crypto.randomUUID, in every browser that runs this page). */
-  private def newId(): String = scalajs.js.Dynamic.global.crypto.randomUUID().asInstanceOf[String]
 
   /** The server's answer to a write (the list as it now is), drawn when nothing else waits. */
   private def drawn(listId: String): String => Unit = text =>
@@ -122,7 +120,7 @@ object Main:
     cacheOf(listId).now().map(_.list.kind).orElse(lists.now().flatMap(_.find(_.id == listId).map(_.kind))).getOrElse(Kind.Groceries)
 
   private def addPieces(listId: String, texts: List[String]): Unit =
-    val pieces = texts.map(t => Piece(newId(), t.take(MaxText)))
+    val pieces = texts.map(t => Piece(NewId(), t.take(MaxText)))
     if pieces.nonEmpty then
       outbox.post(s"/api/lists/$listId/items", AddItems(pieces).toJson,
         optimistic = change(listId)(Local.added(pieces, kindOf(listId))),
@@ -177,7 +175,7 @@ object Main:
     * removal's id is made here, so Undo works before the server has answered.
     */
   private def removeRecipe(recipe: RecipeRef): Unit =
-    val removal = newId()
+    val removal = NewId()
     val gone    = cacheOf(GroceriesId).now().fold(Nil)(Local.recipeRows(recipe.id))
     outbox.delete(s"/api/recipes/${Router.encode(recipe.id)}?removal=$removal",
       optimistic = change(GroceriesId)(Local.recipeRemoved(recipe.id)),
@@ -196,7 +194,7 @@ object Main:
     val listId = current.now()
     storesOpen.set(false)
     nearby.set(None)
-    val trip = Trip(newId(), Some(store), "", new scalajs.js.Date().toISOString())
+    val trip = Trip(NewId(), Some(store), "", new scalajs.js.Date().toISOString())
     outbox.post(s"/api/lists/$listId/trip", StartTrip(trip.id, store).toJson,
       optimistic = { change(listId)(Local.tripAt(trip)); stores.update(all => if all.contains(store) then all else all :+ store) },
       reply = text => { drawn(listId)(text); stores.refresh() },
@@ -209,7 +207,7 @@ object Main:
     val listId = current.now()
     Ask.dismiss()
     cacheOf(listId).now().foreach { before =>
-      val tripId = before.trip.fold(newId())(_.id)
+      val tripId = before.trip.fold(NewId())(_.id)
       val count  = before.checked
       val things = Phrase.count(count, "item")
       outbox.post(s"/api/lists/$listId/done", DoneShopping(Some(tripId)).toJson,
@@ -238,7 +236,7 @@ object Main:
     }
 
   private def createList(name: String, kind: String): Unit =
-    val id      = newId()
+    val id      = NewId()
     val summary = ListSummary(id, name, groceries = false, archived = false, open = 0, kind = kind)
     outbox.post("/api/lists", NewList(id, name, kind).toJson,
       optimistic = {
@@ -407,9 +405,7 @@ object Main:
     }
 
   private def copy(text: String)(done: => Unit): Unit =
-    val clipboard = dom.window.navigator.asInstanceOf[scalajs.js.Dynamic].clipboard
-    if scalajs.js.isUndefined(clipboard) then toast.show("Select the text and copy it.")
-    else dom.window.navigator.clipboard.writeText(text).toFuture.foreach(_ => done)
+    Share.copy(text).foreach(if _ then done else toast.show("Select the text and copy it."))
 
   private def shortcutUrl: String = dom.window.location.origin + ShortcutPath
 
@@ -944,7 +940,7 @@ object Main:
       }
 
   private def forgetPlace(store: String): Unit =
-    Http.delete[List[String]](s"/api/stores/place?name=${scalajs.js.URIUtils.encodeURIComponent(store)}").foreach {
+    Http.delete[List[String]](s"/api/stores/place?name=${Router.encode(store)}").foreach {
       case Right(all) => located.set(all); toast.show(s"Forgot where $store is")
       case Left(e)    => toast.show(e)
     }

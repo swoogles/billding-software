@@ -3,16 +3,15 @@ package com.billding.sayings
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{AppBar, Dialog, Http, Page, Pwa, Router}
+import com.billding.platform.client.{AppBar, Dates, Dialog, Http, Page, Photo, Pwa, Router, Share}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.{Future, Promise}
+import scala.concurrent.Future
 import scala.scalajs.js
 import scala.scalajs.js.Thenable.Implicits.*
-import scala.util.Try
 
 /** Kids' sayings, for any family: write one down, read them back, and manage the family. */
 object Main:
@@ -164,23 +163,8 @@ object Main:
       }
     }
 
-  /** Phone photos are big: shrink each to at most 2000 pixels on its longest side, as a JPEG. */
-  private def shrink(file: dom.File): Future[dom.Blob] =
-    val done = Promise[dom.Blob]()
-    val img  = dom.document.createElement("img").asInstanceOf[dom.HTMLImageElement]
-    val url  = dom.URL.createObjectURL(file)
-    img.onload = _ =>
-      dom.URL.revokeObjectURL(url)
-      val scale  = math.min(1.0, 2000.0 / math.max(img.naturalWidth, img.naturalHeight))
-      val canvas = dom.document.createElement("canvas").asInstanceOf[dom.HTMLCanvasElement]
-      canvas.width = (img.naturalWidth * scale).round.toInt
-      canvas.height = (img.naturalHeight * scale).round.toInt
-      canvas.getContext("2d").asInstanceOf[dom.CanvasRenderingContext2D].drawImage(img, 0, 0, canvas.width, canvas.height)
-      canvas.asInstanceOf[js.Dynamic].toBlob((blob: dom.Blob) => done.success(Option(blob).getOrElse(file)), "image/jpeg", 0.85)
-    // A format the browser can't draw (e.g. HEIC on some phones): send it as it is.
-    img.addEventListener("error", (_: dom.Event) => { dom.URL.revokeObjectURL(url); done.trySuccess(file); () })
-    img.src = url
-    done.future
+  /** A format the browser can't draw (e.g. HEIC on some phones) goes as it is. */
+  private def shrink(file: dom.File): Future[dom.Blob] = Photo.blob(file, longEdge = 2000).recover(_ => file)
 
   private def withPhotos(form: dom.FormData, chosen: List[dom.File]): Future[dom.FormData] =
     Future.traverse(chosen)(shrink).map { blobs =>
@@ -257,22 +241,6 @@ object Main:
     case List(a)    => s"$a's sayings"
     case List(a, b) => s"$a & $b's sayings"
     case _          => f.name
-
-  private def when(iso: String): String =
-    new js.Date(iso).asInstanceOf[js.Dynamic]
-      .toLocaleString(js.undefined, js.Dynamic.literal(dateStyle = "medium", timeStyle = "short")).asInstanceOf[String]
-
-  /** How old they were on that date: "2 years, 4 months old", or "5 months old" before their first. */
-  private def ageOn(iso: String, bornIso: String): String =
-    val born   = new js.Date(s"${bornIso}T00:00:00")
-    val d      = new js.Date(iso)
-    var months = (d.getFullYear() - born.getFullYear()) * 12 + (d.getMonth() - born.getMonth())
-    if d.getDate() < born.getDate() then months -= 1
-    val (y, m) = (months.toInt / 12, months.toInt % 12)
-    if months < 0 then "before they were born"
-    else if y == 0 then s"${Phrase.count(m, "month")} old"
-    else if m == 0 then s"${Phrase.count(y, "year")} old"
-    else s"${Phrase.count(y, "year")}, ${Phrase.count(m, "month")} old"
 
   private def kidLabel(kids: List[Kid], id: Option[String]) = id.flatMap(i => kids.find(_.id == i)).map(_.name)
 
@@ -453,11 +421,11 @@ object Main:
       s.fromFamily.fold(emptyNode)(n => div(cls := "from", s"From $n")),
       div(
         cls := "when",
-        span(cls := "date", when(s.createdAt)),
+        span(cls := "date", Dates.full(s.createdAt)),
         (s.kidName, s.kidBirthDate) match
           case (Some(n), Some(b)) =>
             val many = current.exists(_.kids.size > 1) || !own
-            span(cls := "age", if many then s"$n, ${ageOn(s.createdAt, b)}" else ageOn(s.createdAt, b))
+            span(cls := "age", if many then s"$n, ${Dates.age(b, s.createdAt)}" else Dates.age(b, s.createdAt))
           case (Some(n), None) if !own || current.exists(_.kids.size > 1) => span(cls := "age", n)
           case _ => emptyNode,
       ),
@@ -482,7 +450,6 @@ object Main:
   /** A link someone else opens: the phone's share sheet where there is one, else copied. */
   private def linkBox(invite: Invite, what: String): HtmlElement =
     val copied = Var(false)
-    val nav    = dom.window.navigator.asInstanceOf[js.Dynamic]
     val days   = math.max(1, math.round((new js.Date(invite.expiresAt).getTime() - js.Date.now()) / 86400000.0).toInt)
     div(
       cls := "linkbox",
@@ -490,13 +457,11 @@ object Main:
       input(typ := "text", readOnly := true, value := invite.url, onFocus --> (e => e.target.asInstanceOf[dom.html.Input].select())),
       div(
         cls := "row",
-        if !js.isUndefined(nav.share) then
-          button(cls := "button primary save", "Share…", onClick --> (_ =>
-            nav.share(js.Dynamic.literal(title = "Sayings", text = what, url = invite.url)).asInstanceOf[js.Promise[Unit]].toFuture.failed.foreach(_ => ())
-          ))
+        if Share.supported then
+          button(cls := "button primary save", "Share…", onClick --> (_ => Share.sheet("Sayings", invite.url, what)))
         else emptyNode,
         button(cls := "button small", child.text <-- copied.signal.map(if _ then "Copied" else "Copy link"), onClick --> (_ =>
-          dom.window.navigator.clipboard.writeText(invite.url).toFuture.foreach(_ => copied.set(true))
+          Share.copyOrShow(invite.url).foreach(copied.set)
         )),
       ),
     )
@@ -558,7 +523,7 @@ object Main:
             button(cls := "text-button", if m.me then "Leave" else "Remove", onClick --> { _ =>
               val ask = if m.me then s"Leave ${f.name}? You'll need a new invite to come back." else s"Remove ${m.email} from ${f.name}?"
               Dialog.confirm(ask, yes = if m.me then "Leave" else "Remove", danger = true):
-                act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/members/${js.URIUtils.encodeURIComponent(m.email)}"),
+                act(request(dom.HttpMethod.DELETE, s"/api/families/${f.id}/members/${Router.encode(m.email)}"),
                   () => if m.me then { familyId.set(None); Storage.remove(FamilyKey); goHome(); loadMe() })
             }),
           )

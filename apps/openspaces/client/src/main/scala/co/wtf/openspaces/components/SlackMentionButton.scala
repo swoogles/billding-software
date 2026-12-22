@@ -1,5 +1,6 @@
 package co.wtf.openspaces.components
 
+import com.billding.platform.client.Share
 import com.raquo.laminar.api.L.{*, given}
 import scala.scalajs.js
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -27,13 +28,8 @@ object SlackMentionButton:
           // If we have mention text, copy it to clipboard first
           mentionTextOpt match
             case Some(mentionStr) if mentionStr.nonEmpty =>
-              // Copy to clipboard then open Slack
-              org.scalajs.dom.window.navigator.clipboard.writeText(mentionStr).toFuture.foreach { _ =>
-                // Small delay to ensure clipboard write completes
-                js.timers.setTimeout(100) {
-                  org.scalajs.dom.window.open(permalink, "_blank")
-                }
-              }
+              // Open Slack once the clipboard has them (or won't take them).
+              Share.copy(mentionStr).foreach(_ => js.timers.setTimeout(100)(org.scalajs.dom.window.open(permalink, "_blank")))
             case _ =>
               // No mentions, just open Slack
               org.scalajs.dom.window.open(permalink, "_blank")

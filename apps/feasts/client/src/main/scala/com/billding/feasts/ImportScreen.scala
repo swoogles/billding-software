@@ -1,5 +1,6 @@
 package com.billding.feasts
 
+import com.billding.platform.client.{Files, Photo, Share}
 import com.billding.platform.text.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -17,7 +18,6 @@ object ImportScreen:
   val MaxPhotos = 6
   // Claude scales anything bigger down to about this anyway, so more pixels only cost upload time.
   private val LongEdge = 1568
-  private val Quality  = 0.85
   private val MaxUploadChars = 9_000_000
 
   final class ImportFailed(message: String) extends Exception(message)
@@ -68,7 +68,7 @@ object ImportScreen:
 
     def readPhotos(): Unit =
       run("photos") {
-        Future.sequence(picked.now().map(p => if isPdf(p.file) then asPdf(p.file) else shrink(p.file))).flatMap { photos =>
+        Future.sequence(picked.now().map(p => upload(p.file))).flatMap { photos =>
           val body = s"""{"photos":[${photos.map((t, d) => s"""{"mediaType":${t.toJson},"data":${d.toJson}}""").mkString(",")}]}"""
           if body.length > MaxUploadChars then
             Future.failed(ImportFailed(
@@ -164,8 +164,7 @@ object ImportScreen:
           ),
           button(typ := "button", cls := "button", child.text <-- copied.signal.map(c => if c.contains(true) then "Copied" else "Copy prompt"),
             onClick --> { _ =>
-              dom.window.navigator.clipboard.writeText(RecipeImport.PhotoPrompt).toFuture
-                .onComplete(r => copied.set(Some(r.isSuccess)))
+              Share.copy(RecipeImport.PhotoPrompt).foreach(done => copied.set(Some(done)))
             }),
           child.maybe <-- copied.signal.map(c => Option.when(c.contains(false))(div(
             p(cls := "hint", "Could not reach the clipboard. Select and copy this instead:"),
@@ -205,37 +204,11 @@ object ImportScreen:
 
   private def isPdf(f: dom.File) = f.`type` == "application/pdf" || f.name.toLowerCase.endsWith(".pdf")
 
-  /** A PDF goes as it is: Claude reads its pages, text and pictures alike. */
-  private def asPdf(file: dom.File): Future[(String, String)] =
-    file.asInstanceOf[js.Dynamic].arrayBuffer().asInstanceOf[js.Promise[js.typedarray.ArrayBuffer]].toFuture.map { buffer =>
-      val bytes = new js.typedarray.Uint8Array(buffer)
-      // In chunks: one huge String.fromCharCode call overflows the stack.
-      val sb = new StringBuilder
-      var i  = 0
-      while i < bytes.length do
-        val end = math.min(i + 0x8000, bytes.length)
-        sb.append(js.Dynamic.global.String.fromCharCode.applyDynamic("apply")(null, bytes.subarray(i, end)).asInstanceOf[String])
-        i = end
-      ("application/pdf", dom.window.btoa(sb.toString))
-    }
-
-  /** Scaled down and re-encoded as JPEG, turned the right way up, transparency filled with white. */
-  private def shrink(file: dom.File): Future[(String, String)] =
-    val opts = js.Dynamic.literal(imageOrientation = "from-image")
-    js.Dynamic.global.createImageBitmap(file, opts).asInstanceOf[js.Promise[js.Dynamic]].toFuture
-      .recoverWith(_ => Future.failed(ImportFailed(s"Could not open ${Option(file.name).filter(_.nonEmpty).getOrElse("a photo")}. Try a JPEG or PNG.")))
-      .map { bitmap =>
-        val w     = bitmap.width.asInstanceOf[Double]
-        val h     = bitmap.height.asInstanceOf[Double]
-        val scale = math.min(1.0, LongEdge / math.max(w, h))
-        val canvas = dom.document.createElement("canvas").asInstanceOf[dom.html.Canvas]
-        canvas.width = math.round(w * scale).toInt
-        canvas.height = math.round(h * scale).toInt
-        val ctx = canvas.getContext("2d").asInstanceOf[dom.CanvasRenderingContext2D]
-        ctx.fillStyle = "#ffffff"
-        ctx.fillRect(0, 0, canvas.width, canvas.height)
-        ctx.drawImage(bitmap.asInstanceOf[dom.html.Image], 0, 0, canvas.width, canvas.height)
-        bitmap.close()
-        val dataUrl = canvas.toDataURL("image/jpeg", Quality)
-        ("image/jpeg", dataUrl.substring(dataUrl.indexOf(',') + 1))
-      }
+  /** What to send for a file: its type, and what's in it (base64). A PDF goes as it is, since
+    * Claude reads its pages, text and pictures alike; a photo is made smaller first.
+    */
+  private def upload(file: dom.File): Future[(String, String)] =
+    if isPdf(file) then Files.base64(file).map("application/pdf" -> _)
+    else
+      Photo.base64(file, LongEdge).map("image/jpeg" -> _)
+        .recoverWith { case e: Photo.CouldNotOpen => Future.failed(ImportFailed(e.getMessage)) }

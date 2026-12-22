@@ -120,21 +120,12 @@ object ShareApp:
     )
 
   private def share(title: String, url: String, copied: Var[Boolean]): Unit =
-    val nav   = dom.window.navigator.asInstanceOf[js.Dynamic]
-    if !js.isUndefined(nav.share) then
-      // Cancelling the share sheet rejects the promise: nothing to report.
-      nav.share(js.Dynamic.literal(title = title, url = url)).asInstanceOf[js.Promise[Unit]].toFuture.failed.foreach(_ => ())
+    if Share.supported then Share.sheet(title, url)
     else
-      val clipboard = dom.window.navigator.asInstanceOf[js.Dynamic].clipboard
-      val written =
-        if js.isUndefined(clipboard) then scala.concurrent.Future.failed(new Exception("no clipboard"))
-        else dom.window.navigator.clipboard.writeText(url).toFuture
-      written.onComplete {
-        case scala.util.Success(_) =>
+      Share.copyOrShow(url).foreach { done =>
+        if done then
           copied.set(true)
           js.timers.setTimeout(2000)(copied.set(false)): Unit
-        // No clipboard (or it's refused): the link, selected, to copy by hand.
-        case scala.util.Failure(_) => dom.window.prompt("Copy this link to share it:", url): Unit
       }
 
   /** The share mark people know from phones: a box with an arrow coming up out of it. */

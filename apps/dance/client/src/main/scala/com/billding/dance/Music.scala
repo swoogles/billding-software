@@ -3,7 +3,7 @@ package com.billding.dance
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{ShareApp, Button, Field, Http, Sheet, SignIn, Text, Undo}
+import com.billding.platform.client.{Button, Field, Http, KeptFiles, Later, MediaKeys, NewId, Router, ShareApp, Sheet, SignIn, Text, Undo, WakeLock}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -71,15 +71,14 @@ private[dance] object Music:
         if song.now() == Song.Loading then song.set(Song.Failed("Couldn't get the song. Check your connection and try again."))
     }
 
-  private var saveTimer = Option.empty[Int]
+  private val saving = Later(700)
 
   /** A leader's change: show it now, keep it on the phone, and save it shortly after the last change. */
   private def change(f: CueSheet => CueSheet): Unit = music.now().filter(_.canEdit).foreach { m =>
     val next = m.copy(sheet = f(m.sheet))
     music.set(Some(next))
     store(sheetKey(next.piece), next.toJson)
-    saveTimer.foreach(dom.window.clearTimeout)
-    saveTimer = Some(dom.window.setTimeout(() => save(next.piece), 700))
+    saving(save(next.piece))
   }
 
   private def save(id: String): Unit = music.now().filter(_.piece == id).foreach { m =>
@@ -98,10 +97,18 @@ private[dance] object Music:
     on("timeupdate")(position.set(a.currentTime))
     on("seeked")(position.set(a.currentTime))
     on("durationchange")(if !a.duration.isNaN then duration.set(a.duration))
-    on("play") { playing.set(true); WakeLock.hold() }
-    on("pause") { playing.set(false); WakeLock.release() }
-    on("ended") { playing.set(false); WakeLock.release() }
+    on("play") { playing.set(true); screenOn.want(true) }
+    on("pause") { playing.set(false); screenOn.want(false) }
+    on("ended") { playing.set(false); screenOn.want(false) }
     a
+
+  /** The screen stays on while the music plays, where the browser allows it. */
+  private lazy val screenOn = WakeLock.Holder()
+
+  /** One song per piece, kept on the phone. Songs a dancer chose themselves, before leaders
+    * uploaded them, have no version and are ignored.
+    */
+  private val songs = KeptFiles("dance-music", "songs")
 
   private var objectUrl = Option.empty[String]
 
@@ -112,7 +119,7 @@ private[dance] object Music:
     audio.src = url
     audio.load()
     song.set(Song.Ready(version))
-    LockScreen.title(pieceName(piece.now()))
+    MediaKeys.title(pieceName(piece.now()), "Move the Butte")
 
   private def have: Option[String] = song.now() match
     case Song.Ready(v) => Some(v)
@@ -134,7 +141,7 @@ private[dance] object Music:
       case _ if piece.now() != id => ()
       case Success(Right(blob)) =>
         if !playing.now() then use(info.version, blob)
-        SongStore.save(id, info.version, blob).failed.foreach(e =>
+        songs.save(id, info.version, blob).failed.foreach(e =>
           problem.set(Some(s"This phone wouldn't keep the song (${e.getMessage}); it will download again next time.")))
       case Success(Left(state)) => if have.isEmpty then song.set(state)
       case Failure(e)           => if have.isEmpty then song.set(Song.Failed(s"Couldn't get the song: ${e.getMessage}. Check your connection."))
@@ -151,7 +158,7 @@ private[dance] object Music:
         init.method = dom.HttpMethod.PUT
         init.body = file
         init.headers = js.Dictionary(
-          "X-File-Name" -> js.URIUtils.encodeURIComponent(file.name),
+          "X-File-Name" -> Router.encode(file.name),
           "Content-Type" -> Option(file.`type`).filter(_.nonEmpty).getOrElse("audio/mpeg"),
         )
         dom.fetch(s"/api/music/$id/song", init).toFuture.flatMap(r =>
@@ -162,7 +169,7 @@ private[dance] object Music:
             case Success(Right(info)) =>
               music.update(_.map(m => if m.piece == id then m.copy(song = Some(info)) else m))
               music.now().filter(_.piece == id).foreach(m => store(sheetKey(id), m.toJson))
-              SongStore.save(id, info.version, file)
+              songs.save(id, info.version, file)
               measure(id, file)
               if piece.now() == id then use(info.version, file)
             case Success(Left(e)) => problem.set(Some(s"Song not uploaded: $e"))
@@ -185,6 +192,7 @@ private[dance] object Music:
   private def pieceName(id: String): String = Butte.piece(id).fold("Rehearsal music")(_.name)
 
   private def open(id: String): Unit =
+    saving.flush() // the last piece's cues, while they're still here
     audio.pause()
     objectUrl.foreach(dom.URL.revokeObjectURL)
     objectUrl = None
@@ -193,7 +201,7 @@ private[dance] object Music:
     song.set(Song.Loading)
     loadCues(id)
     // The phone's copy plays at once; the server's sheet says whether a newer upload is waiting.
-    SongStore.load(id).onComplete {
+    songs.load(id).onComplete {
       case Success(Some((version, blob))) if piece.now() == id && have.isEmpty =>
         use(version, blob)
         music.now().filter(_.piece == id).foreach(m => sync(id, m.song))
@@ -209,8 +217,13 @@ private[dance] object Music:
 
   /** Set up once, the first time the player opens. */
   private lazy val started: Unit =
-    SongStore.persist()
-    LockScreen.handlers()
+    KeptFiles.persist()
+    screenOn.start()
+    // Lock screen and speaker buttons: previous is this cue again, next is the next cue.
+    MediaKeys.on("play")(play())
+    MediaKeys.on("pause")(audio.pause())
+    MediaKeys.on("previoustrack")(active.orElse(sheetNow.cues.headOption).foreach(jump))
+    MediaKeys.on("nexttrack")(sheetNow.after(active).foreach(jump))
     open(piece.now())
 
   private def play(): Unit =
@@ -238,8 +251,7 @@ private[dance] object Music:
 
   private def mark(): Unit =
     val s = sheetNow
-    val id = s"${js.Date.now().toLong}-${(math.random() * 1e6).toInt}"
-    change(_.withCue(Cue(id, s"Cue ${s.cues.size + 1}", s.snap(audio.currentTime))))
+    change(_.withCue(Cue(NewId(), s"Cue ${s.cues.size + 1}", s.snap(audio.currentTime))))
 
   private def remove(c: Cue): Unit =
     change(_.without(c.id))
@@ -428,83 +440,6 @@ private[dance] object Music:
         )),
       ),
     )
-
-  // --- browser glue --------------------------------------------------------------------------
-
-  /** Keep the screen on while the music plays, where the browser allows it. */
-  private object WakeLock:
-    private var lock = Option.empty[js.Dynamic]
-    private def api = dom.window.navigator.asInstanceOf[js.Dynamic].wakeLock
-
-    def hold(): Unit =
-      if !js.isUndefined(api) && lock.isEmpty && dom.document.visibilityState == "visible" then
-        Try(api.request("screen").asInstanceOf[js.Promise[js.Dynamic]].`then`[Unit](l => lock = Some(l))): Unit
-
-    def release(): Unit =
-      lock.foreach(l => Try(l.release()))
-      lock = None
-
-    // The browser drops the lock when the page is hidden; take it back on return.
-    dom.document.addEventListener("visibilitychange", (_: dom.Event) =>
-      if dom.document.visibilityState == "visible" then
-        lock = None
-        if playing.now() then hold()
-    )
-
-  /** Lock screen and speaker buttons: play, pause, previous (this cue again), next (the next cue). */
-  private object LockScreen:
-    private def session = dom.window.navigator.asInstanceOf[js.Dynamic].mediaSession
-
-    def handlers(): Unit = if !js.isUndefined(session) then
-      def on(action: String)(f: => Unit): Unit =
-        Try(session.setActionHandler(action, ((_: js.Any) => f): js.Function1[js.Any, Unit])): Unit
-      on("play")(play())
-      on("pause")(audio.pause())
-      on("previoustrack")(active.orElse(sheetNow.cues.headOption).foreach(jump))
-      on("nexttrack")(sheetNow.after(active).foreach(jump))
-
-    def title(name: String): Unit =
-      if !js.isUndefined(session) && !js.isUndefined(js.Dynamic.global.MediaMetadata) then
-        Try(session.metadata = js.Dynamic.newInstance(js.Dynamic.global.MediaMetadata)(js.Dynamic.literal(title = name, artist = "Move the Butte"))): Unit
-
-  /** One song per piece, kept in IndexedDB so it survives reloads. */
-  private object SongStore:
-    private val Db = "dance-music"
-    private val Store = "songs"
-
-    private def request[A](r: js.Dynamic): Future[A] =
-      val p = Promise[A]()
-      r.onsuccess = (_: js.Any) => p.trySuccess(r.result.asInstanceOf[A]): Unit
-      r.onerror = (_: js.Any) => p.tryFailure(new Exception(Try(r.error.message.toString).getOrElse("storage error"))): Unit
-      p.future
-
-    private lazy val db: Future[js.Dynamic] =
-      val idb = dom.window.asInstanceOf[js.Dynamic].indexedDB
-      if js.isUndefined(idb) then Future.failed(new Exception("no storage on this browser"))
-      else
-        val open = idb.open(Db, 1)
-        open.onupgradeneeded = (_: js.Any) => open.result.createObjectStore(Store): Unit
-        request[js.Dynamic](open)
-
-    private def store(mode: String): Future[js.Dynamic] = db.map(_.transaction(Store, mode).objectStore(Store))
-
-    def save(piece: String, version: String, blob: dom.Blob): Future[Unit] =
-      store("readwrite").flatMap(s => request[js.Any](s.put(js.Dynamic.literal(version = version, blob = blob), piece))).map(_ => ())
-
-    /** The version and the song. Songs a dancer chose themselves, before leaders uploaded them,
-      * have no version and are ignored.
-      */
-    def load(piece: String): Future[Option[(String, dom.Blob)]] =
-      store("readonly").flatMap(s => request[js.Any](s.get(piece))).map { r =>
-        Option(r).filterNot(js.isUndefined).map(_.asInstanceOf[js.Dynamic]).filterNot(d => js.isUndefined(d.version)).map { d =>
-          (d.version.asInstanceOf[String], d.blob.asInstanceOf[dom.Blob])
-        }
-      }
-
-    /** Ask the browser not to clear this site's storage when space runs low. */
-    def persist(): Unit =
-      val storage = dom.window.navigator.asInstanceOf[js.Dynamic].storage
-      if !js.isUndefined(storage) && !js.isUndefined(storage.persist) then Try(storage.persist()): Unit
 
 /** Decodes a song in the browser (down to mono at 8 kHz, plenty for finding beats) and measures it. */
 private object TempoFinder:

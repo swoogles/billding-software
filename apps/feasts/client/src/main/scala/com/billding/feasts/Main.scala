@@ -2,15 +2,13 @@ package com.billding.feasts
 
 import com.billding.platform.text.{Links, Phrase}
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{AppBar, Cached, Http, Page, Pwa, Router}
+import com.billding.platform.client.{AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.scalajs.js
 import scala.scalajs.js.Thenable.Implicits.*
-import scala.util.Try
 
 /** Family Feasts in the browser. The markup and class names follow the original React app, so its
   * stylesheet (app.css) applies unchanged.
@@ -80,13 +78,12 @@ object Main:
   // Every recipe stays readable with no signal.
   private val recipes  = Cached[List[Recipe]]("feasts.recipes", "/api/recipes", "Could not load recipes.")
   private val error    = recipes.problem
-  private val online   = Var(dom.window.navigator.onLine)
 
   /** Keeps the list, and the copy on the phone, in step with a change just saved. */
   private def setRecipes(list: List[Recipe]): Unit = recipes.set(list)
 
   private def saveRecipe(id: Option[String], draft: RecipeDraft, done: Option[String] => Unit): Unit =
-    val saving = id.fold(Http.post[Recipe]("/api/recipes", draft.toJson))(i => Http.put[Recipe](s"/api/recipes/${js.URIUtils.encodeURIComponent(i)}", draft.toJson))
+    val saving = id.fold(Http.post[Recipe]("/api/recipes", draft.toJson))(i => Http.put[Recipe](s"/api/recipes/${Router.encode(i)}", draft.toJson))
     saving.foreach {
       case Right(saved) =>
         val rest = recipes.now().getOrElse(Nil).filterNot(_.id == saved.id)
@@ -96,7 +93,7 @@ object Main:
     }
 
   private def deleteRecipe(id: String, failed: String => Unit): Unit =
-    Http.remove(s"/api/recipes/${js.URIUtils.encodeURIComponent(id)}").foreach {
+    Http.remove(s"/api/recipes/${Router.encode(id)}").foreach {
       case Right(()) =>
         Cooking.stop(id)
         setRecipes(recipes.now().getOrElse(Nil).filterNot(_.id == id))
@@ -105,8 +102,6 @@ object Main:
     }
 
   def main(args: Array[String]): Unit =
-    dom.window.addEventListener("online", (_: dom.Event) => online.set(true))
-    dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
     recipes.start()
     Pwa.Offline.register()
     Page.render(app)
@@ -142,7 +137,7 @@ object Main:
         FullScreen.button("link"),
       ).amend(CookMode.cookingBar(inCookMode = false)),
       mainTag(
-        child.maybe <-- online.signal.map(on =>
+        child.maybe <-- Online.signal.map(on =>
           Option.unless(on)(p(cls := "offline-note", role := "status", "No signal. Your saved recipes still work; editing needs a connection."))
         ),
         child.maybe <-- error.signal.map(_.map(e => p(cls := "error", e))),
@@ -159,7 +154,7 @@ object Main:
             )
           case Route.EditRecipe(id) =>
             withRecipe(id)(r =>
-              RecipeForm(RecipeForm.draftOf(r), editing = true, online.signal, saveRecipe(Some(id), _, _), () => go(Route.RecipePage(id)))
+              RecipeForm(RecipeForm.draftOf(r), editing = true, Online.signal, saveRecipe(Some(id), _, _), () => go(Route.RecipePage(id)))
             )
           case Route.Cook(_)        => div()
         },
@@ -267,33 +262,25 @@ object Main:
             ),
           )
         case Some((draft, warnings)) =>
-          RecipeForm(draft, editing = false, online.signal, saveRecipe(None, _, _), home, warnings, Some(() => form.set(None)))
+          RecipeForm(draft, editing = false, Online.signal, saveRecipe(None, _, _), home, warnings, Some(() => form.set(None)))
       }
     )
 
-  /** A link to this exact recipe: the phone's share sheet where there is one, else the clipboard.
-    * Installed, the app has no address bar to copy it from.
-    */
+  /** A link to this exact recipe. Installed, the app has no address bar to copy it from. */
   private def shareButton(r: Recipe): HtmlElement =
-    val copied = Var(Option.empty[Boolean])
-    val url    = dom.window.location.origin + urlOf(Route.RecipePage(r.id))
-    val nav    = dom.window.navigator.asInstanceOf[js.Dynamic]
+    val said = Var("Share")
     button(
       typ := "button", cls := "button",
-      child.text <-- copied.signal.map {
-        case Some(true)  => "Link copied"
-        case Some(false) => "Couldn't copy"
-        case None        => "Share"
-      },
+      child.text <-- said.signal,
       onClick --> { _ =>
-        if !js.isUndefined(nav.share) then
-          // Cancelling the sheet is fine; nothing to report.
-          nav.share(js.Dynamic.literal(title = r.title, url = url)).asInstanceOf[js.Promise[Unit]].toFuture.failed.foreach(_ => ())
-        else
-          dom.window.navigator.clipboard.writeText(url).toFuture.onComplete { done =>
-            copied.set(Some(done.isSuccess))
-            dom.window.setTimeout(() => copied.set(None), 2500)
-          }
+        Share(r.title, dom.window.location.origin + urlOf(Route.RecipePage(r.id))).foreach { outcome =>
+          val words = outcome match
+            case Share.Outcome.Shared  => "Share"
+            case Share.Outcome.Copied  => "Link copied"
+            case Share.Outcome.Refused => "Couldn't copy"
+          said.set(words)
+          dom.window.setTimeout(() => said.set("Share"), 2500)
+        }
       },
     )
 

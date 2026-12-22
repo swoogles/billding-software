@@ -3,14 +3,12 @@ package com.billding.dance
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{Button, History, Http, Nearest, Sheet, Strip, Text, Toast, Trackpad}
+import com.billding.platform.client.{Button, History, Http, Later, Nearest, Sheet, Strip, Text, Toast, Trackpad}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.Future
-import scala.util.Try
 
 /** A piece's leaders make its formations on a phone, one per section of the song. The sections run
   * along the top; tap dancers on the stage to pick them, then slide a finger on the trackpad below
@@ -205,10 +203,11 @@ object FormationEditor:
         .orElse(filledAfter(i).flatMap(sectionAt).map(_.part(0)))
 
     // Saving: each section a moment after its last change, by itself.
-    val timers   = scala.collection.mutable.Map.empty[String, Int]
-    var inFlight = 0
+    val saves     = scala.collection.mutable.Map.empty[String, Later]
+    val nameSaves = Later(700)
+    var inFlight  = 0
+    def allSaved  = inFlight == 0 && !nameSaves.waiting && !saves.values.exists(_.waiting)
     def send(id: String): Unit =
-      timers.remove(id)
       inFlight += 1; status.set("Saving…")
       val call = blocking.now().sections.get(id) match
         case Some(s) => Http.put[StageSheet](s"/api/stage/$piece/sections/$id", s.toJson)
@@ -217,30 +216,26 @@ object FormationEditor:
         inFlight -= 1
         r match
           case Left(e)  => status.set(s"Not saved: $e")
-          case Right(_) => if inFlight == 0 && timers.isEmpty then status.set("Saved")
+          case Right(_) => if allSaved then status.set("Saved")
       }
     def later(id: String): Unit =
-      timers.get(id).foreach(dom.window.clearTimeout)
-      timers(id) = dom.window.setTimeout(() => send(id), 700)
+      saves.getOrElseUpdate(id, Later(700))(send(id))
       status.set("Saving…")
     // Names save on their own, a moment after the last keystroke.
-    var namesTimer = Option.empty[Int]
     def sendNames(): Unit =
-      namesTimer = None
       inFlight += 1; status.set("Saving…")
       Http.put[StageSheet](s"/api/stage/$piece/names", names.now().toJson).foreach { r =>
         inFlight -= 1
         r match
           case Left(e)  => status.set(s"Names not saved: $e")
-          case Right(_) => if inFlight == 0 && timers.isEmpty then status.set("Saved")
+          case Right(_) => if allSaved then status.set("Saved")
       }
     def nameLater(): Unit =
-      namesTimer.foreach(dom.window.clearTimeout)
-      namesTimer = Some(dom.window.setTimeout(() => sendNames(), 700))
+      nameSaves(sendNames())
       status.set("Saving…")
     onFlush { () =>
-      timers.keys.toList.foreach { id => timers.get(id).foreach(dom.window.clearTimeout); send(id) }
-      namesTimer.foreach { t => dom.window.clearTimeout(t); sendNames() }
+      saves.values.foreach(_.flush())
+      nameSaves.flush()
     }
 
     def change(id: String, f: Option[SectionSpots] => Option[SectionSpots], remember: Boolean = true): Unit =

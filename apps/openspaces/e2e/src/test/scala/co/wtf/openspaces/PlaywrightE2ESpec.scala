@@ -444,12 +444,19 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           // SwipeableCard requires dragging past 35% of card width
           _ <- ZIO.attemptBlocking {
             val topicCard = page.locator(".TopicCard").first()
-            // The list may redraw while the card animates in, and a replaced card has no box.
-            val box = Iterator.continually { topicCard.scrollIntoViewIfNeeded(); page.waitForTimeout(250); topicCard.boundingBox() }
-              .take(20).find(_ != null).getOrElse(throw new Exception("The first topic card never settled"))
-            val startX = box.x + box.width * 0.3
-            val startY = box.y + box.height / 2
-            val endX = box.x + box.width * 0.85 // Drag right past threshold
+            // The list may redraw while the card animates in, replacing it. So scroll to whichever is
+            // first in one go (Playwright's own scroll fails if the card is replaced midway), and
+            // drag once it has stayed put.
+            def place() =
+              page.evaluate("() => document.querySelector('.TopicCard')?.scrollIntoView({ block: 'center', behavior: 'instant' })")
+              page.waitForTimeout(250)
+              Option(topicCard.boundingBox()).map(b => (b.x, b.y, b.width, b.height))
+            val (x, y, width, height) = Iterator.continually(place()).take(40).sliding(2)
+              .collectFirst { case Seq(Some(a), Some(b)) if a == b => b }
+              .getOrElse(throw new Exception("The first topic card never settled"))
+            val startX = x + width * 0.3
+            val startY = y + height / 2
+            val endX = x + width * 0.85 // Drag right past threshold
 
             // Simulate mouse drag for swipe
             page.mouse().move(startX, startY)

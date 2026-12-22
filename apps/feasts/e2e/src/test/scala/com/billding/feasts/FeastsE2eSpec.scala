@@ -8,6 +8,7 @@ import com.billding.platform.hosting.LiveUpdates
 import com.billding.platform.testkit.{Chromium, LocalServer}
 import com.billding.platform.testkit.Calls.call
 import com.microsoft.playwright.Page
+import com.microsoft.playwright.options.FilePayload
 import zio.*
 import zio.http.Method
 import zio.json.*
@@ -29,6 +30,12 @@ object FeastsE2eSpec extends ZIOSpecDefault:
   private def shot(page: Page, name: String): Unit =
     Files.createDirectories(shots)
     page.screenshot(new Page.ScreenshotOptions().setPath(shots.resolve(name)))
+
+  /** A see-through picture. */
+  private def png(width: Int, height: Int): Array[Byte] =
+    val out = java.io.ByteArrayOutputStream()
+    javax.imageio.ImageIO.write(java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", out)
+    out.toByteArray
 
   private val lasagna = RecipeDraft(
     "Lasagna",
@@ -97,6 +104,43 @@ object FeastsE2eSpec extends ZIOSpecDefault:
         yield assertTrue(
           seen.contains("3 items"),
           rows == Set("lasagna noodles", "ricotta", "crushed tomatoes"),
+        )
+      }
+    } @@ withDb,
+    test("a photo to import goes as a smaller JPEG, a PDF as it is, and a file that's no picture is refused") {
+      ZIO.scoped {
+        for
+          fds  <- TestDatabase.pool("feasts")
+          base <- LocalServer.serve(Api(RecipeStore(fds), None).routes)
+          seen <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              var sent = ""
+              page.route("**/api/import", route => {
+                sent = route.request.postData
+                route.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setStatus(400).setContentType("application/json").setBody("""{"error":"Stopped here"}"""))
+              })
+              def choose(files: FilePayload*): Unit =
+                page.navigate(s"$base/recipes/new")
+                page.locator("input[type=file]").setInputFiles(files.toArray)
+              choose(FilePayload("page.png", "image/png", png(3000, 1000)), FilePayload("recipe.pdf", "application/pdf", "%PDF-1.4 hi".getBytes))
+              page.getByText("Import 2 pages").click()
+              page.getByText("Stopped here").waitFor()
+              choose(FilePayload("notes.png", "image/png", "not a picture".getBytes))
+              page.getByText("Import photo").click()
+              page.getByText("Could not open notes.png").waitFor()
+              sent
+            }
+          }
+          photos = seen.fromJson[Map[String, List[Map[String, String]]]].toOption.get("photos")
+          bytes  = photos.map(p => java.util.Base64.getDecoder.decode(p("data")))
+          image  = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes.head))
+        yield assertTrue(
+          photos.map(_("mediaType")) == List("image/jpeg", "application/pdf"),
+          (image.getWidth, image.getHeight) == (1568, 523),
+          (image.getRGB(5, 5) & 0xff) > 250, // see-through became white
+          String(bytes(1)) == "%PDF-1.4 hi",
         )
       }
     } @@ withDb,

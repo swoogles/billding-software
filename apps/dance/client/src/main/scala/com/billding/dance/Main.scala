@@ -3,7 +3,7 @@ package com.billding.dance
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Field, HashTabs, Http, Notice, Pwa, Settings, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Dates, Field, HashTabs, Http, NewId, Notice, Pwa, Router, Settings, Share, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
 import org.scalajs.dom
@@ -31,40 +31,14 @@ object Main:
   // ------------------------------------------------------------------------------------------
 
   object When:
-    private val Zone = "America/Denver"
-    private val Hour = 3600 * 1000.0
-
-    def ms(iso: String): Double = new js.Date(iso).getTime()
-
-    private def format(at: Double, opts: js.Dynamic): String =
-      opts.updateDynamic("timeZone")(Zone)
-      new js.Date(at).asInstanceOf[js.Dynamic].toLocaleString("en-US", opts).asInstanceOf[String]
-
-    /** "2026-12-11": the day it is in Mountain time. */
-    def dayKey(at: Double): String =
-      new js.Date(at).asInstanceOf[js.Dynamic].toLocaleDateString("en-CA", js.Dynamic.literal(timeZone = Zone)).asInstanceOf[String]
-
-    def daysFrom(now: Double, at: Double): Int =
-      def utc(key: String) = js.Date.parse(key + "T00:00:00Z")
-      math.round((utc(dayKey(at)) - utc(dayKey(now))) / (24 * Hour)).toInt
-
-    def day(at: Double): String  = format(at, js.Dynamic.literal(weekday = "short", month = "short", day = "numeric"))
-    def month(at: Double): String = format(at, js.Dynamic.literal(month = "long", year = "numeric"))
-    def time(at: Double): String = format(at, js.Dynamic.literal(hour = "numeric", minute = "2-digit")).replace(":00", "")
-
-    /** "Today", "Tomorrow", or "Sun, Dec 13". */
-    def relative(now: Double, at: Double): String = daysFrom(now, at) match
-      case 0 => "Today"
-      case 1 => "Tomorrow"
-      case _ => day(at)
+    private val mountain = Dates(Some("America/Denver"))
+    export mountain.{day, daysFrom, key as dayKey, month, relative, range, time}
+    export Dates.ms
 
     def hours(e: Event): String =
       if e.allDay then "Time to be announced"
       else if e.kind == Kind.Show then s"Call ${time(ms(e.start))}"
-      else
-        val (from, to) = (time(ms(e.start)), time(ms(e.end)))
-        // "5:30–6:45 PM", or "11 AM–1 PM" across noon.
-        if from.takeRight(2) == to.takeRight(2) then s"${from.dropRight(3)}–$to" else s"$from–$to"
+      else range(ms(e.start), ms(e.end))
 
     def long(key: String): String = day(ms(key + "T12:00:00-07:00")) + ", " + key.take(4)
 
@@ -315,7 +289,7 @@ object Main:
           val query = List(
             "text" -> entry.title, "dates" -> s"${entry.start}/${entry.end}",
             "location" -> entry.location, "details" -> entry.notes,
-          ).map((key, value) => s"$key=${js.URIUtils.encodeURIComponent(value)}").mkString("&")
+          ).map((key, value) => s"$key=${Router.encode(value)}").mkString("&")
           div(
             strong(e.title),
             Text.hint(s"${day(ms(e.start))} · ${hours(e)}"),
@@ -338,11 +312,7 @@ object Main:
       val title = "Subscribe to my schedule"
       val url = dom.window.location.origin + feed.path
       Http.get[Set[String]](googlePath).foreach(result => google.set(result.exists(_(feed.file))))
-      def copyLink(): Unit =
-        Try(dom.window.navigator.clipboard.writeText(url).toFuture).fold(Future.failed, identity).onComplete {
-          case scala.util.Success(_) => copied.set(true)
-          case scala.util.Failure(_) => dom.window.prompt("Copy this calendar link", url): Unit
-        }
+      def copyLink(): Unit = Share.copyOrShow(url, "Copy this calendar link").foreach(copied.set)
       div(cls := "subscription",
         Button(title, cls := "subscribe", onClick --> (_ => { copied.set(false); open.set(true) })),
         Sheet(title, open.signal, () => open.set(false),
@@ -488,8 +458,7 @@ object Main:
       def add(): Unit =
         val value = text.now().trim
         if value.nonEmpty then
-          val id = s"${js.Date.now().toLong}-${(math.random() * 1e6).toInt}"
-          saved.update(p => p.copy(own = p.own :+ OwnTodo(id, value, piece = pieceOf(piece.now()))))
+          saved.update(p => p.copy(own = p.own :+ OwnTodo(NewId(), value, piece = pieceOf(piece.now()))))
           added(Part.Home)
       form(cls := "add-todo",
         onSubmit.preventDefault --> (_ => add()),

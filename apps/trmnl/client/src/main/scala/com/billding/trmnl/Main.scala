@@ -6,7 +6,6 @@ import org.scalajs.dom
 import zio.json.*
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.{Future, Promise}
 
 /** TRMNL's page: the displays, every screen as the display draws it (with "Show now"), a quick
   * message, and the rotation (which screens, when, and how often the display wakes).
@@ -64,15 +63,10 @@ object Main:
     c.pin.flatMap(pin => Screen.find(pin.screen).map(pin -> _)).map { (pin, screen) =>
       Card(cls := "pinned",
         p(strong(s"Showing ${screen.title}"),
-          span(" " + (if pin.once then "on the next wake only" else pin.until.fold("until you change it")(u => s"until ${time(u)}")))),
+          span(" " + (if pin.once then "on the next wake only" else pin.until.fold("until you change it")(u => s"until ${Dates.time(Dates.ms(u))}")))),
         Actions(Button("Back to the rotation", onClick --> (_ => Http.delete[Lineup]("/api/show").foreach(changed)))),
       )
     }.getOrElse(emptyNode)
-
-  private def time(iso: String): String =
-    val d = new scala.scalajs.js.Date(iso)
-    val h = d.getHours().toInt
-    f"${if h % 12 == 0 then 12 else h % 12}:${d.getMinutes().toInt}%02d ${if h < 12 then "AM" else "PM"}"
 
   // ---- Displays ---------------------------------------------------------------------------
 
@@ -212,7 +206,7 @@ object Main:
           label(cls := "button",
             child.text <-- photo.signal.map(p => if p.isDefined then "Change photo" else "Add a photo"),
             input(typ := "file", accept := "image/*", display := "none",
-              onChange.mapToFiles --> (files => files.headOption.foreach(f => shrink(f).foreach(d => photo.set(Some(d)))))),
+              onChange.mapToFiles --> (files => files.headOption.foreach(choose))),
           ),
           child.maybe <-- photo.signal.map(_.map(_ => Button.quiet("Remove photo", onClick --> (_ => photo.set(None))))),
           button(typ := "submit", cls := "button primary", disabled <-- sending.signal, "Send to the display"),
@@ -229,23 +223,12 @@ object Main:
       r.foreach { _ => message.set(""); photo.set(None); notice.ok("Sent. It shows on the display's next wake.") }
     }
 
-  /** The photo made small on the phone (at most 1600 px, JPEG) before it's sent. */
-  private def shrink(file: dom.File): Future[String] =
-    val done = Promise[String]()
-    val reader = new dom.FileReader()
-    reader.onload = _ =>
-      val image = dom.document.createElement("img").asInstanceOf[dom.HTMLImageElement]
-      image.onload = _ =>
-        val scale = math.min(1.0, 1600.0 / math.max(image.naturalWidth, image.naturalHeight))
-        val canvas = dom.document.createElement("canvas").asInstanceOf[dom.HTMLCanvasElement]
-        canvas.width = (image.naturalWidth * scale).toInt
-        canvas.height = (image.naturalHeight * scale).toInt
-        canvas.getContext("2d").asInstanceOf[dom.CanvasRenderingContext2D].drawImage(image, 0, 0, canvas.width.toDouble, canvas.height.toDouble)
-        done.success(canvas.toDataURL("image/jpeg", 0.85))
-      image.addEventListener("error", (_: dom.Event) => { notice.fail("That photo couldn't be opened."); done.failure(RuntimeException("bad photo")) })
-      image.src = reader.result.asInstanceOf[String]
-    reader.readAsDataURL(file)
-    done.future
+  /** The photo made small on the phone before it's sent. */
+  private def choose(file: dom.File): Unit =
+    Photo.dataUrl(file, longEdge = 1600).onComplete {
+      case scala.util.Success(d) => photo.set(Some(d))
+      case scala.util.Failure(_) => notice.fail("That photo couldn't be opened.")
+    }
 
   // ---- Rotation ---------------------------------------------------------------------------
 

@@ -4,7 +4,7 @@ import com.billding.platform.text.*
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Text}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Share, Text}
 import zio.json.*
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
@@ -256,8 +256,8 @@ object Main:
             title := "Copy discussion ID",
             "Copy ID",
             onClick --> { _ =>
-              dom.window.navigator.clipboard.writeText(discussionId)
-              successMessage.set(Some("Discussion ID copied!"))
+              Share.copyOrShow(discussionId, "Copy this discussion ID:").foreach(done =>
+                if done then successMessage.set(Some("Discussion ID copied!")))
             },
           ),
         ),
@@ -371,19 +371,13 @@ object Main:
     Http.post[Invite](s"/api/discussions/$discussionId/invite", "{}").foreach {
       case Right(invite) =>
         val shareUrl = s"${dom.window.location.origin}${invite.shareUrl}"
-        // Try Web Share API first (check like cb-bus does)
-        if js.typeOf(dom.window.navigator.asInstanceOf[js.Dynamic].share) != "undefined" then
-          val shareData = js.Dynamic.literal(
-            title = "Join my discussion!",
-            text = "You're invited to join a Distributed Discussion",
-            url = shareUrl,
-          )
-          dom.window.navigator.asInstanceOf[js.Dynamic].share(shareData)
-          successMessage.set(Some("Share the invite link with whoever should join."))
-        else
-          // Fallback: copy to clipboard
-          dom.window.navigator.clipboard.writeText(shareUrl)
-          successMessage.set(Some(s"Invite link copied: $shareUrl"))
+        Share("Join my discussion!", shareUrl, "You're invited to join a Distributed Discussion").foreach { outcome =>
+          successMessage.set(Some(outcome match
+            case Share.Outcome.Shared  => "Share the invite link with whoever should join."
+            case Share.Outcome.Copied  => s"Invite link copied: $shareUrl"
+            case Share.Outcome.Refused => s"Copy this invite link: $shareUrl"
+          ))
+        }
       case Left(problem) => errorMessage.set(Some(s"Couldn't make an invite link. $problem"))
     }
 
