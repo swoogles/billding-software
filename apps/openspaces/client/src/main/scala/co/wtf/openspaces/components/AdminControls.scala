@@ -184,14 +184,6 @@ object AdminControls:
         "👥 Users",
       ),
 
-      // Calendar Day View button
-      button(
-        cls := "AdminControls-button button small",
-        cls := "AdminControls-button--primary primary",
-        "📅 Calendar",
-        onClick --> { _ => AppState.navigateTo(AppView.CalendarDayView) },
-      ),
-
       // Version display
       span(
         cls := "AdminControls-version",

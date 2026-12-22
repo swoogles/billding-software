@@ -103,12 +103,11 @@ object AppState:
     val normalized = name.stripPrefix("#").stripPrefix("/").takeWhile(_ != '?').toLowerCase.trim
     normalized match
       case "topics" => Some(AppView.Topics)
-      case "schedule" => Some(AppView.Schedule)
+      case "schedule" | "calendar" => Some(AppView.Schedule)
       case "activities" | "lightning" | "lightningtalks" => Some(AppView.LightningTalks)
       case "hackathon" | "hack" => Some(AppView.Hackathon)
       case "replay" | "tetris" => Some(AppView.Replay)
       case "admin" => Some(AppView.Admin)
-      case "calendar" => Some(AppView.CalendarDayView)
       case _ => None
 
   /** The address of a view. */
@@ -120,7 +119,6 @@ object AppState:
       case AppView.Hackathon => "/hackathon"
       case AppView.Replay => "/replay"
       case AppView.Admin => "/admin"
-      case AppView.CalendarDayView => "/calendar"
 
   private def viewInAddress(): AppView =
     viewNamed(dom.window.location.hash)

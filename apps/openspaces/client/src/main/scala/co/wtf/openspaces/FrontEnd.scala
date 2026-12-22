@@ -17,7 +17,6 @@ import co.wtf.openspaces.hackathon.*
 // Import extracted utilities
 import co.wtf.openspaces.util.{SlotPositionTracker, SwapAnimationState, MenuPositioning, ScrollPreserver}
 import co.wtf.openspaces.components.{AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, ReplayView, AppView, PendingApprovalBanner}
-import co.wtf.openspaces.components.schedule.CalendarDayView
 import co.wtf.openspaces.components.discussions.DiscussionSubview
 import co.wtf.openspaces.components.discussions.TopicSubmission
 import co.wtf.openspaces.components.hackathon.HackathonProjectsView
@@ -64,12 +63,6 @@ object FrontEnd extends ZIOAppDefault{
   def run =  ZIO.service[EndpointExecutor[Any, Unit, Scope]].map{ executor =>
   // The service worker every app shares: new releases taken when the app is opened or comes back.
   com.billding.platform.client.Pwa.Offline.register(signInOn401 = false)
-
-  // Expose view switcher to browser console for hidden views
-  import scala.scalajs.js
-  dom.window.asInstanceOf[js.Dynamic].showCalendarView = { () =>
-    AppState.navigateTo(AppView.CalendarDayView)
-  }: js.Function0[Unit]
 
   lazy val container = dom.document.getElementById("app")
 
@@ -651,11 +644,6 @@ object FrontEnd extends ZIOAppDefault{
               )
             case AppView.Replay =>
               ReplayView()
-            case AppView.CalendarDayView =>
-              CalendarDayView(
-                discussionState.signal,
-                activityState.signal,
-              )
           },
           // Bottom navigation - fixed at bottom of screen
           ViewToggle(currentAppView, adminModeEnabled.signal),
