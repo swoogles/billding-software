@@ -117,7 +117,7 @@ object SantaE2eSpec extends ZIOSpecDefault:
                   answer(p, yes = true)
                   p.getByText("✓ Bought (undo)").waitFor()
                   p.getByText("1 of 4 wish lists in · 1 of 4 gifts bought", new Page.GetByTextOptions().setExact(false)).waitFor()
-                  boughtBurst = Chromium.bursts(p) == 1
+                  boughtBurst = Chromium.bursts(p) == 1 && Chromium.pops(p) == 1
                   Chromium.shot(p, "giver.png")
                 mine
               }

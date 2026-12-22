@@ -432,6 +432,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           // Authenticate as a user who is NOT a facilitator of any sample topic
           // Sample topics are facilitated by: Bill, Emma, John
           _ <- authenticate(page, "e2e-voter-user")
+          _ <- ZIO.attemptBlocking(com.billding.platform.testkit.Chromium.countBursts(page))
           _ <- goToApp(page)
 
           // Wait for Topics view to load with topic cards
@@ -481,6 +482,8 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
             maxDuration = 10.seconds,
           )
 
+          pops <- ZIO.attemptBlocking { page.waitForTimeout(400); com.billding.platform.testkit.Chromium.pops(page) }
+
           // The count opens the list of who's interested; its own tap closes it, and so does one anywhere else.
           closed <- ZIO.attemptBlocking {
             val open  = page.locator(".People")
@@ -492,7 +495,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
               closing(); wait(false)
             open.count()
           }
-        yield assertTrue(closed == 0)
+        yield assertTrue(closed == 0, pops == 1)
       }
     },
 

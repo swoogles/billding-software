@@ -4,7 +4,7 @@ import com.billding.platform.text.*
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, Alert, AppBar, Burst, Button, Card, EditInPlace, Every, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Share, Text}
+import com.billding.platform.client.{Actions, Alert, AppBar, Burst, Button, Card, EditInPlace, Every, Field, Http, LiveUpdates, Page, Pill, Pop, Pwa, Router, Section, Settings, Share, Text}
 import com.jamesward.tailwind4s.tw
 import zio.json.*
 import scala.scalajs.js
@@ -121,7 +121,7 @@ object Main:
 
   def app: HtmlElement =
     div(
-      AppBar("Discuss"),
+      AppBar("Discuss", Settings()(Pop.setting)),
       mainTag(
         // Messages
         Alert.done(successMessage),

@@ -61,7 +61,7 @@ object Menu:
   * with the other extras:
   *
   * {{{
-  * val settings = Settings()(Settings.section("Sound", Settings.toggle("Sound effects", on, set)))
+  * val settings = Settings()(Settings.section("Lists", Settings.toggle("Show all", on, set)), Pop.setting)
   * AppBar("My app", settings)
   * settings.open() // from anywhere, e.g. a "Pick your pieces" button
   * }}}

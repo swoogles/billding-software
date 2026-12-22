@@ -2,7 +2,7 @@ package com.billding.list
 
 import com.billding.platform.text.*
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, BackOnScreen, Burst, Button, Cached, Card, Checklist, CopyText, Dialog, EditInPlace, Field, FootBar, Geolocation, Http, LiveUpdates, Menu, NewId, Outbox, Pill, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
+import com.billding.platform.client.{AppBar, Ask, BackOnScreen, Burst, Button, Cached, Card, Checklist, CopyText, Dialog, EditInPlace, Field, FootBar, Geolocation, Http, LiveUpdates, Menu, NewId, Outbox, Pill, Pop, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -485,6 +485,7 @@ object Main:
       ),
       Option.when(!WakeLock.supported)(Text.hint("This browser can't keep the screen on.")),
     ),
+    Pop.setting,
     Settings.section(
       "Notifications",
       Settings.toggle(

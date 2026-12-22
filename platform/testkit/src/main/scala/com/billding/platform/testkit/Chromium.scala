@@ -52,15 +52,21 @@ object Chromium:
     if cookies.nonEmpty then context.addCookies(cookies.asJava)
     context
 
-  /** Counts the page's `Burst.at` celebrations from its next load on; read with [[bursts]]. */
+  /** Counts the page's `Burst.at` celebrations from its next load on; read with [[bursts]],
+    * and the sounds they really start (`Pop`), read with [[pops]].
+    */
   def countBursts(page: Page): Unit =
     page.addInitScript(
       "window.__bursts = 0; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {" +
         " if (n.classList && n.classList.contains('burst-dots--page')) window.__bursts++ })))" +
-        ".observe(document, { childList: true, subtree: true })"
+        ".observe(document, { childList: true, subtree: true });" +
+        " window.__pops = 0; const start = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function(...a) {" +
+        " if (this.context.state === 'running') window.__pops++; return start.apply(this, a) }"
     ): Unit
 
   def bursts(page: Page): Int = page.evaluate("window.__bursts").toString.toInt
+
+  def pops(page: Page): Int = page.evaluate("window.__pops").toString.toInt
 
   /** Drags `el` sideways by `share` of its width (negative for left) and lets go. */
   def swipe(page: Page, el: com.microsoft.playwright.Locator, share: Double): Unit =

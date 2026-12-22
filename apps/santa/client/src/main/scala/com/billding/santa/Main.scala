@@ -18,7 +18,7 @@ object Main:
     val page = dom.window.location.pathname match
       case s"/organize/$id" => Organize(id).view
       case _                => HomePage.view
-    Page.render(Page("Secret Santa")(page))
+    Page.render(Page("Secret Santa", Settings()(Pop.setting))(page))
 
   /** Free text with its web links tappable (opening in a new tab), the words around them kept. */
   def linked(text: String): List[Modifier[HtmlElement]] =

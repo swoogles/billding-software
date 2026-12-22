@@ -25,7 +25,7 @@ import co.wtf.openspaces.AppState.*
 import co.wtf.openspaces.*
 import co.wtf.openspaces.WebSocketMessageFromClient.*
 import co.wtf.openspaces.WebSocketMessageFromServer.*
-import co.wtf.openspaces.services.{AudioService, AuthService}
+import co.wtf.openspaces.services.{AuthService, VoteCelebration}
 import zio.http.endpoint.{Endpoint, EndpointExecutor}
 import co.wtf.openspaces.lighting_talks.*
 import co.wtf.openspaces.activities.*
@@ -69,7 +69,6 @@ object FrontEnd extends ZIOAppDefault{
   val lightningTalkState = AppState.lightningTalkState
   val hackathonProjectState = AppState.hackathonProjectState
   val activityState = AppState.activityState
-  val soundMuted = AppState.soundMuted
   val celebratingTopics = AppState.celebratingTopics
   val hasSeenSwipeHint = AppState.hasSeenSwipeHint
   val showSwipeHint = AppState.showSwipeHint
@@ -84,9 +83,7 @@ object FrontEnd extends ZIOAppDefault{
 
   def dismissSwipeHint(): Unit = AppState.dismissSwipeHint()
 
-  def initAudioOnGesture(): Unit = AudioService.initAudioOnGesture()
-  def playVoteSound(position: VotePosition): Unit = AudioService.playVoteSound(position)
-  def celebrateVote(topicId: TopicId, position: VotePosition): Unit = AudioService.celebrateVote(topicId, position)
+  def celebrateVote(topicId: TopicId, position: VotePosition): Unit = VoteCelebration(topicId, position)
 
   val errorBanner =
     ErrorBanner(connectionStatus)
@@ -286,10 +283,6 @@ object FrontEnd extends ZIOAppDefault{
         // Fetch authorization status from server
         AuthService.fetchAuthStatus(randomActionClient)
       },
-      // Initialize audio on first user interaction (required by browser autoplay policy)
-      onClick --> Observer(_ => initAudioOnGesture()),
-      onTouchStart --> Observer(_ => initAudioOnGesture()),
-      onMouseDown --> Observer(_ => initAudioOnGesture()),
       // Conditional connect binder - toggles off/on to force reconnection
       // Uses connectionStatus.connectionEnabled which is controlled by the manager
       child <-- connectionStatus.connectionEnabled.signal.map { enabled =>
@@ -570,7 +563,7 @@ object FrontEnd extends ZIOAppDefault{
                   org.scalajs.dom.console.log(s"Received unhandled WebSocket message: ${other.getClass.getName}")
           },
           // The app bar, with Settings (sound, admin switches)
-          NameBadge(name, soundMuted, sendLocationAction),
+          NameBadge(name, sendLocationAction),
           // Shown while disconnected, reconnecting or syncing
           ConnectionStatusBanner(connectionStatus.state, connectionStatus.syncMessage, Observer(_ => connectionStatus.forceReconnect())),
           errorBanner.component,

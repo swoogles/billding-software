@@ -3,7 +3,7 @@ package com.billding.feasts
 import com.jamesward.tailwind4s.tw
 import com.billding.platform.text.{EmailAddress, Links, Phrase}
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{Alert, AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share, SwipeCard}
+import com.billding.platform.client.{Alert, AppBar, Cached, FullScreen, Http, Online, Page, Pop, Pwa, Router, Settings, Share, SwipeCard}
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 import zio.json.*
@@ -130,10 +130,13 @@ object Main:
       }
     )
 
+  private lazy val settings: Settings = Settings()(Pop.setting)
+
   private def shell: HtmlElement =
     div(
       AppBar.withWordmark(
         link(Route.Home(None, ""), cls := "wordmark", img(src := "/icon.svg", alt := "", widthAttr := 28, heightAttr := 28), " Family Feasts"),
+        settings,
         FullScreen.button("text-button full-screen"),
       ).amend(CookMode.cookingBar(inCookMode = false)),
       mainTag(

@@ -83,6 +83,9 @@ final class SwipeAway(onAway: () => Unit, locked: Signal[Boolean] = Val(false)) 
   * `Burst.at(element)` sends out just the dots, from where the element is now: for one that's
   * clipped by its parent, or about to leave the page (call it before the change that removes it).
   * `Burst.finish(element)` is the bigger one, three along it, for the end of something longer.
+  *
+  * Both of those [[Pop]] too, in an app with [[Pop.setting]] in its Settings. The signal form is
+  * silent, as the element may be drawn again part-way through: call `Burst.pop` when it starts.
   */
 object Burst:
   enum Tone:
@@ -102,11 +105,16 @@ object Burst:
 
   /** Dots from the middle of `el`, on a layer over the page that takes no taps and clears itself. */
   def at(el: dom.Element, tone: Tone = Tone.Warm): Unit =
+    pop(tone)
     if !dom.window.matchMedia("(prefers-reduced-motion: reduce)").matches then
       val box = el.getBoundingClientRect()
       dotsAt(box.left + box.width / 2, box.top + box.height / 2, tone)
 
+  /** Just the sound. */
+  def pop(tone: Tone): Unit = Pop.play(tone)
+
   def finish(el: dom.Element): Unit =
+    List(1.0, 1.2, 1.5).zipWithIndex.foreach((pitch, i) => js.timers.setTimeout(i * 140.0)(Pop.play(pitch = pitch)))
     if !dom.window.matchMedia("(prefers-reduced-motion: reduce)").matches then
       val box = el.getBoundingClientRect() // now: `el` may be gone by the later ones
       List(0.5, 0.15, 0.85).zipWithIndex.foreach((across, i) =>

@@ -11,7 +11,6 @@ import com.jamesward.tailwind4s.tw
 object NameBadge:
   def apply(
     name: Var[Person],
-    soundMuted: Var[Boolean],
     sendLocationAction: LocationAction => Unit,
   ) =
     // The shared app bar (platform/client): the logo is the way home, then Settings; OpenSpaces'
@@ -29,7 +28,7 @@ object NameBadge:
           alt := "",
         ),
       ),
-      settings(soundMuted),
+      settings,
       span(
         cls := "UserProfileSection",
         cls := tw"flex min-w-0 items-center gap-0.5",
@@ -64,17 +63,14 @@ object NameBadge:
     ).amend(cls := "Banner")
 
   /** OpenSpaces' settings, behind the gear in the bar: sound for everyone, admin switches for admins. */
-  private def settings(soundMuted: Var[Boolean]) =
-    import com.billding.platform.client.Settings
+  private def settings =
+    import com.billding.platform.client.{Pop, Settings}
     Settings()(
       Settings.section(
         "Slack",
         SlackLinkButton.settings(AppState.name.signal.map(_.unwrap), AppState.slackLinked.signal),
       ),
-      Settings.section(
-        "Sound",
-        Settings.toggle("Sound effects", soundMuted.signal.map(!_), on => soundMuted.set(!on)),
-      ),
+      Pop.setting,
       child <-- AppState.isAdmin.map {
         case false => emptyNode
         case true =>

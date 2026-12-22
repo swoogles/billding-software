@@ -3,7 +3,7 @@ package com.billding.dance
 import com.billding.platform.text.*
 import com.billding.platform.client.{Every, Storage}
 
-import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Dates, Field, FileButton, HashTabs, Http, Menu, NewId, Notice, Progress, Pwa, Router, Settings, Share, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
+import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Dates, Field, FileButton, HashTabs, Http, Menu, NewId, Notice, Pop, Progress, Pwa, Router, Settings, Share, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import com.raquo.laminar.codecs.{BooleanAsAttrPresenceCodec, StringAsIsCodec}
@@ -133,6 +133,7 @@ object Main:
 
     private lazy val settings: Settings = Settings()(
       LeaderAdmin.view,
+      Pop.setting,
       Settings.section("Account",
         child.maybe <-- saved.signedIn.map(in => Option.when(!in)(
           Text.hint("Sign in to keep your pieces and to-dos on all your devices.")

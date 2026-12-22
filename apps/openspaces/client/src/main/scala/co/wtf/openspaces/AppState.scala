@@ -35,16 +35,6 @@ object AppState:
   // Vote Celebration (Sound + Visual Effects)
   // ============================================
 
-  // Sound muted state - persisted to localStorage
-  val soundMuted: Var[Boolean] = Var {
-    Storage.is("soundMuted", "true")
-  }
-
-  // Persist sound muted state to localStorage
-  soundMuted.signal.foreach { muted =>
-    Storage.set("soundMuted", muted.toString)
-  }(unsafeWindowOwner)
-
   // Topics currently showing celebration animation (cleared after animation ends)
   val celebratingTopics: Var[Map[TopicId, VotePosition]] = Var(Map.empty)
 

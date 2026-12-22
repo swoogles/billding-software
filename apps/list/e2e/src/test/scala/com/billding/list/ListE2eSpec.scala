@@ -618,6 +618,7 @@ object ListE2eSpec extends ZIOSpecDefault:
               page.keyboard().press("Space")
               ticked(page, "bread")
               val keyed = Chromium.bursts(page)
+              val pops  = Chromium.pops(page) // one a burst, from the very first tap
 
               // Someone else's check arrives live, then a fresh load: no bursts.
               val bill = Chromium.phone(browser, Some("bill@example.com")).newPage()
@@ -634,9 +635,27 @@ object ListE2eSpec extends ZIOSpecDefault:
               row(page, "milk").locator("input").click()
               ticked(page, "milk")
               val still = Chromium.bursts(page)
+              page.waitForTimeout(100)
+              val stillPops = Chromium.pops(page) // no dots, but it still pops
+
+              // Sound effects off: silent, after a reload too.
+              page.getByLabel("Settings").first().click()
+              val sound = page.locator(".sheet--open .toggle", new Page.LocatorOptions().setHasText("Sound effects")).locator("input")
+              val onAtFirst = sound.isChecked
+              page.waitForTimeout(400)
+              shot(page, "settings-sound.png")
+              sound.click()
+              page.keyboard().press("Escape")
+              page.reload()
+              ticked(page, "milk")
+              row(page, "eggs").locator("input").click()
+              ticked(page, "eggs")
+              page.waitForTimeout(400)
+              val mutedPops = Chromium.pops(page)
               assertTrue(
                 math.abs(dots.x - (box.x + box.width / 2)) < 2, math.abs(dots.y - (box.y + box.height / 2)) < 2, left == 0,
                 tap == 1, untap == 1, swiped == 2, keyed == 3, live == 3, loaded == 0, still == 0,
+                pops == 3, stillPops == 1, onAtFirst, mutedPops == 0,
               )
             }
           }

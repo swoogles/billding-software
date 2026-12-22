@@ -3,7 +3,7 @@ package com.billding.sayings
 import com.billding.platform.text.*
 import com.billding.platform.client.Storage
 
-import com.billding.platform.client.{Alert, AppBar, Burst, Button, CopyText, Dates, Dialog, EditInPlace, Field, FileButton, Http, Page, Photo, Pwa, Router, Share, SwipeCard, Text}
+import com.billding.platform.client.{Alert, AppBar, Burst, Button, CopyText, Dates, Dialog, EditInPlace, Field, FileButton, Http, Page, Photo, Pop, Pwa, Router, Settings, Share, SwipeCard, Text}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -228,7 +228,7 @@ object Main:
   private def app: HtmlElement =
     div(
       // Not while a saying is half written or saving: the update reloads the page.
-      AppBar.guarded("Sayings", canUpdate = draft.signal.combineWith(saving.signal).map((d, s) => d.trim.isEmpty && !s)),
+      AppBar.guarded("Sayings", canUpdate = draft.signal.combineWith(saving.signal).map((d, s) => d.trim.isEmpty && !s), Settings()(Pop.setting)),
       mainTag(
       child <-- me.signal.combineWith(view.signal).map {
         case (_, View.Invited(token)) => invitePage(token)
