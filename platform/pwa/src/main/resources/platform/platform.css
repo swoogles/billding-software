@@ -67,7 +67,7 @@ a { color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
 
 /* :where() keeps these at zero specificity, so an app's own class always wins. */
-:where(input:not([type]), input[type='text'], input[type='url'], input[type='email'], input[type='search'], input[type='date'],
+:where(input:not([type]), input[type='text'], input[type='url'], input[type='email'], input[type='search'], input[type='date'], input[type='datetime-local'], input[type='time'],
 input[type='number'], input[type='password'], input[type='tel'], textarea, select) {
   width: 100%; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-radius: var(--corner-md); border: 1px solid var(--line);
   background: var(--surface); color: var(--fg); font: inherit; }

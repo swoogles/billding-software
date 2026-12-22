@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components
 
-import com.billding.platform.client.{Dialog, Sheet}
+import com.billding.platform.client.{Button, Dialog, Sheet, Text}
+import com.jamesward.tailwind4s.tw
 
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -153,7 +154,7 @@ object CreateSheet:
         child <-- selectedType.signal.map {
           case None =>
             div(
-              cls := "CreateSheet-typeSelector",
+              cls := tw"grid gap-2",
               typeButton("💬", "Topic", CreateEntityType.Topic, selectedType),
               typeButton("📅", "Activity", CreateEntityType.Activity, selectedType),
               typeButton("⚡", "Lightning Talk", CreateEntityType.LightningTalk, selectedType),
@@ -166,9 +167,9 @@ object CreateSheet:
           case Some(entityType) =>
             div(
               cls := "CreateSheet-form",
+              cls := tw"grid gap-3 justify-items-start",
               // Back button to type selector
-              button(
-                cls := "CreateSheet-backBtn",
+              Button.quiet(
                 onClick --> Observer(_ => selectedType.set(None)),
                 "← Back",
               ),
@@ -185,11 +186,12 @@ object CreateSheet:
               ,
               // Error message
               child.maybe <-- errorMsg.signal.map(_.map { msg =>
-                div(cls := "CreateSheet-error", msg)
+                Text.error(msg)
               }),
               // Submit button
-              button(
+              Button.primary(
                 cls := "CreateSheet-submitBtn",
+                cls := tw"w-full",
                 onClick --> Observer(_ => submitForm(entityType)),
                 entityType match
                   case CreateEntityType.Topic => "Submit Topic"
@@ -237,11 +239,10 @@ object CreateSheet:
     entityType: CreateEntityType,
     selectedType: Var[Option[CreateEntityType]],
   ): HtmlElement =
-    button(
+    Button(
       cls := "CreateSheet-typeBtn",
       onClick --> Observer(_ => selectedType.set(Some(entityType))),
-      span(cls := "CreateSheet-typeIcon", icon),
-      span(cls := "CreateSheet-typeLabel", label),
+      s"$icon $label",
     )
 
   private def topicForm(
@@ -250,8 +251,9 @@ object CreateSheet:
     onSubmit: () => Unit,
   ): HtmlElement =
     div(
+      cls := tw"w-full",
       textArea(
-        cls := "CreateSheet-input CreateSheet-textArea",
+        cls := "CreateSheet-input",
         placeholder := "What topic would you like to discuss?",
         controlled(
           value <-- titleText.signal,
@@ -277,6 +279,7 @@ object CreateSheet:
   ): HtmlElement =
     var localTimeInputRef: Option[dom.html.Input] = None
     div(
+      cls := tw"grid w-full gap-3",
       input(
         cls := "CreateSheet-input",
         typ := "text",
@@ -309,7 +312,8 @@ object CreateSheet:
 
   private def lightningTalkForm(name: StrictSignal[Person]): HtmlElement =
     div(
-      cls := "CreateSheet-info",
+      cls := "note",
+      cls := tw"w-full",
       child <-- AppState.lightningTalkState.signal.combineWith(name).map {
         case (ltState, user) =>
           if ltState.speakerHasProposal(user) then
@@ -331,6 +335,7 @@ object CreateSheet:
     onSubmit: () => Unit,
   ): HtmlElement =
     div(
+      cls := tw"grid w-full gap-3",
       input(
         cls := "CreateSheet-input",
         typ := "text",
