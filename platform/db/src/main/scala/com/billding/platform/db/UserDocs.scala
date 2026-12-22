@@ -1,11 +1,11 @@
 package com.billding.platform.db
 
+import com.augustnagro.magnum.*
 import com.billding.platform.hosting.Requests.*
 import zio.*
 import zio.http.*
 import zio.json.*
 
-import java.sql.Connection
 import javax.sql.DataSource
 
 /** One JSON document per signed-in person, for an app whose state is "what each person picked or
@@ -21,38 +21,33 @@ import javax.sql.DataSource
   * `email TEXT PRIMARY KEY, body JSONB, updated_at TIMESTAMPTZ`. The client side is
   * platform/client's `UserDoc`.
   */
-final class UserDocs private (ds: DataSource, table: String):
+final class UserDocs private (ds: DataSource, table: SqlLiteral):
   private val db = Sql(ds, "user-docs")
 
   def get(email: String): Task[Option[String]] =
-    db("get") { c =>
-      val q = c.prepareStatement(s"SELECT body::text FROM $table WHERE email = ?")
-      q.setString(1, email)
-      val rs = q.executeQuery()
-      Option.when(rs.next())(rs.getString(1))
-    }
+    db.connect("get")(sql"SELECT body::text FROM $table WHERE email = $email".query[String].run().headOption)
 
   def put(email: String, body: String): Task[Unit] =
-    db("put") { c =>
-      val q = c.prepareStatement(
-        s"INSERT INTO $table (email, body) VALUES (?, ?::jsonb) ON CONFLICT (email) DO UPDATE SET body = EXCLUDED.body, updated_at = now()")
-      q.setString(1, email); q.setString(2, body)
-      q.executeUpdate(): Unit
-    }
+    db.connect("put") {
+      sql"INSERT INTO $table (email, body) VALUES ($email, $body::jsonb) ON CONFLICT (email) DO UPDATE SET body = EXCLUDED.body, updated_at = now()"
+        .update.run()
+    }.unit
+
+  private def create: Task[Unit] =
+    db.connect("create") {
+      sql"""CREATE TABLE IF NOT EXISTS $table (
+              email      TEXT        PRIMARY KEY,
+              body       JSONB       NOT NULL,
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""".update.run()
+    }.unit
 
 object UserDocs:
   /** The documents in `table` of the pool's schema, creating the table if it isn't there. */
   def open(ds: DataSource, table: String = "user_docs"): Task[UserDocs] =
     require(table.matches("[a-z_][a-z0-9_]*"), s"not a plain table name: $table")
-    val docs = UserDocs(ds, table)
-    docs.db("create") { c =>
-      c.createStatement().execute(
-        s"""CREATE TABLE IF NOT EXISTS $table (
-           |  email      TEXT        PRIMARY KEY,
-           |  body       JSONB       NOT NULL,
-           |  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-           |)""".stripMargin): Unit
-    }.as(docs)
+    val docs = UserDocs(ds, SqlLiteral(table))
+    docs.create.as(docs)
 
   /** `GET /api/me`: the person's document, or `empty` before they've saved one. `PUT /api/me`:
     * saves the body after `check`, which tidies it or says what's wrong (a 400 with the first few
