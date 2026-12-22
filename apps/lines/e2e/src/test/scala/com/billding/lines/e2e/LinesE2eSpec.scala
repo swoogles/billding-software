@@ -32,6 +32,7 @@ object LinesE2eSpec extends ZIOSpecDefault:
       withBrowser { (browser, base) =>
         val page = Chromium.phone(browser, None).newPage()
         page.navigate(base)
+        page.getByText("Hamlet").first().waitFor() // the page is drawn
         val signInOffered = page.getByText("Sign in").first().isVisible
         page.getByText("Hamlet").first().click()
         page.locator("#as").selectOption("HAMLET")

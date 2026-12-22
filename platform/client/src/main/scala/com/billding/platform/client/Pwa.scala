@@ -100,7 +100,8 @@ object Pwa:
       if now - checkedAt >= 30000 then
         checkedAt = now
         registered.foreach { registration =>
-          def newer = present(registration.waiting) || present(registration.installing)
+          // On a first visit the worker being installed is this page's own release, not a newer one.
+          def newer = present(registration.active) && (present(registration.waiting) || present(registration.installing))
           if newer then catchUp(): Unit
           else
             registration.update().asInstanceOf[js.Promise[Any]].`then`[Unit](
