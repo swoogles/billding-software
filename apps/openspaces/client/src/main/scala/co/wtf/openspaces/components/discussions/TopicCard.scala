@@ -73,7 +73,7 @@ object TopicCard:
             else if topic.lockedTimeslot then "Unlock timeslot for auto-scheduling"
             else "Lock timeslot from auto-scheduling"
           ),
-          cls := tw"no-underline disabled:opacity-40",
+          cls := tw"no-underline! disabled:opacity-40",
           disabled := topic.roomSlot.isEmpty,
           onClick.stopPropagation --> (_ =>
             ifReady(topicUpdates(DiscussionAction.SetLockedTimeslot(topic.id, topic.lockedTimeslot, !topic.lockedTimeslot, name.now())))

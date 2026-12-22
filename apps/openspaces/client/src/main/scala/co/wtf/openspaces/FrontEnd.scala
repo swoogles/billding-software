@@ -183,7 +183,7 @@ object FrontEnd extends ZIOAppDefault{
           },
           ),
           child <-- $unjudgedCount.map { count =>
-            if (count == 0) p()
+            if (count == 0) emptyNode
             else  p(
               cls := "TopicSection-subtitle",
               cls := components.Ui.SectionSubtitle,
@@ -649,7 +649,7 @@ object FrontEnd extends ZIOAppDefault{
         // Login screen - shown when user is not authenticated
         mainTag(
           img(cls := tw"mx-auto my-6 block size-28 rounded-full", src := "./wtf-web-nodate.jpg", alt := "Winter Tech Forum"),
-          h1(cls := tw"font-bold", "Welcome to Open Spaces"),
+          h1("Welcome to Open Spaces"),
           Text.muted("The schedule is shaped by ", strong("your input"), ". Vote on topics you're interested in, propose your own discussions, and help build an unconference that reflects what the community wants to learn and share."),
           // Reloading goes through central sign-in.
           Actions(Button.primaryLink("/", "Sign in")),

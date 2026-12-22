@@ -318,13 +318,13 @@ object CreateSheet:
         case (ltState, user) =>
           if ltState.speakerHasProposal(user) then
             div(
-              p("You're already signed up to give a lightning talk!"),
-              p("If you'd like to opt out, click the button below."),
+              p(cls := tw"m-0", "You're already signed up to give a lightning talk!"),
+              p(cls := tw"m-0", "If you'd like to opt out, click the button below."),
             )
           else
             div(
-              p("By signing up, you're indicating you're willing to give a ~5 minute lightning talk."),
-              p("Topic/title will be assigned closer to the event."),
+              p(cls := tw"m-0", "By signing up, you're indicating you're willing to give a ~5 minute lightning talk."),
+              p(cls := tw"m-0", "Topic/title will be assigned closer to the event."),
             )
       },
     )

@@ -25,7 +25,7 @@ object LightningTalkProposalCard:
   /** The night's numbered slots, taken or open. */
   def night(slots: Seq[(Int, Option[LightningTalkProposal])]): HtmlElement =
     ol(
-      cls := tw"flex flex-col divide-y divide-night-100",
+      cls := tw"m-0 flex list-none flex-col divide-y divide-night-100 p-0",
       slots.map((slot, taken) =>
         li(
           cls := tw"flex items-center gap-3 py-2",

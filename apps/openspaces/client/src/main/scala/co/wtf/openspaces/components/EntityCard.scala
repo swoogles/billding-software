@@ -45,7 +45,7 @@ object EntityCard:
 
     val card = Card(
       cls := "TopicCard",
-      cls := tw"relative mb-0",
+      cls := tw"relative mb-0!",
       cls("on") := interested.contains(true),
       interested.map(yes => dataAttr("vote") := (if yes then "yes" else "no")),
       transition.map(slide),
@@ -76,7 +76,7 @@ object EntityCard:
   private def names(people: List[Person]): HtmlElement =
     ul(
       cls := "People",
-      cls := tw"mt-2 flex flex-col gap-2 text-sm",
+      cls := tw"m-0 mt-2 flex list-none flex-col gap-2 p-0 text-sm",
       TapOutside(Val(true))(AppState.openPeople.set(None)),
       children <-- AppState.knownPeople.signal.map { known =>
         val shown = known.flatMap(k => k.displayName.map(k.username.toLowerCase -> _)).toMap

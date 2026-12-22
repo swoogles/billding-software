@@ -185,7 +185,7 @@ object ActivityCard:
       interested = Option.when(isInterested)(true),
       people = activity.members.map(_.person),
       name = div(activity.descriptionText),
-      details = List(Pill(activity.eventTime.format(displayFormat)), span(cls := "hint", cls := tw"m-0", s"By ${activity.creatorName}")),
+      details = List(Pill(activity.eventTime.format(displayFormat)), span(cls := "hint", cls := tw"m-0!", s"By ${activity.creatorName}")),
       actions = Option.when(isOwner)(
         Button.quiet("✎", title := "Edit activity", onClick.stopPropagation --> (_ => editing.set(true)))
       ).toList ++ activity.slackThreadUrl.map(url => SlackThread(Some(url), _.activities.get(activity.id.unwrap.toString))),

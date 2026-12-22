@@ -84,7 +84,7 @@ object ScheduleView:
         handleActiveDiscussionLongPress,
         child <-- activeDiscussion.signal.map(_.isDefined).distinct.map {
           case true  => div(child <-- TopicCard(name, topicUpdates, activeDiscussion.signal, isAdmin, connectionStatus, compact = true))
-          case false => Text.muted("Tap a topic to pick it, or an open slot to fill it.")
+          case false => Text.muted(cls := tw"m-0", "Tap a topic to pick it, or an open slot to fill it.")
         },
       ),
       div(

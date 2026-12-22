@@ -4,7 +4,9 @@
  * what's particular to OpenSpaces is Tailwind classes, written tw"…" in the Scala code so each is
  * checked when it compiles.
  */
-@import "tailwindcss";
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
 
 /* OpenSpaces' colors for /platform.css. Light only: index.html sets data-theme="light". */
 :root {
