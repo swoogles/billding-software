@@ -2,7 +2,7 @@ package com.billding.list
 
 import com.billding.platform.text.*
 import com.billding.list.Api.*
-import com.billding.platform.client.{AppBar, Ask, Button, Cached, Checklist, Dialog, Field, Geolocation, Http, LiveUpdates, NewId, Outbox, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
+import com.billding.platform.client.{AppBar, Ask, BackOnScreen, Button, Cached, Checklist, Dialog, Field, Geolocation, Http, LiveUpdates, NewId, Outbox, Push, Pwa, Router, Settings, Share, Sheet, Text, Toast, Toggle, Undo, UserDoc, WakeLock}
 import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -320,11 +320,10 @@ object Main:
       .map(_.map(_.sections.flatMap(_.rows).count(!_.checked)))
       .distinct
       .foreach(_.foreach(Pwa.badge))(using unsafeWindowOwner)
-    dom.document.addEventListener("visibilitychange", (_: dom.Event) =>
-      if dom.document.visibilityState == "visible" then
-        lists.refresh()
-        if current.now() != GroceriesId then groceries.refresh()
-    )
+    BackOnScreen {
+      lists.refresh()
+      if current.now() != GroceriesId then groceries.refresh()
+    }
 
   private enum Screen:
     case Sharing, Overview, OneList, Siri

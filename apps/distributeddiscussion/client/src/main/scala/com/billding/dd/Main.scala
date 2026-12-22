@@ -4,7 +4,7 @@ import com.billding.platform.text.*
 import org.scalajs.dom
 import org.scalajs.dom.document
 import com.raquo.laminar.api.L.{*, given}
-import com.billding.platform.client.{Actions, AppBar, Button, Card, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Share, Text}
+import com.billding.platform.client.{Actions, AppBar, Button, Card, Every, Field, Http, LiveUpdates, Page, Pill, Pwa, Router, Section, Share, Text}
 import zio.json.*
 import scala.scalajs.js
 import scala.scalajs.js.annotation.JSGlobal
@@ -113,8 +113,6 @@ object Main:
   // Recording state
   var mediaRecorder: Option[MediaRecorder] = None
   var audioChunks: js.Array[dom.Blob]      = js.Array()
-  var timerHandle: Option[Int]             = None
-  var claimTimerHandle: Option[Int]        = None
 
   def main(args: Array[String]): Unit =
     // Saved for opening with no signal; a new release waits behind "Update app".
@@ -516,7 +514,7 @@ object Main:
 
   var live: Option[LiveUpdates[Changed]] = None
   var lastSegmentCount: Int             = 0
-  var cooldownTimer: Option[Int]        = None
+  var cooldownTimer: Option[Every]      = None
 
   def watchDiscussion(discussionId: String): Unit =
     stopWatching()
@@ -559,21 +557,20 @@ object Main:
     * ends it), and checks the stick once it's over.
     */
   def startCooldown(discussionId: String, seconds: Int): Unit =
-    stopCooldown()
     stickStatus.set(StickStatus.OnCooldown(seconds))
-    cooldownTimer = Some(dom.window.setInterval(
-      () =>
-        stickStatus.now() match
-          case StickStatus.OnCooldown(left) if left > 1 => stickStatus.set(StickStatus.OnCooldown(left - 1))
-          case _ =>
-            stopCooldown()
-            refreshStick(discussionId)
-      ,
-      1000,
-    ))
+    val every = Every(1000) {
+      stickStatus.now() match
+        case StickStatus.OnCooldown(left) if left > 1 => stickStatus.set(StickStatus.OnCooldown(left - 1))
+        case _ =>
+          stopCooldown()
+          refreshStick(discussionId)
+    }
+    stopCooldown()
+    cooldownTimer = Some(every)
+    every.start()
 
   def stopCooldown(): Unit =
-    cooldownTimer.foreach(dom.window.clearInterval)
+    cooldownTimer.foreach(_.stop())
     cooldownTimer = None
 
   def claimAndRecord(discussionId: String): Unit =
@@ -607,23 +604,17 @@ object Main:
 
   def startClaimCountdown(discussionId: String, seconds: Int): Unit =
     claimCountdown.set(seconds)
-    claimTimerHandle = Some(dom.window.setInterval(
-      () => {
-        val current = claimCountdown.now()
-        if current <= 1 then
-          // Time's up - lost the claim
-          stopClaimCountdown()
-          recordingState.set(RecordingState.Idle)
-          errorMessage.set(Some("Claim expired - you didn't start recording in time"))
-        else
-          claimCountdown.update(_ - 1)
-      },
-      1000,
-    ))
+    claimTimer.start()
 
-  def stopClaimCountdown(): Unit =
-    claimTimerHandle.foreach(dom.window.clearInterval(_))
-    claimTimerHandle = None
+  private val claimTimer = Every(1000) {
+    if claimCountdown.now() > 1 then claimCountdown.update(_ - 1)
+    else // Time's up - lost the claim
+      stopClaimCountdown()
+      recordingState.set(RecordingState.Idle)
+      errorMessage.set(Some("Claim expired - you didn't start recording in time"))
+  }
+
+  def stopClaimCountdown(): Unit = claimTimer.stop()
 
   // ============ Recording ============
 
@@ -671,8 +662,7 @@ object Main:
       audioBlob.set(Some(blob))
       recordingState.set(RecordingState.Recorded)
 
-      timerHandle.foreach(dom.window.clearInterval(_))
-      timerHandle = None
+      recordingTimer.stop()
     }
 
     recorder.start()
@@ -681,16 +671,13 @@ object Main:
     stickStatus.set(StickStatus.Recording)
     recordingTime.set(0)
 
-    val handle = dom.window.setInterval(
-      () => {
-        recordingTime.update(_ + 1)
-        // Auto-stop at 30 seconds
-        if recordingTime.now() >= 30 then
-          stopRecording()
-      },
-      1000,
-    )
-    timerHandle = Some(handle)
+    recordingTimer.start()
+
+  private val recordingTimer = Every(1000) {
+    recordingTime.update(_ + 1)
+    // Auto-stop at 30 seconds
+    if recordingTime.now() >= 30 then stopRecording()
+  }
 
   def stopRecording(): Unit =
     mediaRecorder.foreach(_.stop())

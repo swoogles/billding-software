@@ -120,6 +120,7 @@ object EntityCard:
       ExpandableVoterList(
         config.members,
         voterListExpanded,
+        () => AppState.expandedEntityId.set(None),
         AppState.knownPeople.signal,
       ),
     )

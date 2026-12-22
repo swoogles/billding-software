@@ -109,7 +109,23 @@ object Apps {
   def server(app: String): Project =
     Project(s"${app}Server", file(s"apps/$app/server"))
       .dependsOn(LocalProject("platformHosting"), LocalProject("platformPwa"), LocalProject("platformDb"), LocalProject("platformTestkit") % Test)
-      .settings(libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpMcp, Deps.zioHttpTestkit % Test))
+      .settings(
+        libraryDependencies ++= Seq(Deps.zio, Deps.zioHttp, Deps.zioLogging, Deps.zioHttpMcp, Deps.zioHttpTestkit % Test),
+        retestsWhenServedFilesChange(LocalProject(s"${app}Server")),
+      )
+
+  /** sbt's `test` skips a test that passed until something it uses changes, but misses changes to
+    * generated resources: a new client bundle or stylesheet would leave a browser test "passed"
+    * without running. This counts what `server` serves. Uncached, or sbt would key this very
+    * setting by the files' names and never read them again.
+    */
+  private def retestsWhenServedFilesChange(server: ProjectReference): Setting[?] =
+    Test / extraTestDigests := Def.uncached {
+      (Test / extraTestDigests).value ++ (server / Compile / resources).value
+        .filter(f => f.isFile && !f.getName.endsWith(".map"))
+        .sortBy(_.getPath)
+        .map(f => sbt.util.Digest.sha256Hash(f.toPath))
+    }
 
   /** The usual app server: [[server]], with `client`'s bundle served as `/client.js` (from
     * `resources/<app>/client.js`, the `WebApp` folder named for the app) and the JVM side of
@@ -135,7 +151,7 @@ object Apps {
   def e2e(app: String, server: Project): Project =
     Project(s"${app}E2e", file(s"apps/$app/e2e"))
       .dependsOn(LocalProject(server.id) % "compile->compile;test->test", LocalProject("platformTestkit") % Test)
-      .settings(libraryDependencies += Deps.playwright % Test, Test / fork := true)
+      .settings(libraryDependencies += Deps.playwright % Test, Test / fork := true, retestsWhenServedFilesChange(LocalProject(server.id)))
 
   /** Another Scala.js entry point of an app, such as OpenSpaces' agent view. */
   def browser(id: String, dir: String): Project =

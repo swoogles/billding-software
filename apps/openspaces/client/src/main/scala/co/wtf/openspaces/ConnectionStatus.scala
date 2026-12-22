@@ -1,5 +1,6 @@
 package co.wtf.openspaces
 
+import com.billding.platform.client.Every
 import com.raquo.laminar.api.L.*
 import com.raquo.laminar.nodes.ReactiveElement
 import io.laminext.websocket.WebSocket
@@ -215,7 +216,6 @@ class ConnectionStatusManager[Receive, Send](
   
   private var lastHiddenTime: Option[Double] = None
   private var lastMessageTime: Double = System.currentTimeMillis().toDouble
-  private var healthCheckHandle: Option[Int] = None
   
   /** Record that a message was received (call this from received handler) */
   def recordMessageReceived(): Unit =
@@ -383,10 +383,9 @@ class ConnectionStatusManager[Receive, Send](
   private val visibilityHandler: scalajs.js.Function1[dom.Event, Unit] = _ =>
     if dom.document.visibilityState == "hidden" then
       lastHiddenTime = Some(System.currentTimeMillis().toDouble)
-      healthCheckHandle.foreach(dom.window.clearInterval(_))
-      healthCheckHandle = None
+      healthChecks.stop()
     else if dom.document.visibilityState == "visible" then
-      startHealthChecks()
+      healthChecks.start()
       // Not connected: Reconnect tries again now. Connected: it may have gone stale while away.
       lastHiddenTime.filter(_ => isConnectedVar.now()).foreach { hiddenTime =>
         val awayDuration = System.currentTimeMillis().toDouble - hiddenTime
@@ -405,13 +404,8 @@ class ConnectionStatusManager[Receive, Send](
       println("Page restored from bfcache - triggering reconnect")
       forceReconnect()
   
-  private def startHealthChecks(): Unit =
-    if healthCheckHandle.isEmpty then
-      healthCheckHandle = Some(dom.window.setInterval(
-        () => checkConnectionHealth(),
-        healthCheckIntervalMs
-      ))
-  
+  private val healthChecks = Every(healthCheckIntervalMs)(checkConnectionHealth())
+
   private def checkConnectionHealth(): Unit =
     val timeSinceLastMessage = System.currentTimeMillis().toDouble - lastMessageTime
     val connected = isConnectedVar.now()
@@ -489,7 +483,7 @@ class ConnectionStatusManager[Receive, Send](
         dom.window.addEventListener("offline", offlineHandler)
         dom.document.addEventListener("visibilitychange", visibilityHandler)
         dom.window.addEventListener("pageshow", pageshowHandler)
-        startHealthChecks()
+        healthChecks.start()
         new com.raquo.airstream.ownership.Subscription(
           ctx.owner,
           cleanup = () => {
@@ -497,8 +491,7 @@ class ConnectionStatusManager[Receive, Send](
             dom.window.removeEventListener("offline", offlineHandler)
             dom.document.removeEventListener("visibilitychange", visibilityHandler)
             dom.window.removeEventListener("pageshow", pageshowHandler)
-            healthCheckHandle.foreach(dom.window.clearInterval(_))
-            healthCheckHandle = None
+            healthChecks.stop()
           }
         )
       }

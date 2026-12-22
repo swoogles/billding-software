@@ -20,7 +20,7 @@ import co.wtf.openspaces.FrontEnd.connectionStatus
 import co.wtf.openspaces.components.lightning_talks.LightningTalkProposalCard
 import co.wtf.openspaces.components.activities.{ActivityCard, NewActivityForm}
 import co.wtf.openspaces.components.discussions.TopicCard
-import co.wtf.openspaces.components.schedule.ScheduleSlotComponent
+import co.wtf.openspaces.components.schedule.{ScheduleJump, ScheduleSlotComponent}
 import co.wtf.openspaces.ConnectionStatusUI
 import java.time.format.DateTimeFormatter
 import java.time.LocalDateTime
@@ -187,79 +187,6 @@ object LinearScheduleView:
       case "THURSDAY"  => Some(LightningTalkNight.Thursday)
       case _           => None
 
-  /** Generate a unique slot ID for scrolling (discussion slots). */
-  private def slotId(startTime: LocalDateTime): String =
-    val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm")
-    s"slot-${startTime.format(formatter)}"
-
-  /** Generate a unique activity ID for scrolling. */
-  private def activitySlotId(eventTime: LocalDateTime): String =
-    val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm")
-    s"activity-${eventTime.format(formatter)}"
-
-  /** Find the next upcoming rendered item (discussion slot or activity). */
-  private def findNextUpcomingId(state: DiscussionState, activities: List[Activity]): Option[String] =
-    val now = LocalDateTime.now()
-    
-    val nextSlot: Option[(LocalDateTime, String)] = state.slots
-      .flatMap(_.slots)
-      .collect {
-        case slot if slot.time.endTime.isAfter(now) =>
-            (slot.time.startTime, slotId(slot.time.startTime))
-      }
-      .sortBy(_._1)
-      .headOption
-    
-    // Find next activity (by event time)
-    val nextActivity: Option[(LocalDateTime, String)] = activities
-      .filter(_.eventTime.isAfter(now))
-      .sortBy(_.eventTime)
-      .headOption
-      .map(a => (a.eventTime, activitySlotId(a.eventTime)))
-    
-    // Return whichever comes first
-    (nextSlot, nextActivity) match
-      case (Some((slotTime, slotId)), Some((actTime, actId))) =>
-        if actTime.isBefore(slotTime) then Some(actId) else Some(slotId)
-      case (Some((_, id)), None) => Some(id)
-      case (None, Some((_, id))) => Some(id)
-      case (None, None) => None
-
-  /** Find the first rendered item in schedule order (discussion slot or activity). */
-  private def findFirstRenderedId(state: DiscussionState, activities: List[Activity]): Option[String] =
-    val firstRenderedSlot: Option[(LocalDateTime, String)] = state.slots
-      .flatMap(_.slots)
-      .collect {
-        case slot => (slot.time.startTime, slotId(slot.time.startTime))
-      }
-      .sortBy(_._1)
-      .headOption
-
-    val firstActivity: Option[(LocalDateTime, String)] = activities
-      .sortBy(_.eventTime)
-      .headOption
-      .map(a => (a.eventTime, activitySlotId(a.eventTime)))
-
-    (firstRenderedSlot, firstActivity) match
-      case (Some((slotTime, slotDomId)), Some((actTime, actDomId))) =>
-        if actTime.isBefore(slotTime) then Some(actDomId) else Some(slotDomId)
-      case (Some((_, id)), None) => Some(id)
-      case (None, Some((_, id))) => Some(id)
-      case (None, None) => None
-
-  /** Scroll smoothly to the next upcoming item. */
-  private def scrollToNextItem(state: DiscussionState, activities: List[Activity]): Unit =
-    import scala.scalajs.js
-    findNextUpcomingId(state, activities)
-      .orElse(findFirstRenderedId(state, activities))
-      .foreach { targetId =>
-      Option(dom.document.getElementById(targetId)).foreach { element =>
-        element.asInstanceOf[js.Dynamic].scrollIntoView(
-          js.Dynamic.literal(behavior = "smooth", block = "center")
-        )
-      }
-    }
-
   def apply(
     $discussionState: Signal[DiscussionState],
     $lightningTalkState: Signal[LightningTalkState],
@@ -375,7 +302,7 @@ object LinearScheduleView:
             currentTime.foreach(t => currentTimeVar.set(Some(t)))
           }
           
-          dom.window.addEventListener("scroll", scrollHandler)
+          windowEvents(_.onScroll).foreach(scrollHandler)(using ctx.owner)
           
           // Initialize on mount
           dom.window.setTimeout(() => scrollHandler(null), 100)
@@ -428,7 +355,7 @@ object LinearScheduleView:
               div(
                 cls := "LinearTimeSlot LinearTimeSlot--activity",
                 cls := SlotPanel,
-                idAttr := activitySlotId(activity.eventTime),
+                idAttr := ScheduleJump.activityId(activity.eventTime),
                 dataAttr("time") := activity.eventTime.format(activityHeaderTimeFormat),
                 div(cls := "LinearTimeHeader", cls := TimeHeader, activity.eventTime.format(activityHeaderTimeFormat)),
                 ActivityCard(
@@ -457,7 +384,7 @@ object LinearScheduleView:
                   div(
                     cls := "LinearTimeSlot",
                     cls := SlotPanel,
-                    idAttr := slotId(timeSlotForAllRooms.time.startTime),
+                    idAttr := ScheduleJump.slotId(timeSlotForAllRooms.time.startTime),
                     dataAttr("time") := timeSlotForAllRooms.time.displayString,
                     div(cls := "LinearTimeHeader", cls := TimeHeader, timeSlotForAllRooms.time.displayString),
                     if scheduledRooms.isEmpty then

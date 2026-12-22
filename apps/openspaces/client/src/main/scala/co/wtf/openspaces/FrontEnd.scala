@@ -1,5 +1,6 @@
 package co.wtf.openspaces
 
+import com.billding.platform.client.Every
 import com.billding.platform.text.*
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
@@ -136,9 +137,7 @@ object FrontEnd extends ZIOAppDefault{
     case _ => ()
   }
 
-  def liveTopicSubmissionAndVoting(
-    updateTargetDiscussion: Observer[Discussion],
-  ) =
+  def liveTopicSubmissionAndVoting() =
     val $orderedTopics = Signal.combine(
       discussionState.signal,
       name.signal,
@@ -207,7 +206,6 @@ object FrontEnd extends ZIOAppDefault{
             name.signal,
             isAdmin,
             sendDiscussionAction,
-            updateTargetDiscussion,
             connectionStatus,
             $firstUnjudgedId,
             showSwipeHint.signal,
@@ -231,22 +229,10 @@ object FrontEnd extends ZIOAppDefault{
             name.signal,
             isAdmin,
             sendDiscussionAction,
-            updateTargetDiscussion,
             connectionStatus,
           ),
         ),
       )
-
-  val updateTargetDiscussion: Observer[Discussion] =
-    Observer[Discussion] { discussion =>
-      dom.document
-        .getElementsByClassName("ActiveDiscussion")
-        .head
-        .scrollIntoView(
-          top = false,
-        )
-      activeDiscussion.set(Some(discussion))
-    }
 
   val setActiveDiscussion: Observer[Discussion] = Observer {
     discussion =>
@@ -541,7 +527,7 @@ object FrontEnd extends ZIOAppDefault{
                       if activity.creator == name.now() then
                         // Small delay to let DOM update
                         dom.window.setTimeout(
-                          () => ViewToggle.scrollToActivity(activity.eventTime),
+                          () => components.schedule.ScheduleJump.toActivity(activity.eventTime),
                           150
                         )
                     case _ => ()
@@ -628,7 +614,7 @@ object FrontEnd extends ZIOAppDefault{
                 activeDiscussionMenuState,
               )
             case AppView.Topics =>
-              liveTopicSubmissionAndVoting(updateTargetDiscussion)
+              liveTopicSubmissionAndVoting()
             case AppView.LightningTalks =>
               ActivitiesView(
                 lightningTalkState,
@@ -818,8 +804,6 @@ object FrontEnd extends ZIOAppDefault{
     discussionState: Var[DiscussionState],
     randomActionClient: RandomActionClient,
   ) =
-    var authStatusIntervalHandle: Option[Int] = None
-
     // Register the sync operation with the connection manager
     // This will be called on connect, reconnect, and visibility return
     connectionStatus.onSync {
@@ -831,19 +815,8 @@ object FrontEnd extends ZIOAppDefault{
   
     div(
       // Keep the approval status current while the app is open.
-      onMountUnmountCallback(
-        _ =>
-          val authStatusHandle = dom.window.setInterval(
-            () => AuthService.fetchAuthStatus(randomActionClient),
-            10 * 1000,
-          )
-          authStatusIntervalHandle = Some(authStatusHandle)
-          AuthService.fetchAuthStatus(randomActionClient)
-        ,
-        _ =>
-          authStatusIntervalHandle.foreach(dom.window.clearInterval)
-          authStatusIntervalHandle = None
-      ),
+      Every.mounted(10 * 1000)(AuthService.fetchAuthStatus(randomActionClient)),
+      onMountCallback(_ => AuthService.fetchAuthStatus(randomActionClient)),
       // Trigger sync when WebSocket connects
       topicUpdates.isConnected.changes.filter(identity) --> Observer { _ =>
         println("WebSocket connected - triggering sync via connectionStatus")

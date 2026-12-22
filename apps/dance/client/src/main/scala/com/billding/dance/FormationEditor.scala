@@ -1,7 +1,7 @@
 package com.billding.dance
 
 import com.billding.platform.text.*
-import com.billding.platform.client.Storage
+import com.billding.platform.client.{LongPress, Storage}
 
 import com.billding.platform.client.{Button, History, Http, Later, Nearest, Sheet, Strip, Text, Toast, Trackpad}
 import com.raquo.laminar.api.L.{*, given}
@@ -409,20 +409,8 @@ object FormationEditor:
             onClick --> (_ => to.foreach(restart(_, said))))
         }))
 
-    /** Holding a finger on a formation's card: open its start-over sheet, without the tap that follows. */
-    def held(i: Int): Modifier[HtmlElement] =
-      var timer = 0; var fired = false; var x0 = 0.0; var y0 = 0.0
-      def cancel(): Unit = dom.window.clearTimeout(timer)
-      Seq[Modifier[HtmlElement]](
-        onPointerDown --> { e =>
-          fired = false; x0 = e.clientX; y0 = e.clientY; cancel()
-          timer = dom.window.setTimeout(() => { fired = true; goPart(i); starting.set(true) }, 500)
-        },
-        onPointerMove --> (e => if math.hypot(e.clientX - x0, e.clientY - y0) > 10 then cancel()),
-        onPointerUp --> (_ => cancel()), onPointerCancel --> (_ => cancel()), onPointerLeave --> (_ => cancel()),
-        onContextMenu.preventDefault --> (_ => ()),
-        onClick.useCapture --> (e => if fired then { fired = false; e.stopPropagation(); e.preventDefault() }),
-      )
+    /** Holding a finger on a formation's card opens its start-over sheet. */
+    def held(i: Int): Modifier[HtmlElement] = LongPress { goPart(i); starting.set(true) }
 
     /** One chip per group, to pick or unpick a whole group in one tap. None with a single group. */
     def groupChips(empty: Signal[Boolean]): Modifier[HtmlElement] =

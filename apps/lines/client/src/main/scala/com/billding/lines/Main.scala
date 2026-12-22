@@ -230,7 +230,7 @@ object LineNav:
   private def show(script: Script, i: Int): Unit =
     dom.document.querySelectorAll(".speech.focus").foreach(_.classList.remove("focus"))
     def scroll(id: Int, where: String) =
-      Option(dom.document.getElementById(s"b-$id")).foreach(_.asInstanceOf[js.Dynamic].scrollIntoView(js.Dynamic.literal(block = where, behavior = "smooth")))
+      Scroll.toId(s"b-$id", where)
     Option(dom.document.getElementById(s"b-$i")).foreach(_.classList.add("focus"))
     val place = Main.place.now()
     val cue   = place.as.flatMap(c => script.cueBefore(i, c)).filter(_._1 >= script.range(place.from, place.to).start)
@@ -298,7 +298,7 @@ object RunLines:
       case (Some(i), Some(s)) if running.now() =>
         Option(dom.document.getElementById(s"b-$i")).foreach { el =>
           el.classList.add("current")
-          el.asInstanceOf[js.Dynamic].scrollIntoView(js.Dynamic.literal(block = "center", behavior = "smooth"))
+          Scroll.to(el)
         }
         s.blocks(i) match
           case Block.Speech(speakers, lines) if Main.place.now().as.exists(speakers.contains) => waiting.set(true)

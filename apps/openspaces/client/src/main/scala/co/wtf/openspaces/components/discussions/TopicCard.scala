@@ -238,6 +238,7 @@ object TopicCard:
               .sortBy(_.firstVotedAtEpochMs.getOrElse(Long.MaxValue))
               .map(_.voter),
             voterListExpanded,
+            () => AppState.expandedVoterListTopicId.set(None),
             AppState.knownPeople.signal,
           ),
         )
@@ -321,7 +322,6 @@ object DiscussionSubview:
     name: StrictSignal[Person],
     isAdmin: Signal[Boolean],
     topicUpdates: DiscussionAction => Unit,
-    updateTargetDiscussion: Observer[Discussion],
     connectionStatus: ConnectionStatusUI,
     firstUnjudgedId: Signal[Option[TopicId]] = Signal.fromValue(None),
     showSwipeHint: Signal[Boolean] = Signal.fromValue(false),

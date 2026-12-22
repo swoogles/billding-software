@@ -1,7 +1,7 @@
 package com.billding.dance
 
 import com.billding.platform.text.*
-import com.billding.platform.client.Storage
+import com.billding.platform.client.{Every, Storage}
 
 import com.billding.platform.client.{Actions, AppBar, BottomTabs, Button, Card, Checklist, Dates, Field, HashTabs, Http, NewId, Notice, Pwa, Router, Settings, Share, ShareApp, Sheet, SignIn, SignOut, Text, Undo, UserDoc}
 import com.raquo.laminar.api.L.{*, given}
@@ -164,10 +164,7 @@ object Main:
         // The music player takes the whole screen: no bar or tabs to mis-tap at rehearsal.
         cls("music-open") <-- tabs.is(Part.Music),
         AppBar.compact("Move the Butte", settings),
-        onMountUnmountCallbackWithState(
-          _ => dom.window.setInterval(() => now.set(js.Date.now()), 30 * 1000),
-          (_, handle) => handle.foreach(dom.window.clearInterval),
-        ),
+        Every.mounted(30 * 1000)(now.set(js.Date.now())),
         mainTag(
           cls := "butte",
           notice.view,

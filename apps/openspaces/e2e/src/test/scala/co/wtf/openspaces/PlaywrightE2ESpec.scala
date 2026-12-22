@@ -1,5 +1,6 @@
 package co.wtf.openspaces
 
+import com.microsoft.playwright.options.WaitForSelectorState
 import zio.*
 import neotype.unwrap
 import com.jamesward.ziohttp.mcp.{McpEventName, McpEventSignal}
@@ -477,7 +478,19 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
             description = "vote to be registered (card shows interested state)",
             maxDuration = 10.seconds,
           )
-        yield assertCompletes
+
+          // The count opens the list of who's interested; its own tap closes it, and so does one anywhere else.
+          closed <- ZIO.attemptBlocking {
+            val open  = page.locator(".ExpandableVoterList--expanded")
+            val count = page.locator(".VoteIndicator--clickable").first()
+            def wait(shown: Boolean) = open.waitFor(new com.microsoft.playwright.Locator.WaitForOptions()
+              .setState(if shown then WaitForSelectorState.ATTACHED else WaitForSelectorState.DETACHED).setTimeout(5000))
+            for closing <- List(() => count.click(), () => page.locator(".TopicSection-title").last().click(), () => count.click()) do
+              count.click(); wait(true)
+              closing(); wait(false)
+            open.count()
+          }
+        yield assertTrue(closed == 0)
       }
     },
 

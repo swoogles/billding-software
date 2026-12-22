@@ -1,7 +1,7 @@
 package com.billding.feasts
 
 import com.billding.cookbook.Ingredients
-import com.billding.platform.client.{FullScreen, KeepAwake, Storage}
+import com.billding.platform.client.{FullScreen, KeepAwake, Scroll, Storage}
 
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -135,7 +135,7 @@ object CookMode:
               li(
                 cls := "cooking-chip",
                 if here then aria.current := "page" else emptyMod,
-                if here then onMountCallback(ctx => ctx.thisNode.ref.asInstanceOf[js.Dynamic].scrollIntoView(js.Dynamic.literal(inline = "nearest", block = "nearest"))) else emptyMod,
+                if here then onMountCallback(ctx => Scroll.near(ctx.thisNode.ref)) else emptyMod,
                 a(
                   href := Main.urlOf(Route.Cook(d.id)),
                   onClick.preventDefault --> (_ => go(Route.Cook(d.id), replace = inCookMode)),

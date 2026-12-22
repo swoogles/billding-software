@@ -38,7 +38,7 @@ object Main:
 
   def main(args: Array[String]): Unit =
     // Back to the app the next day: today moves on, so yesterday drops off.
-    dom.document.addEventListener("visibilitychange", (_: dom.Event) => if dom.document.visibilityState == "visible" then { todayVar.set(Dates.today); refresh() })
+    BackOnScreen { todayVar.set(Dates.today); refresh() }
     lunch.start()
     // Android's Share menu lands on /share (see the manifest); the link may be inside the text.
     if dom.window.location.pathname == "/share" then

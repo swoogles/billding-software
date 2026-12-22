@@ -52,7 +52,7 @@ final class Outbox(name: String, rejected: Outbox.Rejected => Unit = _ => ()):
 
   dom.window.addEventListener("online", (_: dom.Event) => { online.set(true); flush() })
   dom.window.addEventListener("offline", (_: dom.Event) => online.set(false))
-  dom.document.addEventListener("visibilitychange", (_: dom.Event) => if dom.document.visibilityState == "visible" then flush())
+  BackOnScreen(flush())
   // Another tab of the same app queued or sent something.
   dom.window.addEventListener("storage", (e: dom.StorageEvent) => if e.key == key then count.set(queue.writes.size))
 
