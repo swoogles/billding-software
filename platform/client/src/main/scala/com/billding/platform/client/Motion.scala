@@ -114,3 +114,16 @@ object Burst:
 
   /** How long the dots fly (platform.css's `burst-dot`). */
   private val DotsMs = 500
+
+/** "This was heard": what they said fades in as two soft rings spread out from behind it and fade.
+  * For something kept or answered where a [[Burst]] would be too cheerful. It plays when it's put on
+  * the page, so use it only the first time that's shown. `Ripple.after` fades in what follows it.
+  * Nothing waits for it: all of it can be tapped from the start.
+  *
+  * {{{ div(if justSaved then Ripple(h1(word)) else h1(word), p(Ripple.after, "What brought that on?")) }}}
+  */
+object Ripple:
+  def apply(content: Modifier[HtmlElement]*): HtmlElement =
+    div(cls := "ripple", div(cls := "ripple-rings", aria.hidden := true, span(), span()), div(cls := "ripple-content", content))
+
+  val after: Modifier[HtmlElement] = cls := "ripple-after"

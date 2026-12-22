@@ -123,6 +123,8 @@ object Main:
 
   private val reroll = Var(0)
   private val naming = Var(false)
+  /** A check-in was just saved and its word hasn't been shown yet: it ripples that once. */
+  private var justSaved = false
 
   private def checkIn(s: State) =
     val seed = Feelings.seed(s.moments.size, (js.Date.now() / 86400000).toLong)
@@ -131,22 +133,26 @@ object Main:
       daily.set(false)
       change(s, Change.Record(CheckIn(g, 0, Some(word)))) { saved =>
         naming.set(false)
+        justSaved = true
         result.set(Some(saved.moments.head.word -> saved.library.suggest(Some(g), saved.moments.size)))
       }
     div(cls := "check", child <-- group.signal.combineWith(result.signal, reroll.signal, naming.signal).map {
       case (Some(g), Some((word, suggestion)), _, _) =>
         val moment = s.moments.head
+        val first = justSaved
+        val after = if first then Ripple.after else emptyMod
         val prompt = Feelings.prompt(g, word, seed)
         val note = textArea(cls := "note", maxLength := 500, placeholder := "A line or two, only if you want…", aria.label := prompt)
-        div(cls := "answer", span(cls := "eyebrow", role := "status", "Check-in saved"), h1(word),
-          div(cls := "reflect", p(cls := "prompt", moment.prompt.getOrElse(prompt)),
+        div(cls := "answer", span(cls := "eyebrow", role := "status", "Check-in saved"), if first then Ripple(h1(word)) else h1(word),
+          onMountCallback(_ => justSaved = false),
+          div(cls := "reflect", after, p(cls := "prompt", moment.prompt.getOrElse(prompt)),
             moment.note.fold(div(cls := "stack", note, action("Keep note") {
               if note.ref.value.trim.isEmpty then error.set("Write a few words first.")
               else state.now().foreach(now => change(now, Change.Note(moment.at, prompt, note.ref.value))(_ => ()))
             }))(n => div(p(cls := "kept", n), Text.hint("Kept with this check-in.")))),
-          suggestion.map(c => quote(s, c)).getOrElse(div(cls := "quote", "You can take a moment here.")),
-          primary("Done")(go(Tab.Now)),
-          Button.quiet("Undo check-in", disabled <-- busy.signal, onClick --> (_ =>
+          suggestion.map(c => quote(s, c)).getOrElse(div(cls := "quote", "You can take a moment here.")).amend(after),
+          primary("Done")(go(Tab.Now)).amend(after),
+          Button.quiet("Undo check-in", after, disabled <-- busy.signal, onClick --> (_ =>
             state.now().foreach(now => change(now, Change.Forget(moment.at))(_ => go(Tab.Now))))),
         )
       case (None, _, _, _) =>

@@ -116,9 +116,12 @@ object HelpE2eSpec extends ZIOSpecDefault:
         val worried = page.locator(".choice").first().innerText().trim
         page.locator(".choice").first().click()
         page.locator(".answer .quote").getByText("Make a cup of tea.").waitFor()
+        // The word ripples when it's saved, and not again when the screen is redrawn for the note.
+        val rippled = page.locator(".ripple h1").count() == 1
         page.locator(".reflect textarea").fill("Too many tabs open.")
         tap("Keep note")
         page.getByText("Kept with this check-in.").waitFor()
+        val once = page.locator(".ripple").count() == 0 && page.locator(".answer h1").count() == 1
         shot("saved")
         tap("Done")
         gear()
@@ -174,7 +177,7 @@ object HelpE2eSpec extends ZIOSpecDefault:
         page.locator(".choice").first().waitFor()
         val fits = page.evaluate("document.body.scrollWidth <= innerWidth && document.querySelector('.choices').getBoundingClientRect().bottom < document.querySelector('nav').getBoundingClientRect().top")
         shot("small")
-        assertTrue(manual, four == 4, tel == "tel:+12025550134", six == 6, history.contains(worried), history.contains("Too many tabs open."), !history.contains("Fizzy"), fits == true)
+        assertTrue(rippled, once, manual, four == 4, tel == "tel:+12025550134", six == 6, history.contains(worried), history.contains("Too many tabs open."), !history.contains("Fizzy"), fits == true)
       }
     },
   ) @@ TestAspect.withLiveClock @@ (if TestDatabase.available then TestAspect.identity else TestAspect.ignore)

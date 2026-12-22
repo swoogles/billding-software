@@ -214,7 +214,22 @@ dialog.dialog .actions { justify-content: flex-end; margin: var(--space-4) 0 0; 
 .burst-dots :nth-child(4) { --to: translate(35px, 0); }
 .burst-dots :nth-child(5) { --to: translate(-25px, 25px); }
 .burst-dots :nth-child(6) { --to: translate(25px, 25px); }
-@media (prefers-reduced-motion: reduce) { .swipe-hint, .burst { animation: none; } .burst-dots { display: none; } }
+
+/* Ripple (platform/client): words fading in as two rings spread from behind them, then what follows. */
+.ripple { position: relative; isolation: isolate; }
+.ripple-content { animation: ripple-in 1s ease-out backwards; }
+.ripple-after { animation: ripple-in 0.8s ease-out 0.9s backwards; }
+.ripple-rings { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.ripple-rings span { --size: min(9rem, 38vw); position: absolute; top: 50%; left: 50%; width: var(--size); height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2); border: 2px solid var(--accent); border-radius: 50%; opacity: 0; animation: ripple 2.4s ease-out; }
+.ripple-rings span + span { animation-delay: 0.6s; }
+@keyframes ripple { from { transform: scale(0.2); opacity: 0.55; } to { transform: scale(2.3); opacity: 0; } }
+@keyframes ripple-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-hint, .burst, .ripple-content, .ripple-after { animation: none; }
+  .burst-dots, .ripple-rings { display: none; }
+}
 
 /* Settings (platform/client): sections, switches and a table of checkboxes inside the sheet. */
 .settings-section { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
