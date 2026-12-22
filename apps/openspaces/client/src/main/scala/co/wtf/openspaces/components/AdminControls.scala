@@ -153,6 +153,13 @@ object AdminControls:
         },
       ),
       
+      // The grid for placing and swapping topics by hand (ScheduleView)
+      button(
+        cls := "button small",
+        "🗓 Arrange by hand",
+        onClick --> { _ => AppState.navigateTo(AppView.Admin) },
+      ),
+
       // Clear Schedule button (opens confirmation dialog)
       button(
         cls := "AdminControls-button button small",

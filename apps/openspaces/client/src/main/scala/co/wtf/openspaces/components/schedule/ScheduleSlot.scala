@@ -1,6 +1,7 @@
 package co.wtf.openspaces.components.schedule
 
 import animus.*
+import com.jamesward.tailwind4s.tw
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
 
@@ -22,7 +23,6 @@ object ScheduleSlotComponent:
     $slotContent: Signal[Option[Discussion]],
     updateDiscussion: Observer[Discussion],
     $activeDiscussion: StrictSignal[Option[Discussion]],
-    showPopover: Observer[Discussion],
     showSwapMenu: Observer[(Discussion, Discussion)],
     showUnscheduledMenu: Observer[RoomSlot],
     topicUpdates: DiscussionAction => Unit,
@@ -45,10 +45,7 @@ object ScheduleSlotComponent:
       child <-- $slotContent.combineWith($activeDiscussion).map { case (slotContentOpt, discussionO) =>
         slotContentOpt match
           case Some(value) =>
-            val selectedTopicStyling =
-              if ($activeDiscussion.now().map(_.id).contains(value.id))
-                "activeTopicIcon"
-              else ""
+            val picked = discussionO.map(_.id).contains(value.id)
             // Check if there's an active discussion that's different from this slot's topic
             val isSwappable = discussionO.exists(active =>
               active.id != value.id && active.roomSlot.isDefined,
@@ -65,13 +62,14 @@ object ScheduleSlotComponent:
 
             span(
               cls := "swap-topic-icon",
+              cls := tw"grid cursor-pointer",
+              if picked then cls := tw"rounded-full ring-4 ring-sunrise-400" else emptyMod,
               // Apply animated transform based on swap offset
               transform <-- $animatedX.combineWith($animatedY).map {
                 case (x, y) =>
                   if (x != 0.0 || y != 0.0) s"translate(${x}px, ${y}px)"
                   else "none"
               },
-              onClick.stopPropagation.mapTo(value) --> showPopover,
               // Long-press to show swap menu when there's an active discussion
               if (isSwappable)
                 onContextMenu.preventDefault --> Observer { (event: org.scalajs.dom.MouseEvent) =>
@@ -86,7 +84,6 @@ object ScheduleSlotComponent:
                 value.facilitator,
                 votingState,
                 value.topicName,
-                s"filledTopic $selectedTopicStyling",
               ),
             )
           case None =>
@@ -94,18 +91,16 @@ object ScheduleSlotComponent:
               case Some(discussion) =>
                 discussion.roomSlot match
                   case Some(value) if roomSlot == value =>
-                    GitHubAvatar(discussion.facilitator, "filledTopic")
+                    GitHubAvatar(discussion.facilitator)
                   case Some(_) =>
                     // Empty slot when active discussion is scheduled elsewhere
                     span(
-                      cls := "emptySlotWithActiveDiscussion",
                       SvgIcon(GlyphiconUtils.emptySlot),
                       onClick.stopPropagation.mapTo(roomSlot) --> showUnscheduledMenu,
                     )
                   case None =>
                     // Empty slot when active discussion is unscheduled
                     span(
-                      cls := "emptySlotWithActiveDiscussion",
                       SvgIcon(GlyphiconUtils.plus),
                       onClick.stopPropagation.mapTo(roomSlot) --> showUnscheduledMenu,
                     )

@@ -16,7 +16,7 @@ import co.wtf.openspaces.discussions.{DiscussionState, DiscussionAction, Discuss
 import co.wtf.openspaces.hackathon.*
 
 // Import extracted utilities
-import co.wtf.openspaces.util.{SlotPositionTracker, SwapAnimationState, MenuPositioning, ScrollPreserver}
+import co.wtf.openspaces.util.{SlotPositionTracker, SwapAnimationState}
 import co.wtf.openspaces.components.{LoadingScreen, AdminControls, CreateSheet, ErrorBanner, ViewToggle, NameBadge, Menu, UnscheduledDiscussionsMenu, ActiveDiscussionActionMenu, ScheduleView, LinearScheduleView, AppView, PendingApprovalBanner}
 import co.wtf.openspaces.components.discussions.DiscussionSubview
 import co.wtf.openspaces.components.hackathon.HackathonProjectsView
@@ -37,8 +37,6 @@ import co.wtf.openspaces.discussions.VotePosition
   * Utility objects have been extracted to:
   * - util/SlotPositionTracker.scala
   * - util/SwapAnimationState.scala  
-  * - util/MenuPositioning.scala
-  * - util/ScrollPreserver.scala
   */
 
 object FrontEnd extends ZIOAppDefault{
@@ -76,7 +74,6 @@ object FrontEnd extends ZIOAppDefault{
   val hasSeenSwipeHint = AppState.hasSeenSwipeHint
   val showSwipeHint = AppState.showSwipeHint
   val activeDiscussion = AppState.activeDiscussion
-  val popoverState = AppState.popoverState
   val swapMenuState = AppState.swapMenuState
   val unscheduledMenuState = AppState.unscheduledMenuState
   val activeDiscussionMenuState = AppState.activeDiscussionMenuState
@@ -307,7 +304,6 @@ object FrontEnd extends ZIOAppDefault{
         connectionStatus.syncMessage,
         Observer(_ => connectionStatus.forceReconnect()),
       ),
-      // Popover component at top level
       // Swap action menu at top level
       child <-- swapMenuState.signal.map {
         case Some((selectedDiscussion, targetDiscussion)) =>
@@ -324,9 +320,8 @@ object FrontEnd extends ZIOAppDefault{
       child <-- unscheduledMenuState.signal
         .combineWith(discussionState.signal)
         .combineWith(activeDiscussion.signal)
-        .combineWith(currentAppView.signal)
         .map {
-          case (Some(roomSlot), discState, activeDiscussionOpt, view) =>
+          case (Some(roomSlot), discState, activeDiscussionOpt) =>
             val unscheduledDiscussions = discState.data.values
               .filter(_.roomSlot.isEmpty)
               .toList
@@ -338,7 +333,6 @@ object FrontEnd extends ZIOAppDefault{
               dismissUnscheduledMenu,
               setActiveDiscussion,
               activeDiscussionOpt,
-              view,
             )
           case _ =>
             div()
@@ -430,7 +424,6 @@ object FrontEnd extends ZIOAppDefault{
                       SwapAnimationState.cleanupTopic(topicId)
                     case _ => ()
 
-                  val restoreScroll = ScrollPreserver.captureScrollPosition()
                   discussionState
                     .update { existing =>
                       val state = existing(discussionEvent)
@@ -457,7 +450,6 @@ object FrontEnd extends ZIOAppDefault{
 
                       state
                     }
-                  restoreScroll()
 
                 case LightningTalkActionConfirmedMessage(lightningEvent) =>
                   lightningEvent match
@@ -599,7 +591,6 @@ object FrontEnd extends ZIOAppDefault{
                 name.signal,
                 isAdmin,
                 setActiveDiscussion,
-                popoverState,
                 swapMenuState,
                 unscheduledMenuState,
                 activeDiscussionMenuState,

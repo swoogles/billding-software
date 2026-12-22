@@ -77,10 +77,6 @@ object AppState:
   val activeDiscussion: Var[Option[Discussion]] =
     Var(None)
 
-  // Popover state
-  val popoverState: Var[Option[Discussion]] =
-    Var(None)
-
   // Swap action menu state: (selected Discussion, target Discussion)
   val swapMenuState: Var[Option[(Discussion, Discussion)]] =
     Var(None)

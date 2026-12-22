@@ -2,6 +2,7 @@ package co.wtf.openspaces.components
 
 import animus.*
 import com.raquo.laminar.api.L.{*, given}
+import com.billding.platform.client.Text
 import com.jamesward.tailwind4s.tw
 import org.scalajs.dom
 import neotype.unwrap
@@ -15,7 +16,6 @@ import co.wtf.openspaces.discussions.Discussion
 import co.wtf.openspaces.discussions.{DiscussionAction, DiscussionState}
 import co.wtf.openspaces.lighting_talks.{LightningTalkNight, LightningTalkProposal, LightningTalkState}
 import co.wtf.openspaces.activities.{Activity, ActivityAction, ActivityState}
-import co.wtf.openspaces.util.ScrollPreserver
 import co.wtf.openspaces.FrontEnd.connectionStatus
 import co.wtf.openspaces.components.lightning_talks.LightningTalkProposalCard
 import co.wtf.openspaces.components.activities.{ActivityCard, NewActivityForm}
@@ -46,7 +46,6 @@ object ScheduleView:
     name: StrictSignal[Person],
     isAdmin: Signal[Boolean],
     updateTargetDiscussion: Observer[Discussion],
-    popoverState: Var[Option[Discussion]],
     swapMenuState: Var[Option[(Discussion, Discussion)]],
     unscheduledMenuState: Var[Option[RoomSlot]],
     activeDiscussionMenuState: Var[Option[Discussion]],
@@ -58,11 +57,6 @@ object ScheduleView:
         .map(_.rooms)
         .getOrElse(Nil)
     }
-
-    val showPopover: Observer[Discussion] =
-      Observer { discussion =>
-        popoverState.set(Some(discussion))
-      }
 
     val showSwapMenu: Observer[(Discussion, Discussion)] =
       Observer { case (selected, target) =>
@@ -85,47 +79,36 @@ object ScheduleView:
       )
 
     div(
-      cls := "ScheduleContainer",
+      cls := tw"grid gap-3 p-3",
       div(
-        cls := "Targets",
-        div(
-          cls := "ActiveDiscussion",
-          handleActiveDiscussionLongPress,
-          child <-- TopicCard(
-            name,
-            topicUpdates,
-            activeDiscussion.signal,
-            isAdmin,
-            connectionStatus,
-            compact = true,
-          ),
-        ),
+        handleActiveDiscussionLongPress,
+        child <-- activeDiscussion.signal.map(_.isDefined).distinct.map {
+          case true  => div(child <-- TopicCard(name, topicUpdates, activeDiscussion.signal, isAdmin, connectionStatus, compact = true))
+          case false => Text.muted("Tap a topic to pick it, or an open slot to fill it.")
+        },
       ),
       div(
-        cls := "Schedule",
-        div(
-          cls := "RoomHeaders",
-          children <-- $rooms.map(rooms => rooms.map(room => div(cls := "RoomHeader", room.name))),
-        ),
-        div(
-          cls := "TimeSlots",
-          ScrollPreserver.timeSlotsIdAttr,
-          child <-- fullSchedule.signal.map { state =>
-            SlotSchedules(
-              state.slots,
-              fullSchedule.signal,
-              updateTargetDiscussion,
-              activeDiscussion.signal,
-              showPopover,
-              showSwapMenu,
-              showUnscheduledMenu,
-              topicUpdates,
-              name,
-            )
-          },
-        ),
+        cls := GridRow,
+        cls := tw"text-xs font-bold",
+        span(cls := tw"col-span-2"),
+        children <-- $rooms.map(_.map(room => span(room.name))),
       ),
+      child <-- fullSchedule.signal.map { state =>
+        SlotSchedules(
+          state.slots,
+          fullSchedule.signal,
+          updateTargetDiscussion,
+          activeDiscussion.signal,
+          showSwapMenu,
+          showUnscheduledMenu,
+          topicUpdates,
+          name,
+        )
+      },
     )
+
+/** The time, then a column a room. */
+private val GridRow = tw"grid grid-cols-6 items-center justify-items-center gap-2 text-center"
 
 /** Grid of all schedule slots organized by day and time.
   */
@@ -135,7 +118,6 @@ object SlotSchedules:
     $discussionState: Signal[DiscussionState],
     updateDiscussion: Observer[Discussion],
     activeDiscussion: StrictSignal[Option[Discussion]],
-    showPopover: Observer[Discussion],
     showSwapMenu: Observer[(Discussion, Discussion)],
     showUnscheduledMenu: Observer[RoomSlot],
     topicUpdates: DiscussionAction => Unit,
@@ -144,11 +126,13 @@ object SlotSchedules:
     div(
       slots.map { daySlot =>
         div(
-          div(cls := "DayHeader", daySlot.date.getDayOfWeek.toString().take(3)),
+          h2(daySlot.date.getDayOfWeek.toString.toLowerCase.capitalize),
           daySlot.slots.map { timeSlotsForAllRooms =>
             div(
               cls := "SlotRow",
-              div(cls := "TimeOfSlot", timeSlotsForAllRooms.time.displayString),
+              cls := GridRow,
+              cls := tw"py-2",
+              div(cls := tw"col-span-2 justify-self-start text-sm", timeSlotsForAllRooms.time.displayString),
               timeSlotsForAllRooms.rooms.map { room =>
                 val roomSlot = RoomSlot(room, timeSlotsForAllRooms.time)
                 // Derive a signal that only emits when THIS slot's content changes
@@ -160,7 +144,6 @@ object SlotSchedules:
                     $slotContent,
                     updateDiscussion,
                     activeDiscussion,
-                    showPopover,
                     showSwapMenu,
                     showUnscheduledMenu,
                     topicUpdates,
