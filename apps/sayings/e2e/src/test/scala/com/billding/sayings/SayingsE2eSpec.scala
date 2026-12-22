@@ -54,10 +54,12 @@ object SayingsE2eSpec extends ZIOSpecDefault:
               ana.locator("button.save").click()
               ana.getByText("Saved", new Page.GetByTextOptions().setExact(true)).waitFor()
               ana.locator("img[src*='photo']").first().waitFor()
+              Chromium.shot(ana, "home.png")
 
               ana.getByLabel("Family settings").click()
               ana.getByText("Invite someone to the family").click()
               val link = ana.locator(".linkbox input").inputValue()
+              Chromium.shot(ana, "settings.png")
 
               // Someone else, with the link; then the same link again, which is used up.
               val ben = phone(browser, link, "ben@example.com", granted = false)

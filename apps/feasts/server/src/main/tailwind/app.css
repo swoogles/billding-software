@@ -22,14 +22,14 @@
 :root[data-theme='light'] { color-scheme: light; }
 
 body { line-height: 1.5; overflow-x: hidden; }
-.bar { padding: calc(var(--safe-top) + 0.6rem) 1rem 0.6rem; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); }
+.bar { padding: calc(var(--safe-top) + var(--space-2)) var(--space-4) var(--space-2); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); }
 main {
   max-width: 40rem;
   /* Bottom room so the floating button never covers the last card. */
-  padding: 1rem 1rem calc(6rem + var(--safe-bottom));
+  padding: var(--space-4) var(--space-4) calc(6rem + var(--safe-bottom));
 }
-p { margin: 0 0 0.75rem; }
-.byline { font-size: 0.85rem; margin-top: 2rem; }
+p { margin: 0 0 var(--space-3); }
+.byline { font-size: var(--type-sm); margin-top: var(--space-6); }
 
 /* Recipe cards -------------------------------------------------------- */
 
@@ -41,18 +41,18 @@ p { margin: 0 0 0.75rem; }
 }
 
 .cards li + li {
-  margin-top: 0.6rem;
+  margin-top: var(--space-2);
 }
 
 .card {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.9rem 1rem;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-4);
   min-height: var(--tap);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--corner-md);
   text-decoration: none;
   color: inherit;
 }
@@ -89,14 +89,14 @@ p { margin: 0 0 0.75rem; }
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
   color: var(--muted);
 }
 
 .filter-links {
   display: flex;
-  gap: 1rem;
+  gap: var(--space-4);
   flex: none;
 }
 
@@ -106,14 +106,14 @@ p { margin: 0 0 0.75rem; }
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .tag-index .tag {
-  gap: 0.4rem;
+  gap: var(--space-2);
   min-height: var(--tap);
-  padding: 0.3rem 0.9rem;
-  font-size: 0.95rem;
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--type-md);
 }
 
 .filter-bar h1 {
@@ -131,25 +131,25 @@ p { margin: 0 0 0.75rem; }
 
 .card-title {
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: var(--type-md);
 }
 
 .card-meta {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
 }
 
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
-  margin-top: 0.2rem;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
 }
 
 .tag {
-  font-size: 0.78rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 999px;
+  font-size: var(--type-xs);
+  padding: 0.15rem var(--space-2);
+  border-radius: var(--corner-pill);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
 }
@@ -159,7 +159,7 @@ a.tag {
   display: inline-flex;
   align-items: center;
   min-height: 32px;
-  padding: 0 0.7rem;
+  padding: 0 var(--space-3);
   text-decoration: none;
 }
 
@@ -167,12 +167,12 @@ a.tag {
 button.tag-clear {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--space-1);
   min-height: 32px;
-  padding: 0 0.7rem;
+  padding: 0 var(--space-3);
   border: 0;
   font: inherit;
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
   cursor: pointer;
 }
 
@@ -180,8 +180,8 @@ button.tag-clear {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 1rem;
-  row-gap: 0.4rem;
+  column-gap: var(--space-4);
+  row-gap: var(--space-2);
 }
 
 .tag[aria-current='page'] {
@@ -190,7 +190,7 @@ button.tag-clear {
 }
 
 .plain li {
-  padding: 0.45rem 0;
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -204,7 +204,7 @@ button.tag-clear {
 }
 
 .steps li {
-  margin-bottom: 0.8rem;
+  margin-bottom: var(--space-3);
 }
 
 .notes {
@@ -217,9 +217,9 @@ button.tag-clear {
 button {
   font: inherit;
   min-height: var(--tap);
-  padding: 0.6rem 1.1rem;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--corner-pill);
   background: var(--surface);
   color: inherit;
   cursor: pointer;
@@ -243,15 +243,15 @@ button:disabled {
   background: none;
   border: none;
   color: var(--accent);
-  padding: 0 0.2rem;
+  padding: 0 var(--space-1);
   min-height: var(--tap);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1.5rem;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
 }
 
 /* Floating "add" button, thumb-reachable, clear of the home indicator. */
@@ -280,30 +280,30 @@ button:disabled {
 .form {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: var(--space-4);
 }
 
 .form label {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--space-1);
   font-weight: 600;
-  font-size: 0.95rem;
+  font-size: var(--type-md);
 }
 
 input,
 textarea {
   font: inherit;
   /* 16px or larger, or iOS zooms the page on focus. */
-  font-size: 17px;
+  font-size: var(--type-md);
   font-weight: 400;
-  padding: 0.7rem 0.8rem;
+  padding: var(--space-3) var(--space-3);
   min-height: var(--tap);
   width: 100%;
   background: var(--surface);
   color: inherit;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner-sm);
 }
 
 textarea {
@@ -313,7 +313,7 @@ textarea {
 
 .preview ul {
   list-style: none;
-  margin: 0.4rem 0 0;
+  margin: var(--space-2) 0 0;
   padding: 0;
 }
 
@@ -322,12 +322,12 @@ textarea {
 }
 
 .preview {
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
   color: var(--muted);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
-  padding: 0.6rem 0.75rem;
-  border-radius: 10px;
-  margin: -0.4rem 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner-sm);
+  margin: calc(-1 * var(--space-2)) 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -336,8 +336,8 @@ textarea {
   position: sticky;
   bottom: 0;
   display: flex;
-  gap: 0.5rem;
-  padding: 0.75rem 0 calc(0.75rem + var(--safe-bottom));
+  gap: var(--space-2);
+  padding: var(--space-3) 0 calc(var(--space-3) + var(--safe-bottom));
   background: linear-gradient(to top, var(--bg) 70%, transparent);
 }
 
@@ -348,18 +348,18 @@ textarea {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 0.75rem;
+  gap: var(--space-3);
   min-height: 70vh;
   max-width: 40rem;
   margin: 0 auto;
-  padding: 1rem;
+  padding: var(--space-4);
 }
 
 /* An inline link inside a sentence cannot be 44px tall without wrecking the
    line, so grow its hit area instead and leave the layout alone. */
 .inline-tap {
-  padding: 0.7rem 0.3rem;
-  margin: -0.7rem -0.3rem;
+  padding: var(--space-3) var(--space-1);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-1));
 }
 
 /* Ingredient editor --------------------------------------------------- */
@@ -367,14 +367,14 @@ textarea {
 .ingredients {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .ing-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .ing-head h2 {
@@ -384,17 +384,17 @@ textarea {
 .paste-box {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem;
+  gap: var(--space-2);
+  padding: var(--space-3);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-md);
 }
 
 .recipe-import {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .import-label {
@@ -406,7 +406,7 @@ textarea {
   gap: 0.15rem;
   min-height: 5.5rem;
   border-style: dashed;
-  border-radius: 12px;
+  border-radius: var(--corner-md);
   font-weight: 600;
 }
 
@@ -416,7 +416,7 @@ textarea {
 
 .photo-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .import-wait {
@@ -427,7 +427,7 @@ textarea {
 .import-fallbacks {
   display: flex;
   flex-direction: column;
-  margin-top: 1.5rem;
+  margin-top: var(--space-5);
   border-top: 1px solid var(--line);
 }
 
@@ -443,7 +443,7 @@ textarea {
 .import-steps {
   margin: 0;
   padding-left: 1.25rem;
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
   color: var(--muted);
 }
 
@@ -457,13 +457,13 @@ textarea {
   padding: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .photo-strip li {
   position: relative;
   aspect-ratio: 3 / 4;
-  border-radius: 8px;
+  border-radius: var(--corner-sm);
   overflow: hidden;
   border: 1px solid var(--line);
 }
@@ -483,7 +483,7 @@ textarea {
   width: 32px;
   height: 32px;
   border: 0;
-  border-bottom-left-radius: 8px;
+  border-bottom-left-radius: var(--corner-sm);
   background: color-mix(in srgb, var(--bg) 85%, transparent);
   color: var(--fg);
   font: inherit;
@@ -497,10 +497,10 @@ textarea {
 .import-or {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-3);
   margin: 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--type-sm);
 }
 
 .import-or::before,
@@ -525,7 +525,7 @@ textarea {
 .import-manual[open] {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .paste-preview {
@@ -539,8 +539,8 @@ textarea {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.35rem 0;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -550,7 +550,7 @@ textarea {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: var(--space-2);
 }
 
 /* Two rows, with the remove control tucked into the corner so it costs no
@@ -559,11 +559,11 @@ textarea {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.6rem 2.2rem 0.6rem 0.6rem;
+  gap: var(--space-2);
+  padding: var(--space-2) 2.2rem var(--space-2) var(--space-2);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-md);
 }
 
 .ing-remove {
@@ -574,12 +574,12 @@ textarea {
   height: 32px;
   min-height: 0;
   padding: 0;
-  font-size: 0.8rem;
+  font-size: var(--type-sm);
   line-height: 1;
   border: 0;
   background: none;
   color: var(--muted);
-  border-radius: 8px;
+  border-radius: var(--corner-sm);
 }
 
 .ing-remove:hover {
@@ -590,14 +590,14 @@ textarea {
 .ing-line {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--space-2);
 }
 
 .ing-line input,
 .ing-line select {
   min-height: 40px;
-  padding: 0.4rem 0.5rem;
-  font-size: 16px;
+  padding: var(--space-2) var(--space-2);
+  font-size: var(--type-md);
 }
 
 .amount {
@@ -610,11 +610,11 @@ textarea {
   width: 6.2rem;
   flex: none;
   font: inherit;
-  font-size: 16px;
+  font-size: var(--type-md);
   background: var(--surface);
   color: inherit;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner-sm);
 }
 
 .name,
@@ -626,10 +626,10 @@ textarea {
 .toggle {
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: var(--space-1);
   min-height: 40px;
-  padding: 0 0.2rem;
-  font-size: 0.8rem;
+  padding: 0 var(--space-1);
+  font-size: var(--type-sm);
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
@@ -663,7 +663,7 @@ textarea {
 /* Groceries (the List app) -------------------------------------------- */
 
 .groceries {
-  margin: 1.5rem 0 0.5rem;
+  margin: var(--space-5) 0 var(--space-2);
   scroll-margin-top: 4rem;
 }
 
@@ -671,18 +671,18 @@ textarea {
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-4);
 }
 
 /* platform/client's Toggle (class "toggle"), drawn by platform.css. Feasts' own .toggle (the
    editor's on-list checkbox) and its rule for every input would otherwise restyle it. */
 .groceries-toggles .toggle {
   justify-content: space-between;
-  gap: 1rem;
+  gap: var(--space-4);
   min-height: var(--tap);
-  padding: 0.25rem 0;
+  padding: var(--space-1) 0;
   border-bottom: 1px solid var(--line);
-  font-size: 1.0625rem;
+  font-size: var(--type-md);
   font-weight: 400;
   color: inherit;
   flex: initial;
@@ -702,8 +702,8 @@ textarea {
 }
 
 .groceries-on {
-  margin: 0.25rem 0;
-  font-size: 1.05rem;
+  margin: var(--space-1) 0;
+  font-size: var(--type-md);
 }
 
 .groceries-on a {
@@ -715,11 +715,11 @@ textarea {
 .groceries-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
+  gap: var(--space-1) 1.25rem;
 }
 
 .small {
-  font-size: 0.85rem;
+  font-size: var(--type-sm);
 }
 
 /* Install and update banners ------------------------------------------ */
@@ -727,7 +727,7 @@ textarea {
 .banner {
   max-width: 40rem;
   margin: 0 auto;
-  padding: 0.6rem 1rem;
+  padding: var(--space-2) var(--space-4);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -736,7 +736,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 
@@ -745,19 +745,19 @@ textarea {
   bottom: 0;
   border-bottom: 0;
   border-top: 1px solid var(--line);
-  padding-bottom: calc(0.6rem + var(--safe-bottom));
+  padding-bottom: calc(var(--space-2) + var(--safe-bottom));
 }
 
 .install-row {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: var(--space-2);
 }
 
 .install-row span {
   flex: 1;
   min-width: 0;
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
 }
 
 .install-row .close {
@@ -771,7 +771,7 @@ textarea {
 .claims {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: var(--space-2);
 }
 
 .claims h2 {
@@ -779,17 +779,17 @@ textarea {
 }
 
 .claim-step {
-  padding: 0.6rem;
+  padding: var(--space-2);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-md);
 }
 
 .claim-text {
   display: flex;
-  gap: 0.5rem;
-  margin: 0 0 0.5rem;
-  font-size: 0.9rem;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-sm);
 }
 
 .claim-number {
@@ -800,7 +800,7 @@ textarea {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
   font-weight: 700;
-  font-size: 0.78rem;
+  font-size: var(--type-xs);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -809,18 +809,18 @@ textarea {
 .claim-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: var(--space-1);
 }
 
 .chip-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: var(--space-1);
   min-height: 36px;
-  padding: 0.25rem 0.6rem;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 0.85rem;
+  border-radius: var(--corner-pill);
+  font-size: var(--type-sm);
   color: var(--muted);
   cursor: pointer;
 }
@@ -847,7 +847,7 @@ textarea {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  padding: var(--safe-top) 1rem calc(0.75rem + var(--safe-bottom));
+  padding: var(--safe-top) var(--space-4) calc(var(--space-3) + var(--safe-bottom));
   overscroll-behavior: contain;
 }
 
@@ -855,8 +855,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.4rem 0;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
   flex: none;
 }
 
@@ -870,7 +870,7 @@ textarea {
   max-width: 40rem;
   width: 100%;
   margin: 0 auto;
-  padding: 0.5rem 0;
+  padding: var(--space-2) 0;
 }
 
 /* Short slides sit in the middle; a long one starts at the top and scrolls.
@@ -891,7 +891,7 @@ textarea {
 }
 
 .cook-slide .button {
-  font-size: 1rem;
+  font-size: var(--type-md);
 }
 
 /* Big enough to read at arm's length with wet hands. */
@@ -923,16 +923,16 @@ textarea {
 .cook-text {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--space-1);
   margin-left: auto;
 }
 
 .cook-text button {
   min-width: 2.75rem;
   min-height: 2.75rem;
-  padding: 0 0.6rem;
+  padding: 0 var(--space-2);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--corner-pill);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -940,11 +940,11 @@ textarea {
 }
 
 .cook-text .text-step {
-  font-size: 0.85rem;
+  font-size: var(--type-sm);
 }
 
 .cook-text .text-step.big {
-  font-size: 1.15rem;
+  font-size: var(--type-lg);
 }
 
 .cook-text .text-fit[aria-pressed='true'] {
@@ -971,7 +971,7 @@ textarea {
 @media (orientation: landscape) and (min-width: 50rem) and (min-height: 30rem) {
   .cook-slide {
     max-width: 75rem;
-    padding: 1rem 1.5rem;
+    padding: var(--space-4) var(--space-5);
   }
 
   .cook-card.with-uses {
@@ -1006,7 +1006,7 @@ textarea {
 
   .cook-nav .button {
     min-height: 3.5rem;
-    font-size: 1.15rem;
+    font-size: var(--type-lg);
   }
 }
 
@@ -1015,7 +1015,7 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 /* Back and Next the same size, the count centered between them. */
@@ -1023,9 +1023,9 @@ textarea {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-4);
   flex: none;
-  padding-top: 0.6rem;
+  padding-top: var(--space-2);
 }
 
 .cook-nav .button {
@@ -1035,7 +1035,7 @@ textarea {
 
 .cook-dots {
   color: var(--muted);
-  font-size: 0.95rem;
+  font-size: var(--type-md);
   font-variant-numeric: tabular-nums;
   text-align: center;
   min-width: 3.5rem;
@@ -1051,8 +1051,8 @@ textarea {
 
 .claim-chips .chip-toggle {
   font-weight: 400;
-  font-size: 0.82rem;
-  gap: 0.35rem;
+  font-size: var(--type-sm);
+  gap: var(--space-1);
 }
 
 /* Install page ----------------------------------------------------------- */
@@ -1060,8 +1060,8 @@ textarea {
 .install-page {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding-top: calc(var(--safe-top) + 2rem);
+  gap: var(--space-4);
+  padding-top: calc(var(--safe-top) + var(--space-6));
 }
 
 .install-page h1 {
@@ -1080,7 +1080,7 @@ textarea {
 .segmented {
   display: flex;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--corner-pill);
   padding: 3px;
   background: var(--surface);
 }
@@ -1101,16 +1101,16 @@ textarea {
 
 .install-steps {
   margin: 0;
-  padding-left: 1.4rem;
+  padding-left: var(--space-5);
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
-  font-size: 1.05rem;
+  gap: var(--space-4);
+  font-size: var(--type-md);
 }
 
 div.install-steps {
   padding-left: 0;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .install-steps li::marker {
@@ -1121,7 +1121,7 @@ div.install-steps {
 .button.big {
   width: 100%;
   min-height: 56px;
-  font-size: 1.1rem;
+  font-size: var(--type-lg);
   flex: none;
 }
 
@@ -1135,39 +1135,39 @@ div.install-steps {
 .install-done {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem;
+  gap: var(--space-3);
+  padding: var(--space-3);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-md);
   background: var(--surface);
 }
 
 .install-done img {
   flex: none;
-  border-radius: 11px;
+  border-radius: var(--corner-md);
 }
 
 /* Offline notice ----------------------------------------------------------- */
 
 .offline-note {
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: 10px;
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner-sm);
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
 }
 
 .wordmark img {
-  margin-right: 0.5rem;
-  border-radius: 7px;
+  margin-right: var(--space-2);
+  border-radius: var(--corner-sm);
 }
 
 .bar-links {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 /* Account menu ------------------------------------------------------------ */
@@ -1184,11 +1184,11 @@ div.install-steps {
   width: min(17rem, calc(100vw - 2rem));
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.9rem;
+  gap: var(--space-2);
+  padding: var(--space-4);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--corner-md);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
 }
 
@@ -1198,7 +1198,7 @@ div.install-steps {
 
 .account-label {
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
 }
 
 .bar-links .link {
@@ -1209,7 +1209,7 @@ div.install-steps {
 /* The cooking bar wraps onto its own row under the header. */
 .bar {
   flex-wrap: wrap;
-  row-gap: 0.4rem;
+  row-gap: var(--space-2);
 }
 
 /* Cooking now -------------------------------------------------------------- */
@@ -1218,20 +1218,20 @@ div.install-steps {
   flex-basis: 100%;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .cooking-label {
   flex: none;
-  font-size: 0.8rem;
+  font-size: var(--type-sm);
   font-weight: 600;
   color: var(--muted);
 }
 
 .cooking-bar ul {
   display: flex;
-  gap: 0.4rem;
+  gap: var(--space-2);
   margin: 0;
   padding: 0 0 2px;
   list-style: none;
@@ -1244,7 +1244,7 @@ div.install-steps {
   display: flex;
   align-items: center;
   max-width: 14rem;
-  border-radius: 999px;
+  border-radius: var(--corner-pill);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
 }
@@ -1254,10 +1254,10 @@ div.install-steps {
   display: block;
   min-width: 0;
   line-height: 36px;
-  padding: 0 0.4rem 0 0.8rem;
+  padding: 0 var(--space-2) 0 var(--space-3);
   color: inherit;
   text-decoration: none;
-  font-size: 0.9rem;
+  font-size: var(--type-sm);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -1272,11 +1272,11 @@ div.install-steps {
   border: 0;
   background: none;
   color: inherit;
-  font-size: 0.8rem;
+  font-size: var(--type-sm);
 }
 
 .cook-bar .cooking-chip a {
-  padding-right: 0.8rem;
+  padding-right: var(--space-3);
 }
 
 .cooking-chip[aria-current='page'] {
@@ -1286,7 +1286,7 @@ div.install-steps {
 
 .cook-bar {
   flex-wrap: wrap;
-  row-gap: 0.4rem;
+  row-gap: var(--space-2);
 }
 
 /* In cook mode the dishes get their own row under Close and the step count. */
@@ -1298,7 +1298,7 @@ div.install-steps {
 
 .search {
   width: 100%;
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-3);
 }
 
 .search input {
@@ -1320,8 +1320,8 @@ div.install-steps {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
-  padding: 0.35rem;
+  gap: var(--space-1);
+  padding: var(--space-1);
   background: var(--surface, var(--bg));
   font-weight: 700;
   color: var(--accent);
@@ -1329,7 +1329,7 @@ div.install-steps {
 }
 
 .pdf-name {
-  font-size: 0.65rem;
+  font-size: var(--type-xs);
   font-weight: 400;
   color: var(--muted, inherit);
   overflow-wrap: anywhere;
@@ -1342,7 +1342,7 @@ div.install-steps {
   flex-basis: 100%;
   order: 4;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--type-sm);
   text-align: center;
 }
 
@@ -1361,7 +1361,7 @@ div.install-steps {
 
 /* platform/client's "Update app": only there while a new release is waiting. */
 .bar-links .update-app {
-  font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
-  background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 0.3rem 0.8rem;
+  font: inherit; font-size: var(--type-sm); font-weight: 600; cursor: pointer;
+  background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--corner-pill); padding: var(--space-1) var(--space-3);
 }
 .bar-links .update-app:disabled { opacity: 0.5; cursor: default; }

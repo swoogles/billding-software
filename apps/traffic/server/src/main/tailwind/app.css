@@ -33,10 +33,10 @@
   width: 100%;
   max-width: 900px;
   margin: 0 auto;
-  padding: 8px 12px 24px;
+  padding: var(--space-2) var(--space-3) var(--space-5);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   color: var(--ink);
 }
@@ -45,14 +45,14 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .controls button {
   font: inherit;
-  font-size: 15px;
+  font-size: var(--type-md);
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--edge);
   border-radius: 22px;
   background: var(--paper);
@@ -88,18 +88,18 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px 28px;
+  gap: var(--space-2) 28px;
 }
 
 .controls .reading {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .controls .reading .name {
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--type-sm);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -107,7 +107,7 @@
 .controls .reading .value {
   /* Tabular figures so a counter that is climbing every frame doesn't wobble sideways. */
   font-variant-numeric: tabular-nums;
-  font-size: 22px;
+  font-size: var(--type-xl);
   font-weight: 600;
   color: var(--live);
 }
@@ -116,13 +116,13 @@
 .controls .readout {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 0 16px;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
 }
 
 .controls .readout .name {
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--type-sm);
 }
 
 .controls .readout .value {
@@ -143,16 +143,16 @@
 .dial {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--live);
-  border-radius: 14px;
+  border-radius: var(--corner-md);
   background: var(--paper);
 }
 
 .dial .name {
   color: var(--quiet);
-  font-size: 13px;
+  font-size: var(--type-sm);
   white-space: nowrap;
 }
 
@@ -174,16 +174,16 @@
 .scene-picker {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 6px;
-  padding: 8px;
+  gap: var(--space-1);
+  padding: var(--space-2);
   border: 1px solid var(--edge);
-  border-radius: 14px;
+  border-radius: var(--corner-md);
   background: var(--paper);
 }
 
 .scene-picker .scene {
   text-align: left;
-  border-radius: 10px;
+  border-radius: var(--corner-sm);
 }
 
 .scene-picker .scene.current {
@@ -207,21 +207,21 @@
 
 @media (max-width: 420px) {
   .controls button {
-    font-size: 14px;
-    padding: 0 11px;
+    font-size: var(--type-sm);
+    padding: 0 var(--space-3);
   }
 
   .controls .readout {
-    padding: 0 12px;
-    gap: 6px;
+    padding: 0 var(--space-3);
+    gap: var(--space-1);
   }
 
   .controls .tally {
-    gap: 6px 18px;
+    gap: var(--space-1) var(--space-4);
   }
 
   .controls .reading .value {
-    font-size: 19px;
+    font-size: var(--type-lg);
   }
 }
 

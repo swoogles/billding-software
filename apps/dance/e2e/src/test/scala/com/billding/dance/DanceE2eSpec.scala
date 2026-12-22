@@ -45,6 +45,7 @@ object DanceE2eSpec extends ZIOSpecDefault:
               val asked = fetches(page)
               page.navigate(s"$base/?piece=${Butte.Disco}#music")
               page.locator(".music-play").waitFor()
+              Chromium.shot(page, "practice.png")
               page.waitForTimeout(300)
               val first = asked.get
               page.reload()

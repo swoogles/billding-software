@@ -14,27 +14,27 @@
 /* The rest of the page's look is platform/pwa's /platform.css. */
 main { max-width: 34rem; }
 
-.daily { font-size: 0.85rem; margin: 0 0 0.5rem; }
+.daily { font-size: var(--type-sm); margin: 0 0 var(--space-2); }
 
 .days { list-style: none; margin: 0; padding: 0; }
-.week { margin: 1.1rem 0 0.35rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.day { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 0.35rem; }
+.week { margin: var(--space-4) 0 var(--space-1); font-size: var(--type-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.day { background: var(--surface); border: 1px solid var(--line); border-radius: var(--corner-md); margin-bottom: var(--space-1); }
 .day.today { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
-.day > button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 4.6rem 1fr auto; gap: 0.5rem;
-  align-items: baseline; padding: 0.65rem 0.75rem; cursor: pointer; }
-.day > button:focus-visible { outline: 2px solid var(--accent); border-radius: 12px; }
+.day > button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 4.6rem 1fr auto; gap: var(--space-2);
+  align-items: baseline; padding: var(--space-3) var(--space-3); cursor: pointer; }
+.day > button:focus-visible { outline: 2px solid var(--accent); border-radius: var(--corner-md); }
 .when { font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; }
-.tag { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); }
+.tag { font-size: var(--type-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); }
 .food { min-width: 0; }
-.veg { font-size: 0.75rem; font-weight: 800; color: var(--veg); border: 1.5px solid var(--veg); border-radius: 6px; padding: 0 0.3rem; }
-.more { padding: 0 0.75rem 0.65rem 5.85rem; font-size: 0.88rem; color: var(--muted); }
-.off { margin: 0.9rem 0; padding: 0.55rem 0.75rem; border-radius: 12px; border: 1px dashed var(--line); color: var(--muted); font-size: 0.92rem; }
+.veg { font-size: var(--type-xs); font-weight: 800; color: var(--veg); border: 1.5px solid var(--veg); border-radius: var(--corner-sm); padding: 0 var(--space-1); }
+.more { padding: 0 var(--space-3) var(--space-3) 5.85rem; font-size: var(--type-sm); color: var(--muted); }
+.off { margin: var(--space-4) 0; padding: var(--space-2) var(--space-3); border-radius: var(--corner-md); border: 1px dashed var(--line); color: var(--muted); font-size: var(--type-sm); }
 
-.banner { background: var(--soft); border: 1px solid var(--soft-line); border-radius: 14px; padding: 0.85rem; margin: 0.5rem 0 1rem; }
-.banner p { margin: 0.35rem 0 0.7rem; font-size: 0.92rem; }
+.banner { background: var(--soft); border: 1px solid var(--soft-line); border-radius: var(--corner-md); padding: var(--space-3); margin: var(--space-2) 0 var(--space-4); }
+.banner p { margin: var(--space-1) 0 var(--space-3); font-size: var(--type-sm); }
 
-.add { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.add label { font-weight: 700; display: block; margin-bottom: 0.4rem; }
-.done { margin-top: 0.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0.75rem; }
-.done ul { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.88rem; color: var(--muted); }
-.sources { margin-top: 1.25rem; font-size: 0.85rem; }
+.add { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.add label { font-weight: 700; display: block; margin-bottom: var(--space-2); }
+.done { margin-top: var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--corner-md); padding: var(--space-3); }
+.done ul { margin: var(--space-2) 0; padding-left: 1.2rem; font-size: var(--type-sm); color: var(--muted); }
+.sources { margin-top: 1.25rem; font-size: var(--type-sm); }

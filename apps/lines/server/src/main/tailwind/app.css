@@ -14,31 +14,31 @@
 @media (prefers-color-scheme: dark) { :root { --accent: #b9adff; --on-accent: #17132d; --mine: #221d3d; } }
 main { max-width: 42rem; }
 
-.plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.5rem; }
+.plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--space-2); }
 .card.play { display: block; text-decoration: none; color: inherit; font-weight: 600; margin: 0; }
-.card.mine { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.card.mine { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
 .add { margin-top: 1.25rem; }
 
-.controls { padding: 0.25rem 0 0.5rem; border-bottom: 1px solid var(--line); }
+.controls { padding: var(--space-1) 0 var(--space-2); border-bottom: 1px solid var(--line); }
 /* While the other parts are being read: Stop and "Said it" stay in reach at the bottom. */
-.runbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center; gap: 0.5rem;
-  padding: 0.6rem 1rem calc(0.6rem + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
-.controls .field { margin-top: 0.25rem; }
-.views { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0; }
-.range { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.range-pick { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; color: var(--muted); flex: 1 1 12rem; }
-.range-pick select { min-height: 36px; padding: 0.2rem 0.5rem; }
-.controls .actions { margin: 0.5rem 0 0; }
+.runbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.controls .field { margin-top: var(--space-1); }
+.views { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0; }
+.range { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.range-pick { display: flex; align-items: center; gap: var(--space-1); font-size: var(--type-sm); color: var(--muted); flex: 1 1 12rem; }
+.range-pick select { min-height: 36px; padding: var(--space-1) var(--space-2); }
+.controls .actions { margin: var(--space-2) 0 0; }
 
 .script { padding-bottom: 5rem; }
-.act { font-size: 1rem; margin-top: 2rem; }
-.scene { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+.act { font-size: var(--type-md); margin-top: var(--space-6); }
+.scene { font-size: var(--type-md); margin: var(--space-5) 0 var(--space-2); }
 .direction { font-style: italic; color: var(--muted); }
-.speech { margin: 0.6rem 0; padding: 0.3rem 0.6rem; border-radius: 10px; scroll-margin: 12rem; }
+.speech { margin: var(--space-2) 0; padding: var(--space-1) var(--space-2); border-radius: var(--corner-sm); scroll-margin: 12rem; }
 .speech.mine { background: var(--mine); border-left: 4px solid var(--accent); }
 .speech.current { outline: 2px solid var(--accent); }
-.speaker { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; color: var(--muted); }
-.line { font-family: ui-serif, Georgia, serif; font-size: 1.05rem; line-height: 1.55; }
+.speaker { font-size: var(--type-xs); font-weight: 700; letter-spacing: 0.05em; color: var(--muted); }
+.line { font-family: ui-serif, Georgia, serif; font-size: var(--type-md); line-height: 1.55; }
 
 /* A hidden word keeps its width (the transparent text) and shows only its hint. */
 .word.masked { cursor: pointer; }
@@ -50,8 +50,8 @@ main { max-width: 42rem; }
 .page-foot { max-width: 42rem; padding-bottom: calc(5rem + var(--safe-bottom)); }
 
 /* « ‹ › » for your own lines, always in reach at the bottom. */
-.linenav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; justify-content: center; align-items: center; gap: 0.4rem;
-  padding: 0.5rem 0.75rem calc(0.5rem + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
-.linenav .button { min-width: 3rem; font-size: 1.2rem; padding: 0 0.7rem; }
-.linenav .position { min-width: 6.5rem; text-align: center; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.linenav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; justify-content: center; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--safe-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.linenav .button { min-width: 3rem; font-size: var(--type-lg); padding: 0 var(--space-3); }
+.linenav .position { min-width: 6.5rem; text-align: center; font-size: var(--type-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .speech.focus { box-shadow: 0 0 0 3px var(--accent); }

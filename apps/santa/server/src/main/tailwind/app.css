@@ -13,36 +13,36 @@
 :root { --bg: #fbf7f2; --accent: #9b2335; --on-accent: #ffffff; }
 @media (prefers-color-scheme: dark) { :root { --bg: #15110f; --accent: #f08a8a; --on-accent: #2a0b0e; } }
 
-.exchange { margin-bottom: 1.5rem; }
-.recipient-name { font-size: 1.15rem; }
-.label { font-weight: 700; margin: 0.6rem 0 0.25rem; }
-.wishes { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.75rem; }
-.my-wishes { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
-.my-wishes p { margin: 0 0 0.4rem; font-size: 0.9rem; }
-.start { margin-top: 2rem; }
-textarea.members { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
+.exchange { margin-bottom: var(--space-5); }
+.recipient-name { font-size: var(--type-lg); }
+.label { font-weight: 700; margin: var(--space-2) 0 var(--space-1); }
+.wishes { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: var(--corner-sm); padding: var(--space-2) var(--space-3); }
+.my-wishes { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.my-wishes p { margin: 0 0 var(--space-2); font-size: var(--type-sm); }
+.start { margin-top: var(--space-6); }
+textarea.members { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--type-sm); }
 .letter { white-space: pre-wrap; font: 0.9rem/1.45 ui-serif, Georgia, serif; background: var(--bg); border: 1px solid var(--line);
-  border-radius: 10px; padding: 0.75rem; max-height: 22rem; overflow: auto; }
+  border-radius: var(--corner-sm); padding: var(--space-3); max-height: 22rem; overflow: auto; }
 .pairs { padding-left: 1.2rem; }
 .people { list-style: none; padding: 0; margin: 0; }
 .person { display: block; }
-.person-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem; }
-.wish-for { margin-top: 0.5rem; }
-.marks { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.real-draw { border-color: var(--accent); margin-top: 1rem; }
-.never-pairs { list-style: none; padding: 0; margin: 0 0 0.5rem; }
-.never-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.person-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.wish-for { margin-top: var(--space-2); }
+.marks { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.real-draw { border-color: var(--accent); margin-top: var(--space-4); }
+.never-pairs { list-style: none; padding: 0; margin: 0 0 var(--space-2); }
+.never-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .never-add select { width: auto; flex: 1 1 8rem; }
 
 /* The year's season: on until Christmas Day, then kept as it was. */
-.season { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.6rem 0.8rem; margin: 0 0 0.75rem;
-  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 0.92rem; }
+.season { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-3); margin: 0 0 var(--space-3);
+  border-radius: var(--corner-md); border: 1px solid var(--line); background: var(--surface); font-size: var(--type-sm); }
 .season.live { border-color: var(--accent); }
 .season .pill { margin-left: auto; }
 .season-dates { flex-basis: 100%; order: 3; color: var(--muted); }
-details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; margin: 0.75rem 0; }
+details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; margin: var(--space-3) 0; }
 .change-email input { flex: 2 1 12rem; width: auto; }
-.never-pairs .card { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.never-pairs .card { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
 .board { margin-top: 1.25rem; }
-.board h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+.board h3 { margin: 0 0 var(--space-1); font-size: var(--type-md); }
 .wishes a { overflow-wrap: anywhere; }

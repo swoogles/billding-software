@@ -9,29 +9,29 @@
   :root:where(:not([data-theme='light'])) { --accent: #bdbdbd; }
 }
 
-.row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 .row input[type=text], .row select { flex: 1; min-width: 8rem; }
 textarea { width: 100%; box-sizing: border-box; }
 
 /* The previews: the display's own pixels, scaled to fit, framed like the device. */
-.screens { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
-.screen h3 { margin: 0.5rem 0 0.25rem; }
+.screens { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+.screen h3 { margin: var(--space-2) 0 var(--space-1); }
 .preview {
   width: 100%; height: auto; aspect-ratio: 5 / 3; display: block;
   image-rendering: pixelated; background: #fff;
-  border: 6px solid #2b2b2b; border-radius: 6px; box-sizing: border-box;
+  border: 6px solid #2b2b2b; border-radius: var(--corner-sm); box-sizing: border-box;
 }
 
 .pinned { border-left: 4px solid var(--accent); }
 .devices { list-style: none; padding: 0; }
-.devices li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
+.devices li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; }
 
 .slots { list-style: none; padding: 0; }
-.slot { padding: 0.75rem 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
-.slot-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-.slot .hours { margin: 0.4rem 0; }
+.slot { padding: var(--space-3) 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.slot-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.slot .hours { margin: var(--space-2) 0; }
 .slot .hours select { flex: 0 1 auto; min-width: 0; }
-.days { display: flex; gap: 0.3rem; }
+.days { display: flex; gap: var(--space-1); }
 .day {
   width: 2.2rem; height: 2.2rem; border-radius: 50%; font: inherit; font-weight: 600;
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent); background: transparent; color: inherit;
@@ -39,7 +39,7 @@ textarea { width: 100%; box-sizing: border-box; }
 .day.on { background: var(--accent); color: var(--accent-contrast, #fff); border-color: var(--accent); }
 
 /* The shared form styles make selects full width; the hours sit on one line. */
-.slot .hours { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.5rem; }
+.slot .hours { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); }
 .slot .hours select { width: auto; flex: 1 1 0; min-width: 0; margin: 0; }
-.order { display: flex; gap: 0.25rem; }
-.order .text-button { font-size: 1.25rem; min-width: 2.5rem; min-height: 2.5rem; }
+.order { display: flex; gap: var(--space-1); }
+.order .text-button { font-size: var(--type-xl); min-width: 2.5rem; min-height: 2.5rem; }
