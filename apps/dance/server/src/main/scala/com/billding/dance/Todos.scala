@@ -47,9 +47,7 @@ object Todos:
     def editor(stage: String, r: Request)(f: (String, Set[String]) => Task[Response]) = leaders.only(stage, r, "to-dos")(f)
 
     def checked(id: String, form: TodoForm) =
-      Todo.from(id, form) match
-        case Right(t)       => ZIO.succeed(t)
-        case Left(problems) => refuse(Status.BadRequest, problems.mkString("; ").capitalize)
+      ZIO.fromEither(Todo.from(id, form)).catchAll(invalid(_))
 
     /** The to-do's piece must be one they lead (one for everyone takes every piece). */
     def theirs(id: String, leads: Set[String]) =

@@ -1,5 +1,6 @@
 package com.billding.trmnl
 
+import com.billding.platform.text.*
 import com.billding.platform.client.*
 import com.raquo.laminar.api.L.{*, given}
 import org.scalajs.dom
@@ -194,7 +195,7 @@ object Main:
       c.message.map(m =>
         Card(
           p(if m.text.nonEmpty then s"“${m.text}”" else "A photo", if m.photo && m.text.nonEmpty then " with a photo" else ""),
-          Text.muted(s"from ${m.by.takeWhile(_ != '@')}"),
+          Text.muted(s"from ${EmailAddress.firstName(m.by)}"),
           Actions(Button("Clear it", onClick --> (_ => Http.delete[Lineup]("/api/message").foreach(changed)))),
         )
       ).getOrElse(emptyNode),

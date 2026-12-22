@@ -125,9 +125,7 @@ object StagePlans:
         editing("dance-blocking-start", r, piece) { me =>
           for
             b <- body[Blocking](r, MaxBytes)
-            _ <- Blocking.problems(b) match
-                   case Nil => ZIO.unit
-                   case ps  => refuse(Status.BadRequest, s"Those formations can't be saved: ${ps.mkString("; ")}.")
+            _ <- noProblems(Blocking.problems(b), "Those formations can't be saved")
             _ <- plans.putBlocking(piece, b, me)
           yield ()
         }
@@ -137,9 +135,7 @@ object StagePlans:
           for
             b <- section(piece, cue)
             s <- body[SectionSpots](r, MaxBytes)
-            _ <- Blocking.sectionProblems(b, s) match
-                   case Nil => ZIO.unit
-                   case ps  => refuse(Status.BadRequest, s"That formation can't be saved: ${ps.mkString("; ")}.")
+            _ <- noProblems(Blocking.sectionProblems(b, s), "That formation can't be saved")
             _ <- plans.putSection(piece, cue, Some(s), me)
           yield ()
         }
@@ -150,9 +146,7 @@ object StagePlans:
           for
             b     <- plans.blocking(piece).someOrElseZIO(refuse(Status.Conflict, "Start this piece's formations first."))
             names <- body[Map[String, String]](r, MaxBytes)
-            _     <- Blocking.nameProblems(b, names) match
-                       case Nil => ZIO.unit
-                       case ps  => refuse(Status.BadRequest, s"Those names can't be saved: ${ps.mkString("; ")}.")
+            _     <- noProblems(Blocking.nameProblems(b, names), "Those names can't be saved")
             _     <- plans.putNames(piece, Blocking.tidyNames(b, names), me)
           yield ()
         }

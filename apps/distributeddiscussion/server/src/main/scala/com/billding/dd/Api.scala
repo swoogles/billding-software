@@ -40,7 +40,7 @@ object Api:
       case Some(email) =>
         ZIO.serviceWithZIO[ParticipantRepo](repo =>
           repo.findByEmail(email).someOrElseZIO(
-            repo.findOrCreate(email, SignedInUser.githubLogin(request).getOrElse(email.takeWhile(_ != '@')))
+            repo.findOrCreate(email, SignedInUser.githubLogin(request).getOrElse(EmailAddress.firstName(email)))
           )
         )
 

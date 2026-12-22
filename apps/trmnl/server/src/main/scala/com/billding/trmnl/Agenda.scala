@@ -1,5 +1,6 @@
 package com.billding.trmnl
 
+import com.billding.platform.text.*
 import com.billding.platform.hosting.PublicWeb
 import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.model.{Component, Period, Property}
@@ -70,7 +71,7 @@ object Agenda:
     def label(d: LocalDate) =
       if d == today then "Today"
       else if d == today.plusDays(1) then "Tomorrow"
-      else d.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
+      else Dates.weekday(d)
     def time(t: ZonedDateTime) =
       val h = t.getHour % 12 match { case 0 => 12; case h => h }
       val m = if t.getMinute == 0 then "" else f":${t.getMinute}%02d"

@@ -52,9 +52,7 @@ object CueSheets:
             _     <- Leaders.need(leads, Some(piece), "cues")
             in    <- body[CueSheet](r, 64 * 1024)
             clean  = CueSheet.clean(in)
-            _     <- CueSheet.problems(clean) match
-                       case Nil => ZIO.unit
-                       case ps  => refuse(Status.BadRequest, ps.take(3).mkString("; ").capitalize)
+            _     <- noProblems(CueSheet.problems(clean))
             _     <- sheets.put(piece, clean, me)
             song  <- songs.info(piece)
           yield ok(MusicSheet(piece, clean, canEdit = true, song))

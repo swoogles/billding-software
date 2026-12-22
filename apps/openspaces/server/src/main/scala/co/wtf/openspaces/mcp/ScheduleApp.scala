@@ -1,5 +1,6 @@
 package co.wtf.openspaces.mcp
 
+import com.billding.platform.text.*
 import com.billding.platform.hosting.AppView
 import co.wtf.openspaces.{Person, RoomSlot, ScheduleSnapshot}
 import co.wtf.openspaces.activities.ActivityService
@@ -11,7 +12,6 @@ import neotype.unwrap
 import zio.*
 import zio.json.*
 
-import java.time.format.DateTimeFormatter
 
 /** The schedule as an MCP Apps view (SEP-1865), for hosts that render views (Claude, ChatGPT).
   *
@@ -127,8 +127,6 @@ object ScheduleApp:
       talks       <- ZIO.serviceWithZIO[LightningTalkService](_.snapshot)
     yield ScheduleSnapshot(you, discussions, activities, talks)
 
-  private val dayFormat = DateTimeFormatter.ofPattern("EEEE MMM d")
-  private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
 
   /** The schedule as compact Markdown: scheduled topics by day, time and room, then activities. */
   def fallback(s: ScheduleSnapshot, base: String): McpAppsFallbackText =
@@ -141,10 +139,10 @@ object ScheduleApp:
           }
         }
       }
-      s"## ${day.date.format(dayFormat)}\n" + (if lines.isEmpty then "- Nothing scheduled yet" else lines.mkString("\n"))
+      s"## ${Dates.weekday(day.date)}\n" + (if lines.isEmpty then "- Nothing scheduled yet" else lines.mkString("\n"))
     }
     val activities = s.activities.sortBy(_.eventTime.toString).map { a =>
-      s"- ${a.eventTime.format(dayFormat)} ${a.eventTime.format(timeFormat)}: ${a.descriptionText} (${a.members.size} going)"
+      s"- ${Dates.weekday(a.eventTime)} ${Dates.time(a.eventTime)}: ${a.descriptionText} (${a.members.size} going)"
     }
     val unscheduled = s.discussions.count(_.roomSlot.isEmpty)
     val text =

@@ -19,7 +19,8 @@ object TextSpec extends ZIOSpecDefault:
     },
     test("email addresses by shape") {
       assertTrue(EmailAddress.looksValid(" ana@example.com "), !EmailAddress.looksValid("ana@example"), !EmailAddress.looksValid("a b@example.com"),
-        !EmailAddress.looksValid("a@x.com,b@x.com"))
+        !EmailAddress.looksValid("a@x.com,b@x.com"),
+        EmailAddress.firstName("jane.doe@example.com") == "Jane", EmailAddress.firstName("ana+x@example.com") == "Ana", EmailAddress.firstName("@example.com") == "@example.com")
     },
     test("HTML is escaped, in text and attributes") {
       assertTrue(Html.escape("""<a href="x">Tom & 'Jo'</a>""") == "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jo&#39;&lt;/a&gt;")
@@ -30,6 +31,8 @@ object TextSpec extends ZIOSpecDefault:
         Phrase.and(Nil) == "", Phrase.and(List("milk")) == "milk", Phrase.and(List("milk", "eggs")) == "milk and eggs",
         Phrase.and(Vector("milk", "eggs", "bread")) == "milk, eggs and bread",
         Phrase.dotted("2 lb", "", "Produce") == "2 lb · Produce",
+        Phrase.problems(List("choose a piece", "too long")) == "Choose a piece; too long",
+        Phrase.problems(List("a", "b", "c", "d"), "That can't be saved") == "That can't be saved: a; b; c.",
       )
     },
     test("minutes and seconds") {

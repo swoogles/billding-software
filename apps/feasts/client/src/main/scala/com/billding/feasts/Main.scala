@@ -1,6 +1,6 @@
 package com.billding.feasts
 
-import com.billding.platform.text.{Links, Phrase}
+import com.billding.platform.text.{EmailAddress, Links, Phrase}
 import com.billding.cookbook.Ingredients
 import com.billding.platform.client.{AppBar, Cached, FullScreen, Http, Online, Page, Pwa, Router, Share}
 import com.raquo.laminar.api.L.{*, given}
@@ -331,8 +331,8 @@ object Main:
                 r.notes.filter(_.nonEmpty).fold(emptyNode)(n => div(h2("Notes"), p(cls := "notes", n))),
                 p(
                   cls := "muted byline",
-                  s"Added by ${r.createdBy.takeWhile(_ != '@')}",
-                  if r.updatedBy != r.createdBy then s", last edited by ${r.updatedBy.takeWhile(_ != '@')}" else "",
+                  s"Added by ${EmailAddress.firstName(r.createdBy)}",
+                  if r.updatedBy != r.createdBy then s", last edited by ${EmailAddress.firstName(r.updatedBy)}" else "",
                 ),
                 recipeActions(r),
               )

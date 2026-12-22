@@ -71,7 +71,7 @@ object StagePlan:
       "That isn't a numbered formations file. Upload piece.flat.numbered.json from dance-formations.")
       .flatMap(p => problems(p) match
         case Nil => Right(p)
-        case ps  => Left(s"That file can't be used: ${ps.mkString("; ")}."))
+        case ps  => Left(Phrase.problems(ps, "That file can't be used")))
 
 final case class StageSize(half_width: Double, half_depth: Double, wing: Double = 0) derives JsonCodec
 

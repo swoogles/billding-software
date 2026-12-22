@@ -40,6 +40,13 @@ object Search:
 
 /** Whether text is shaped like an email address (it may still not exist). */
 object EmailAddress:
+  /** A first name from an email address: "jane.doe@…" is "Jane". The address itself if there's no
+    * name in it.
+    */
+  def firstName(email: String): String =
+    val first = email.takeWhile(_ != '@').split("[._+-]").headOption.getOrElse("").filter(_.isLetterOrDigit)
+    if first.isEmpty then email else first.capitalize
+
   private val Shape = "[^@\\s,]+@[^@\\s,]+\\.[^@\\s,]+".r
 
   def looksValid(s: String): Boolean = Shape.matches(s.trim)

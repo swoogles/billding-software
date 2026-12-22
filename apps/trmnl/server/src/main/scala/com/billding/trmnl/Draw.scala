@@ -1,5 +1,6 @@
 package com.billding.trmnl
 
+import com.billding.platform.text.*
 import java.awt.{Color, Font, Graphics2D, RenderingHints}
 import java.awt.image.BufferedImage
 import java.io.{ByteArrayInputStream, ByteArrayOutputStream}
@@ -265,7 +266,7 @@ object Draw:
     val y2 = dance.show.fold(y) { (title, days) =>
       g.setFont(font(44, bold = true)); str(g, days.toString, x, y + 42)
       val dw = g.getFontMetrics.stringWidth(days.toString)
-      val below = text(g, s"${if days == 1 then "day" else "days"} to $title", x + dw + 10, y + 14, w - dw - 10, 20, maxLines = 2)
+      val below = text(g, s"${Phrase.plural(days.toInt, "day")} to $title", x + dw + 10, y + 14, w - dw - 10, 20, maxLines = 2)
       math.max(y + 54, below + 6)
     }
     dance.next.foreach((title, when, place) => text(g, s"Next: $title, $when · $place", x, y2, w, if w < 300 then 18 else 19, bottom = bottom))

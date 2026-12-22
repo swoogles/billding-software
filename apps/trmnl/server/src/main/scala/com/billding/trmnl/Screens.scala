@@ -1,5 +1,6 @@
 package com.billding.trmnl
 
+import com.billding.platform.text.*
 import com.billding.cbbus.CbBusTools
 import com.billding.dance.{Butte, Kind}
 import com.billding.feasts.FeastsApp
@@ -8,7 +9,6 @@ import com.billding.sayings.SayingsApp
 import com.billding.school.SchoolApp
 import zio.*
 
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.{LocalDate, OffsetDateTime, ZoneId, ZonedDateTime}
 import java.util.Locale
@@ -66,8 +66,6 @@ final class Screens(store: TrmnlStore, publicUrl: String):
 
   private def now: UIO[ZonedDateTime] = Clock.instant.map(_.atZone(Zone))
 
-  private def dateLine(t: ZonedDateTime) = t.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US))
-
   private[trmnl] def clock(minuteOfDay: Int): String =
     val h = (minuteOfDay / 60) % 24
     f"${if h % 12 == 0 then 12 else h % 12}:${minuteOfDay % 60}%02d ${if h < 12 then "AM" else "PM"}"
@@ -104,8 +102,7 @@ final class Screens(store: TrmnlStore, publicUrl: String):
     val ahead = Butte.events.filter(e => OffsetDateTime.parse(e.start).toInstant.isAfter(t.toInstant)).sortBy(e => OffsetDateTime.parse(e.start).toInstant)
     val next = ahead.headOption.map { e =>
       val start = OffsetDateTime.parse(e.start).atZoneSameInstant(Zone)
-      val when = if e.allDay then start.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.US))
-                 else start.format(DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US))
+      val when = if e.allDay then Dates.day(start) else s"${Dates.day(start)}, ${Dates.time(start)}"
       (e.title, when, e.place.name)
     }
     val show = ahead.find(_.kind == Kind.Show).map { e =>
@@ -146,7 +143,7 @@ final class Screens(store: TrmnlStore, publicUrl: String):
   /** A saying and a recipe take turns; if one has nothing, the other shows. */
   def fun: UIO[Content.Fun] =
     val saying = quietly("saying")(SayingsApp.founding.get(Patience).flatMap(_.fold(ZIO.none)(identity)).map(_.map { e =>
-      Content.Fun.Saying(e.text, e.authorName.takeWhile(_ != ' '), e.createdAt.atZone(Zone).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)))
+      Content.Fun.Saying(e.text, e.authorName.takeWhile(_ != ' '), Dates.month(e.createdAt.atZone(Zone)))
     }))
     val recipe = quietly("recipe")(FeastsApp.recipes.get(Patience).flatMap(_.fold(ZIO.none)(_.all.flatMap(all =>
       Random.shuffle(all).map(_.headOption.map(r => Content.Fun.Recipe(r.title, r.ingredients.map(i =>
@@ -162,7 +159,7 @@ final class Screens(store: TrmnlStore, publicUrl: String):
     */
   def render(screen: Screen, config: Lineup, size: Option[(Int, Int)] = None): UIO[Array[Byte]] =
     now.flatMap { t =>
-      val date = dateLine(t)
+      val date = Dates.full(t)
       val drawn: UIO[() => java.awt.image.BufferedImage] = screen match
         case Screen.Glance =>
           (lunch(t) <&> groceries <&> calendar(t)).map((l, g, cal) => () => Draw.glance(Content.Glance(date, l, bus(config, t), dance(t), g, cal)))

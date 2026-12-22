@@ -132,7 +132,7 @@ object ApiSpec extends ZIOSpecDefault:
         refused.status == Status.Forbidden,
         created.status == Status.Ok,
         field(me, "canCreate").contains(Json.Bool(false)),
-        str(me, "displayName") == "ann",
+        str(me, "displayName") == "Ann",
       )
     },
     test("an invite link adds whoever opens it, and keeps working for the next person") {

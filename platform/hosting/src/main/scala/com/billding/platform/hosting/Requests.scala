@@ -1,5 +1,6 @@
 package com.billding.platform.hosting
 
+import com.billding.platform.text.Phrase
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -86,6 +87,14 @@ object Requests:
   /** The value, or a 400 with the reason it isn't valid: what a pure parse found, for the API. */
   def valid[A](parsed: Either[String, A]): IO[Refused, A] =
     ZIO.fromEither(parsed).catchAll(refuse(Status.BadRequest, _))
+
+  /** A 400 saying everything a check found wrong (`Phrase.problems`). */
+  def invalid(problems: Seq[String], lead: String = ""): IO[Refused, Nothing] =
+    refuse(Status.BadRequest, Phrase.problems(problems, lead))
+
+  /** Goes on when the check found nothing wrong; [[invalid]] otherwise. */
+  def noProblems(problems: Seq[String], lead: String = ""): IO[Refused, Unit] =
+    invalid(problems, lead).unless(problems.isEmpty).unit
 
   /** An id from the path; a 404 ("No such <what>.") if it isn't one. */
   def pathId(raw: String, what: String = "thing"): IO[Refused, UUID] =

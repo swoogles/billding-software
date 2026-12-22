@@ -132,11 +132,11 @@ final class ListStore(ds: DataSource):
     val sources = parts.flatMap(_.recipeTitle).distinct
     val recipes = parts.flatMap(p => p.recipeId.zip(p.recipeTitle)).distinctBy(_._1).map(RecipeRef(_, _))
     val adders  = (i.addedBy :: parts.filter(_.source == "manual").flatMap(_.addedBy)).distinct
-    val others  = adders.filterNot(_.equalsIgnoreCase(me)).map(People.firstName)
+    val others  = adders.filterNot(_.equalsIgnoreCase(me)).map(EmailAddress.firstName)
     // Under its "Aisle N" heading during a trip the aisle goes without saying.
     val where   = aisle.filter(_ => aisleInDetail).map(n => s"Aisle $n").toList
     val detail  = Phrase.dotted(amount :: where ++ sources ++ others*)
-    Row(i.id, i.name, amount, detail, sources, People.firstName(i.addedBy), i.note, i.section, i.checked, recipes, aisle, ask)
+    Row(i.id, i.name, amount, detail, sources, EmailAddress.firstName(i.addedBy), i.note, i.section, i.checked, recipes, aisle, ask)
 
   /** The store of the list's latest finished trip that had one. */
   private def lastStore(listId: String)(using DbCon): Option[String] =
@@ -585,7 +585,7 @@ object ListStore:
 
     /** `id, store, started_by, started_at` of `trips`. */
     final case class TripRow(id: String, store: Option[String], startedBy: String, startedAt: Instant) derives DbCodec:
-      def trip: Trip = Trip(id, store, People.firstName(startedBy), startedAt.toString)
+      def trip: Trip = Trip(id, store, EmailAddress.firstName(startedBy), startedAt.toString)
 
     val Items = SqlLiteral("items")
     val Parts = SqlLiteral("parts")
@@ -612,9 +612,3 @@ object ListStore:
           case Some((who, what)) => (who, plain(what))
           case None              => (lastFor, plain(clean))
       case _ => ("", plain(clean))
-
-/** How people are named on a row: the first part of their email, capitalized ("Ana"). */
-object People:
-  def firstName(email: String): String =
-    val local = email.takeWhile(_ != '@').split("[._+-]").headOption.getOrElse("").filter(_.isLetterOrDigit)
-    if local.isEmpty then email else local.head.toUpper +: local.tail

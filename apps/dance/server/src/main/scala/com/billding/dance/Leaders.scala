@@ -85,9 +85,7 @@ object Leaders:
       }
 
     def checked(form: LeaderForm) =
-      PieceLeader.problems(form) match
-        case Nil => ZIO.succeed(PieceLeader(form.piece, Emails.canonical(form.email)))
-        case ps  => refuse(Status.BadRequest, ps.mkString("; ").capitalize)
+      noProblems(PieceLeader.problems(form)).as(PieceLeader(form.piece, Emails.canonical(form.email)))
 
     def board = leaders.all.zipWith(leaders.people)(LeaderBoard(_, _)).map(ok(_))
 

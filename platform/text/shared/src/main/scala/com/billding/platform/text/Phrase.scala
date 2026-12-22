@@ -15,6 +15,13 @@ object Phrase:
     case Seq(one) => one
     case _        => parts.init.mkString(", ") + " and " + parts.last
 
+  /** What's wrong, as one line for the person who sent it (the first three, if there are more):
+    * "Choose a piece; that's too long", or with `lead`, "That file can't be used: it has no dancers."
+    */
+  def problems(found: Seq[String], lead: String = ""): String =
+    val said = found.take(3).mkString("; ")
+    if lead.isEmpty then said.capitalize else s"$lead: $said."
+
   /** The parts that say something, with a dot between: "2 lb · Produce". */
   def dotted(parts: String*): String = parts.filter(_.nonEmpty).mkString(" · ")
 

@@ -432,4 +432,4 @@ object Api:
   /** A first name from an email: "jane.doe@…" is "Jane", "bill@…" is "Bill". */
   def nameFrom(email: String): String =
     if Set("billfrasure@gmail.com", "bill@billdingsoftware.com")(com.billding.platform.hosting.Emails.canonical(email)) then "Bill"
-    else email.takeWhile(c => c != '@' && c != '.' && c != '+').capitalize
+    else EmailAddress.firstName(email)

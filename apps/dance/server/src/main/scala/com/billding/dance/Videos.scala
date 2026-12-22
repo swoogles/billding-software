@@ -169,10 +169,7 @@ object Videos:
 
     def bucket = storage.fold(refuse(Status.ServiceUnavailable, "Video storage isn't set up here."))(ZIO.succeed(_))
 
-    def checked(piece: String, title: String) =
-      Video.problems(piece, title) match
-        case Nil      => ZIO.unit
-        case problems => refuse(Status.BadRequest, problems.mkString("; ").capitalize)
+    def checked(piece: String, title: String) = noProblems(Video.problems(piece, title))
 
     /** The video's piece must be one they lead; a video that isn't there is a 404. */
     def theirs(id: String, leads: Set[String]) =

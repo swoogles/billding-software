@@ -68,9 +68,7 @@ object UserDocs:
       for
         who   <- me(request)
         in    <- body[A](request, maxBytes)
-        clean <- check(in) match
-                   case Right(a)       => ZIO.succeed(a)
-                   case Left(problems) => refuse(Status.BadRequest, problems.take(3).mkString("; "))
+        clean <- ZIO.fromEither(check(in)).catchAll(invalid(_))
         _     <- docs.put(who, clean.toJson)
       yield ok(clean)
 
