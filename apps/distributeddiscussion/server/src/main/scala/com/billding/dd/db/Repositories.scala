@@ -2,22 +2,10 @@ package com.billding.dd.db
 
 import zio.*
 import com.augustnagro.magnum.*
+import com.billding.platform.db.Pg.given
 import java.util.UUID
-import java.time.{Instant, OffsetDateTime, ZoneOffset}
-import java.sql.Timestamp
+import java.time.Instant
 import javax.sql.DataSource
-
-// Custom DbCodec for Instant (Postgres timestamptz)
-given DbCodec[Instant] = DbCodec[OffsetDateTime].biMap(
-  odt => odt.toInstant,
-  instant => instant.atOffset(ZoneOffset.UTC),
-)
-
-// Handle Option[Instant] properly (nullable timestamptz)
-given DbCodec[Option[Instant]] = DbCodec[Option[OffsetDateTime]].biMap(
-  opt => opt.map(_.toInstant),
-  opt => opt.map(_.atOffset(ZoneOffset.UTC)),
-)
 
 // DB entity classes (match table structure)
 case class ParticipantRow(
