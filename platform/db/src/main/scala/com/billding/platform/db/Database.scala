@@ -28,7 +28,7 @@ object DbSettings:
     * variable and never include its value, which holds a password.
     */
   def fromEnv(env: Map[String, String]): Either[String, DbSettings] =
-    env.get("DATABASE_URL").flatMap(_.nonBlank) match
+    env.setting("DATABASE_URL") match
       case Some(url) => parseDatabaseUrl(url).left.map(reason => s"DATABASE_URL: $reason")
       case None =>
         Right(DbSettings(

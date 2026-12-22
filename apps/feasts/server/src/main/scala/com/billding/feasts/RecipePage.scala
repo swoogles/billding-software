@@ -1,5 +1,7 @@
 package com.billding.feasts
 
+import com.billding.platform.hosting.PublicWeb.Problem
+import com.billding.platform.hosting.PublicWeb
 import com.billding.platform.text.*
 import org.jsoup.Jsoup
 import org.jsoup.nodes.{Document, TextNode}
@@ -8,13 +10,13 @@ import zio.json.*
 import zio.json.ast.Json
 
 import java.io.ByteArrayInputStream
-import java.net.{InetAddress, URI}
-import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+import java.net.URI
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
-/** A problem worth telling the person about, with what to do instead. */
-/** `upstream` is what the site itself did (for the log, not the person). */
+/** A problem worth telling the person about, with what to do instead. `upstream` is what the site
+  * itself did (for the log, not the person).
+  */
 final case class PageError(status: Int, message: String, upstream: String = "") extends Exception(message, null, false, false)
 
 /** A fetched recipe page, boiled down to what the LLM needs to read. "structured" is the site's own
@@ -42,97 +44,48 @@ object RecipePage:
 
   private val MaxHtml      = 5_000_000
   private val MaxText      = 60_000
-  private val MaxRedirects = 5
   private val FetchTimeout = 12.seconds
   // Sites serve their normal page to a normal phone browser.
   private val UserAgent =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+  private val Headers =
+    Map("User-Agent" -> UserAgent, "Accept" -> "text/html,application/xhtml+xml", "Accept-Language" -> "en-US,en;q=0.9")
 
-  private lazy val http = HttpClient.newBuilder()
-    .followRedirects(HttpClient.Redirect.NEVER) // each hop is checked below
-    .connectTimeout(java.time.Duration.ofSeconds(8))
-    .build()
+  private def bareHost(uri: URI) = PublicWeb.host(uri)
 
-  /** A public web address, or why not. Family links are to recipe sites, so anything local or
-    * bare-IP is refused, and so is a name that resolves to a private address: the server can't be
-    * pointed at its own network.
-    */
-  def checkLink(raw: String): IO[PageError, URI] =
-    for
-      uri  <- ZIO.attempt(URI(raw.trim)).filterOrFail(u => u.getHost != null)(())
-                .orElseFail(PageError(400, "That doesn't look like a web address. Copy the whole link and try again."))
-      _    <- ZIO.fail(PageError(400, "Only web links (http or https) can be imported."))
-                .unless(Set("http", "https").contains(Option(uri.getScheme).map(_.toLowerCase).getOrElse("")))
-      host  = uri.getHost.toLowerCase.stripSuffix(".")
-      local = host == "localhost" || List(".localhost", ".internal", ".local").exists(host.endsWith) || !host.contains('.') ||
-                host.matches("""^[\d.]+$""") || host.startsWith("[") || host.contains(':')
-      _    <- ZIO.fail(PageError(400, "That link does not point to a public website.")).when(local)
-      ips  <- ZIO.attemptBlocking(InetAddress.getAllByName(host).toList)
-                .orElseFail(PageError(422, s"Could not find $host. Check the link is complete and try again."))
-      _    <- ZIO.fail(PageError(400, "That link does not point to a public website.")).when(ips.exists(isPrivate))
-    yield uri
+  private val orScreenshots = s"${Screenshots.head.toLower}${Screenshots.tail}"
 
-  private def isPrivate(ip: InetAddress): Boolean =
-    val b = ip.getAddress
-    ip.isLoopbackAddress || ip.isSiteLocalAddress || ip.isLinkLocalAddress || ip.isAnyLocalAddress || ip.isMulticastAddress ||
-    (b.length == 16 && (b(0) & 0xfe) == 0xfc) ||                         // IPv6 unique local, including Fly's private network
-    (b.length == 4 && (b(0) & 0xff) == 100 && (b(1) & 0xc0) == 64) ||    // carrier-grade NAT
-    (b.length == 4 && (b(0) & 0xff) == 0)
-
-  private def bareHost(uri: URI) = uri.getHost.toLowerCase.stripPrefix("www.")
-
-  private def get(uri: URI): IO[PageError, HttpResponse[java.io.InputStream]] =
-    val request = HttpRequest.newBuilder(uri)
-      .timeout(java.time.Duration.ofMillis(FetchTimeout.toMillis))
-      .header("User-Agent", UserAgent)
-      .header("Accept", "text/html,application/xhtml+xml")
-      .header("Accept-Language", "en-US,en;q=0.9")
-      .GET().build()
-    ZIO.attemptBlockingInterrupt(http.send(request, HttpResponse.BodyHandlers.ofInputStream()))
-      .timeoutFail(PageError(504, s"${bareHost(uri)} took too long to respond. Try again, or ${Screenshots.head.toLower}${Screenshots.tail}"))(FetchTimeout + 2.seconds)
-      .mapError {
-        case p: PageError => p
-        case _: java.net.http.HttpTimeoutException =>
-          PageError(504, s"${bareHost(uri)} took too long to respond. Try again, or ${Screenshots.head.toLower}${Screenshots.tail}")
-        case _ => PageError(422, s"Could not open ${bareHost(uri)}. Check the link is complete and try again.")
-      }
-
-  /** Follows redirects one hop at a time, checking every address on the way. */
-  private def fetch(uri: URI, hops: Int = 0): IO[PageError, (URI, HttpResponse[java.io.InputStream])] =
-    get(uri).flatMap { response =>
-      val status   = response.statusCode()
-      val location = response.headers().firstValue("location").toScala
-      if Set(301, 302, 303, 307, 308).contains(status) && location.isDefined then
-        response.body().close()
-        if hops >= MaxRedirects then ZIO.fail(PageError(422, s"${bareHost(uri)} kept redirecting. $Screenshots"))
-        else
-          ZIO.attempt(uri.resolve(location.get)).orElseFail(PageError(422, s"${bareHost(uri)} sent a broken redirect. $Screenshots"))
-            .flatMap(next => checkLink(next.toString)).flatMap(fetch(_, hops + 1))
-      else ZIO.succeed((uri, response))
-    }
-
-  extension [A](o: java.util.Optional[A]) private def toScala: Option[A] = if o.isPresent then Some(o.get) else None
+  /** What to tell the person when the page can't be fetched. */
+  private def told(problem: Problem): PageError = problem match
+    case Problem.NotALink               => PageError(400, "That doesn't look like a web address. Copy the whole link and try again.")
+    case Problem.NotWeb                 => PageError(400, "Only web links (http or https) can be imported.")
+    case Problem.NotPublic              => PageError(400, "That link does not point to a public website.")
+    case Problem.NoSuchSite(host)       => PageError(422, s"Could not find $host. Check the link is complete and try again.")
+    case Problem.TookTooLong(host)      => PageError(504, s"$host took too long to respond. Try again, or $orScreenshots")
+    case Problem.Unreachable(host)      => PageError(422, s"Could not open $host. Check the link is complete and try again.")
+    case Problem.TooManyRedirects(host) => PageError(422, s"$host kept redirecting. $Screenshots")
+    case Problem.BrokenRedirect(host)   => PageError(422, s"$host sent a broken redirect. $Screenshots")
 
   def load(raw: String): IO[PageError, RecipePageText] =
     for
-      start          <- checkLink(raw)
+      start          <- PublicWeb.check(raw).mapError(told)
       host            = bareHost(start)
-      fetched        <- fetch(start)
-      (finalUri, res) = fetched
-      status          = res.statusCode()
+      res            <- PublicWeb.get(start.toString, Headers, FetchTimeout).mapError(told)
+      finalUri        = res.uri
+      status          = res.status
       finalHost       = bareHost(finalUri)
       finalPath       = Option(finalUri.getPath).getOrElse("")
       upstream        = s"HTTP $status from $finalHost$finalPath${if finalHost != host then s" (redirected from $host)" else ""}"
-      fail            = (s: Int, m: String) => ZIO.attempt(res.body().close()).ignore *> ZIO.fail(PageError(s, m, upstream))
+      fail            = (s: Int, m: String) => res.close *> ZIO.fail(PageError(s, m, upstream))
       _              <- fail(422, s"$host says that page does not exist. Check the link and try again.").when(status == 404 || status == 410)
       _              <- fail(422, signIn(host)).when(status == 401 || status == 402)
       _              <- fail(422,
                           if isNyt(host) then nytVerdict(host, finalPath, refused = true)
                           else s"$host would not let the app read this page; some sites block anything that is not a person's browser. $Screenshots"
                         ).when(status == 403 || status == 429)
-      _              <- fail(502, s"$host had a problem showing that page (error $status). Try again later, or ${Screenshots.head.toLower}${Screenshots.tail}")
+      _              <- fail(502, s"$host had a problem showing that page (error $status). Try again later, or $orScreenshots")
                           .when(status < 200 || status >= 300)
-      contentType     = res.headers().firstValue("content-type").toScala.getOrElse("")
+      contentType     = res.header("content-type").getOrElse("")
       _              <- fail(422, "That link is not a web page (it might be a PDF or image). Use Import from photos for those.")
                           .when(contentType.nonEmpty && !"(?i)html|xml".r.findFirstIn(contentType).isDefined)
       // Redirected to a login page rather than the recipe.
@@ -140,7 +93,7 @@ object RecipePage:
                           """^(myaccount|accounts|login|auth)\.""".r.findFirstIn(finalHost).isDefined ||
                             """(?i)/(login|signin|sign-in|subscribe)\b""".r.findFirstIn(finalPath).isDefined
                         )
-      bytes          <- ZIO.attemptBlocking { val in = res.body(); try in.readNBytes(MaxHtml) finally in.close() }
+      bytes          <- res.read(MaxHtml)
                           .orElseFail(PageError(502, s"Could not read the page from $host. Try again."))
       charset         = """(?i)charset=([^;\s]+)""".r.findFirstMatchIn(contentType).map(_.group(1).replace("\"", ""))
       doc            <- ZIO.attempt(Jsoup.parse(ByteArrayInputStream(bytes), charset.orNull, finalUri.toString))

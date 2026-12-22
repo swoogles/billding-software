@@ -1,12 +1,12 @@
 package com.billding.trmnl
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import com.billding.platform.db.{Pg, Sql}
 import com.billding.platform.db.Pg.given
 import zio.*
 import zio.json.*
 
-import java.security.SecureRandom
 import java.time.Instant
 import javax.sql.DataSource
 
@@ -176,8 +176,7 @@ object TrmnlStore:
     "mac, api_key, friendly_id, model, firmware, claimed_by, last_seen_at, battery_volts, wifi_rssi, showing, battery_percent, charging, width, height"
   )
 
-  private val random = SecureRandom()
   // No 0/O or 1/I, so a code read off the screen types back right.
   private val Letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-  def code(n: Int): String = (1 to n).map(_ => Letters.charAt(random.nextInt(Letters.length))).mkString
+  def code(n: Int): String = Secret.code(n, Letters)

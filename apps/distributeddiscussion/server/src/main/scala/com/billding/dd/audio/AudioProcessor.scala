@@ -1,9 +1,9 @@
 package com.billding.dd.audio
 
+import com.billding.platform.hosting.Command
 import zio.*
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path}
 import java.util.UUID
-import scala.sys.process.*
 
 /**
  * Audio processing service using FFmpeg.
@@ -22,10 +22,6 @@ trait AudioProcessor:
   
   /** Get duration of an audio file in seconds */
   def getDuration(path: Path): Task[Double]
-
-/** ffmpeg or ffprobe exited with an error. `stderrTail` is its last lines of output. */
-final case class FfmpegFailed(exitCode: Int, command: String, stderrTail: String)
-    extends RuntimeException(s"exit code $exitCode from $command\n$stderrTail")
 
 case class ProcessingResult(
   outputPath: Path,
@@ -128,8 +124,8 @@ class AudioProcessorLive(config: AudioProcessorConfig) extends AudioProcessor:
       yield outputPath
 
   def getDuration(path: Path): Task[Double] =
-    run(config.ffprobePath, "-v", "error", "-show_entries", "format=duration",
-      "-of", "default=noprint_wrappers=1:nokey=1", path.toString)
+    Command.text(List(config.ffprobePath, "-v", "error", "-show_entries", "format=duration",
+      "-of", "default=noprint_wrappers=1:nokey=1", path.toString))
       .map(_.trim.toDoubleOption.getOrElse(0.0))
 
   private def buildFilterChain(): String =
@@ -168,20 +164,4 @@ class AudioProcessorLive(config: AudioProcessorConfig) extends AudioProcessor:
     )
     filters.mkString(",")
 
-  private def runFfmpeg(args: String*): Task[Unit] = run(config.ffmpegPath, args*).unit
-
-  /** Runs an ffmpeg tool and returns its stdout. On failure, the error carries the last lines it
-    * wrote to stderr, where ffmpeg and ffprobe explain themselves.
-    */
-  private def run(tool: String, args: String*): Task[String] =
-    ZIO.attemptBlocking {
-      val cmd    = tool +: args
-      val stdout = new StringBuilder
-      val stderr = scala.collection.mutable.Queue.empty[String]
-      val exitCode = cmd.!(ProcessLogger(
-        line => stdout.append(line).append('\n'),
-        line => { stderr.enqueue(line); if stderr.size > 20 then stderr.dequeue() },
-      ))
-      if exitCode != 0 then throw FfmpegFailed(exitCode, cmd.mkString(" "), stderr.mkString("\n"))
-      stdout.toString
-    }
+  private def runFfmpeg(args: String*): Task[Unit] = Command.run(config.ffmpegPath :: args.toList, timeout = 30.minutes)

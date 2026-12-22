@@ -1,13 +1,12 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
+import com.billding.platform.push.Vault
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import zio.*
 import java.nio.charset.StandardCharsets.UTF_8
-import java.security.SecureRandom
 import java.util.Base64
-import javax.crypto.{Cipher, Mac}
-import javax.crypto.spec.{GCMParameterSpec, SecretKeySpec}
 import javax.sql.DataSource
 
 /** One organizer, three independent calendars. Store the publisher refresh token encrypted;
@@ -17,23 +16,10 @@ private[dance] final class GooglePublisher(ds: DataSource, google: GoogleCalenda
   private val db = Sql(ds, "dance")
   private val feeds = List(Set(Butte.Uprising), Set(Butte.Disco), Set(Butte.Uprising, Butte.Disco))
     .flatMap(CalendarFeed.forPieces)
-  private val key =
-    val mac = Mac.getInstance("HmacSHA256")
-    mac.init(SecretKeySpec(secret.getBytes(UTF_8), "HmacSHA256"))
-    SecretKeySpec(mac.doFinal("dance/google-publisher/v1".getBytes(UTF_8)), "AES")
-
-  private def cipher(mode: Int, iv: Array[Byte]): Cipher =
-    val c = Cipher.getInstance("AES/GCM/NoPadding")
-    c.init(mode, key, GCMParameterSpec(128, iv))
-    c
-
-  private def encrypt(token: String): String =
-    val iv = new SecureRandom().generateSeed(12)
-    Base64.getEncoder.encodeToString(iv ++ cipher(Cipher.ENCRYPT_MODE, iv).doFinal(token.getBytes(UTF_8)))
-
-  private def decrypt(value: String): String =
-    val bytes = Base64.getDecoder.decode(value)
-    String(cipher(Cipher.DECRYPT_MODE, bytes.take(12)).doFinal(bytes.drop(12)), UTF_8)
+  // The empty label: tokens saved before this used Vault were sealed without one, and must still open.
+  private val vault = Vault(Hash.hmac(secret.getBytes(UTF_8), "dance/google-publisher/v1"))
+  private[dance] def encrypt(token: String): String = Base64.getEncoder.encodeToString(vault.seal("", token.getBytes(UTF_8)))
+  private[dance] def decrypt(value: String): String = String(vault.open("", Base64.getDecoder.decode(value)), UTF_8)
 
   def read: Task[Map[String, String]] = db.connect("google-status") {
     sql"SELECT name, value FROM google_calendars".query[(String, String)].run().toMap

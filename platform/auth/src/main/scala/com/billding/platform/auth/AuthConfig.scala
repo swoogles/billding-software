@@ -41,10 +41,9 @@ object AuthConfig:
     * Returns every problem at once, each naming its variable, never its value.
     */
   def fromEnv(env: Map[String, String], hostIsLocal: Boolean): Either[List[String], AuthConfig] =
-    def value(name: String) = env.get(name).flatMap(_.nonBlank)
 
     val key: Either[String, Array[Byte]] =
-      value("AUTH_SIGNING_KEY") match
+      env.setting("AUTH_SIGNING_KEY") match
         case None => Left("AUTH_SIGNING_KEY is not set (make one with: openssl rand -base64 32)")
         case Some(raw) =>
           scala.util.Try(Base64.getDecoder.decode(raw)).toOption match
@@ -53,14 +52,14 @@ object AuthConfig:
             case Some(bytes)                  => Right(bytes)
 
     def client(provider: String): Either[String, Option[OAuthClient]] =
-      (value(s"AUTH_${provider}_CLIENT_ID"), value(s"AUTH_${provider}_CLIENT_SECRET")) match
+      (env.setting(s"AUTH_${provider}_CLIENT_ID"), env.setting(s"AUTH_${provider}_CLIENT_SECRET")) match
         case (Some(id), Some(secret)) => Right(Some(OAuthClient(id, secret)))
         case (None, None)             => Right(None)
         case (Some(_), None)          => Left(s"AUTH_${provider}_CLIENT_ID is set but AUTH_${provider}_CLIENT_SECRET is not")
         case (None, Some(_))          => Left(s"AUTH_${provider}_CLIENT_SECRET is set but AUTH_${provider}_CLIENT_ID is not")
 
     val devLogin: Either[String, Boolean] =
-      value("AUTH_DEV_LOGIN").map(_.toLowerCase) match
+      env.setting("AUTH_DEV_LOGIN").map(_.toLowerCase) match
         case None | Some("false")          => Right(false)
         case Some("true") if hostIsLocal   => Right(true)
         case Some("true")                  => Left("AUTH_DEV_LOGIN=true is only allowed when BASE_DOMAIN is localhost")
@@ -68,7 +67,7 @@ object AuthConfig:
 
     val smtp = SmtpSettings.fromEnv(env)
 
-    val admins = value("AUTH_ADMIN_EMAILS").toList.flatMap(_.split(',')).map(Grant.normalizeEmail).filter(_.nonEmpty).toSet
+    val admins = env.setting("AUTH_ADMIN_EMAILS").toList.flatMap(_.split(',')).map(Grant.normalizeEmail).filter(_.nonEmpty).toSet
     val google = client("GOOGLE")
     val github = client("GITHUB")
 

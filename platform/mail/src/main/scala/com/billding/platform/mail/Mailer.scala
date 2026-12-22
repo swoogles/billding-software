@@ -33,23 +33,22 @@ object SmtpSettings:
     * never its value.
     */
   def fromEnv(env: Map[String, String]): Either[String, Option[SmtpSettings]] =
-    def value(name: String) = env.get(name).flatMap(_.nonBlank)
-    (value("AUTH_SMTP_USER"), value("AUTH_SMTP_PASSWORD")) match
+    (env.setting("AUTH_SMTP_USER"), env.setting("AUTH_SMTP_PASSWORD")) match
       case (None, None)    => Right(None)
       case (Some(_), None) => Left("AUTH_SMTP_USER is set but AUTH_SMTP_PASSWORD is not")
       case (None, Some(_)) => Left("AUTH_SMTP_PASSWORD is set but AUTH_SMTP_USER is not")
       case (Some(user), Some(password)) =>
-        value("AUTH_SMTP_PORT").fold(Right(465))(raw => raw.toIntOption.filter(p => p > 0 && p < 65536).toRight(
+        env.setting("AUTH_SMTP_PORT").fold(Right(465))(raw => raw.toIntOption.filter(p => p > 0 && p < 65536).toRight(
           s"AUTH_SMTP_PORT must be a port number (got ${raw.length} chars)"
         )).map(port =>
           Some(SmtpSettings(
-            host = value("AUTH_SMTP_HOST").getOrElse("smtp.gmail.com"),
+            host = env.setting("AUTH_SMTP_HOST").getOrElse("smtp.gmail.com"),
             port = port,
             user = user,
             // Google shows app passwords in groups of four ("abcd efgh ..."); the spaces aren't part of it.
             password = password.replace(" ", ""),
-            from = value("AUTH_EMAIL_FROM").getOrElse(user),
-            fromName = value("AUTH_EMAIL_FROM_NAME").getOrElse("Billding Software"),
+            from = env.setting("AUTH_EMAIL_FROM").getOrElse(user),
+            fromName = env.setting("AUTH_EMAIL_FROM_NAME").getOrElse("Billding Software"),
           ))
         )
 

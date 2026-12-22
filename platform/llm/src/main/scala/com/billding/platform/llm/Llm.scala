@@ -168,17 +168,16 @@ object Llm:
     * catalogue couldn't vouch for.
     */
   def fromEnv(env: Map[String, String], tier: Tier = Tier.Cheap, needs: Set[Need] = Set.empty): Either[String, Option[(Llm, Set[Need])]] =
-    def value(name: String) = env.get(name).flatMap(_.nonBlank)
-    val chosen = value("LLM_PROVIDER") match
+    val chosen = env.setting("LLM_PROVIDER") match
       case Some(id) => Providers.find(_.id == id.toLowerCase).toRight(s"LLM_PROVIDER is $id; it can be ${Providers.map(_.id).mkString(" or ")}").map(Some(_))
-      case None     => Right(Providers.find(p => value(p.keyVar).isDefined))
+      case None     => Right(Providers.find(p => env.setting(p.keyVar).isDefined))
     chosen.flatMap {
       case None => Right(None)
       case Some(provider) =>
-        value(provider.keyVar) match
+        env.setting(provider.keyVar) match
           case None => Right(None)
           case Some(key) =>
-            val model = value(tier.envVar).getOrElse(provider.models(tier))
+            val model = env.setting(tier.envVar).getOrElse(provider.models(tier))
             for
               _         <- provider.checkKey(key)
               registry  <- registry

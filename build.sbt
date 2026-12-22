@@ -127,7 +127,7 @@ lazy val santa = Apps.fullStack("santa", serverDependsOn = Seq(platformMail))
 lazy val lines = Apps.fullStack("lines")
 
 // Move the Butte: the show's countdown, schedule, videos and to-dos.
-lazy val dance = Apps.fullStack("dance")
+lazy val dance = Apps.fullStack("dance", serverDependsOn = Seq(platformPush))
 
 // Help: private check-ins, with PDF highlights.
 lazy val help = Apps.fullStack("help", serverDependsOn = Seq(platformPush), serverSettings = Seq(libraryDependencies += Deps.pdfbox))

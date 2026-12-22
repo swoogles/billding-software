@@ -10,8 +10,6 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.{Duration as Timeout, Instant, ZoneOffset}
 import java.time.format.DateTimeFormatter
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /** A private S3-compatible bucket (Tigris on Fly), reached only through presigned URLs (AWS
   * Signature V4, query-string form): browsers upload and download with them directly, and the
@@ -40,10 +38,10 @@ final class ObjectStore(val config: ObjectStore.Config, val prefix: String, cloc
     )
     val canonicalQuery = params.toList.map((k, v) => encode(k) -> encode(v)).sorted.map((k, v) => s"$k=$v").mkString("&")
     val canonical = List(method, path, canonicalQuery, s"host:$host", "", "host", "UNSIGNED-PAYLOAD").mkString("\n")
-    val toSign = List("AWS4-HMAC-SHA256", amzDate, scope, hex(sha256(canonical.getBytes(UTF_8)))).mkString("\n")
+    val toSign = List("AWS4-HMAC-SHA256", amzDate, scope, Hash.hex(Hash.sha256(canonical.getBytes(UTF_8)))).mkString("\n")
     val signingKey = List(date, config.region, "s3", "aws4_request")
-      .foldLeft(("AWS4" + config.secretKey).getBytes(UTF_8))((k, part) => hmac(k, part))
-    s"https://$host$path?$canonicalQuery&X-Amz-Signature=${hex(hmac(signingKey, toSign))}"
+      .foldLeft(("AWS4" + config.secretKey).getBytes(UTF_8))((k, part) => Hash.hmac(k, part))
+    s"https://$host$path?$canonicalQuery&X-Amz-Signature=${Hash.hex(Hash.hmac(signingKey, toSign))}"
 
   /** The object's size, if it's there. */
   def size(key: String): Task[Option[Long]] =
@@ -89,7 +87,7 @@ object ObjectStore:
   /** The bucket `fly storage create` attached to the app, if it did. */
   def fromEnv(env: Map[String, String]): Either[String, Option[Config]] =
     val names = List("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ENDPOINT_URL_S3", "AWS_REGION", "BUCKET_NAME")
-    val values = names.map(n => n -> env.get(n).flatMap(_.nonBlank))
+    val values = names.map(n => n -> env.setting(n))
     values.collect { case (n, None) => n } match
       case missing if missing.size == names.size => Right(None)
       case Nil =>
@@ -104,9 +102,3 @@ object ObjectStore:
   private def encode(s: String): String =
     java.net.URLEncoder.encode(s, UTF_8).replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
 
-  private def sha256(b: Array[Byte]): Array[Byte] = MessageDigest.getInstance("SHA-256").digest(b)
-  private def hmac(key: Array[Byte], data: String): Array[Byte] =
-    val mac = Mac.getInstance("HmacSHA256")
-    mac.init(SecretKeySpec(key, "HmacSHA256"))
-    mac.doFinal(data.getBytes(UTF_8))
-  private def hex(b: Array[Byte]): String = b.map(x => f"${x & 0xff}%02x").mkString

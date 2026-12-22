@@ -1,9 +1,10 @@
 package com.billding.platform.push
 
+import com.billding.platform.text.Hash
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.SecureRandom
 import java.util.Base64
-import javax.crypto.{Cipher, Mac}
+import javax.crypto.Cipher
 import javax.crypto.spec.{GCMParameterSpec, SecretKeySpec}
 import scala.util.Try
 
@@ -41,7 +42,5 @@ object Vault:
     */
   def derived(env: Map[String, String], app: String): Option[Vault] =
     env.get("AUTH_SIGNING_KEY").flatMap(raw => Try(Base64.getDecoder.decode(raw.trim)).toOption).filter(_.length >= 32).map { key =>
-      val mac = Mac.getInstance("HmacSHA256")
-      mac.init(SecretKeySpec(key, "HmacSHA256"))
-      Vault(mac.doFinal(s"billding vault:$app".getBytes(UTF_8)))
+      Vault(Hash.hmac(key, s"billding vault:$app"))
     }

@@ -79,7 +79,7 @@ final class Api(store: TrmnlStore, publicUrl: String, images: Ref[Map[String, (A
       id <- ZIO.succeed(TrmnlStore.code(24))
       at <- Clock.currentTime(java.util.concurrent.TimeUnit.MILLISECONDS)
       _  <- images.update(m => (m + (id -> (bytes, at))).toList.sortBy(-_._2._2).take(KeepImages).toMap)
-      digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).take(8).map("%02x".format(_)).mkString
+      digest = Hash.short(bytes)
     yield (s"$publicUrl/api/image?id=$id", digest)
 
   // ---- The display ------------------------------------------------------------------------

@@ -1,13 +1,11 @@
 package com.billding.dance
 
+import com.billding.platform.pwa.StaticPage
 import com.billding.platform.text.*
 import com.billding.platform.hosting.{AppContext, SignedInUser}
 import com.billding.platform.hosting.Requests.ok
 import zio.*
 import zio.http.*
-import java.nio.charset.StandardCharsets.UTF_8
-import java.security.{MessageDigest, SecureRandom}
-import java.util.Base64
 import javax.sql.DataSource
 
 private[dance] object GoogleSubscriptions:
@@ -16,11 +14,10 @@ private[dance] object GoogleSubscriptions:
   private val disabled: Routes[Any, Response] = Routes(path -> handler(ok(Set.empty[String])))
 
   def start(context: AppContext, ds: DataSource): ZIO[Scope, Throwable, Routes[Any, Response]] =
-    def setting(k: String) = context.env.get(k).flatMap(_.nonBlank)
     val config = for
-      id <- setting("AUTH_GOOGLE_CLIENT_ID")
-      secret <- setting("AUTH_GOOGLE_CLIENT_SECRET")
-      key <- setting("AUTH_SIGNING_KEY")
+      id <- context.env.setting("AUTH_GOOGLE_CLIENT_ID")
+      secret <- context.env.setting("AUTH_GOOGLE_CLIENT_SECRET")
+      key <- context.env.setting("AUTH_SIGNING_KEY")
     yield (GoogleCalendar.Config(id, secret, context.publicUrl), key)
     config match
       case None => ZIO.succeed(disabled)
@@ -43,19 +40,14 @@ private[dance] final class GoogleSubscriptions(google: GoogleCalendar, publisher
 
   private val secure = google.config.origin.startsWith("https://")
   private val cookieName = if secure then "__Host-dance-calendar" else "dance-calendar"
-  private val random = new SecureRandom()
-  private val base64 = Base64.getUrlEncoder.withoutPadding()
-  private def hash(s: String) = base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(s.getBytes(UTF_8)))
+  private def hash(s: String) = Hash.base64Url(Hash.sha256(s))
   private def cookie(value: String): Cookie.Response =
     Cookie.Response(cookieName, value, path = Some(Path.root), maxAge = Some(if value.isEmpty then Duration.Zero else 10.minutes),
       isSecure = secure, isHttpOnly = true, sameSite = Some(Cookie.SameSite.Lax))
 
   private def page(title: String, body: String): Response =
-    val html = s"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-      |<meta name="viewport" content="width=device-width, initial-scale=1">
-      |<title>$title</title><link rel="stylesheet" href="/platform.css"><link rel="stylesheet" href="/app.css"></head>
-      |<body><main><h1>$title</h1>$body<p><a href="/#schedule">Back to Schedule</a></p></main></body></html>""".stripMargin
-    Response(body = Body.fromString(html)).addHeader(Header.Custom("Content-Type", "text/html; charset=utf-8"))
+    StaticPage(DanceApp.title, title, s"""<h1>$title</h1>$body<p><a href="/#schedule">Back to Schedule</a></p>""",
+      head = """<link rel="stylesheet" href="/app.css">""")
       .addHeader(Header.Custom("Content-Security-Policy", "frame-ancestors 'none'"))
 
   private def redirect(url: String) = Response(status = Status.SeeOther, headers = Headers(Header.Custom("Location", url)))
@@ -98,7 +90,7 @@ private[dance] final class GoogleSubscriptions(google: GoogleCalendar, publisher
       permission(action, r, saved) match
         case None => Response.status(Status.Forbidden)
         case Some(scope) =>
-          val verifier = base64.encodeToString(random.generateSeed(32))
+          val verifier = Secret.token(32)
           val state = action + ":" + hash(action + ":" + verifier)
           val query = form("client_id" -> google.config.clientId, "redirect_uri" -> google.config.callback,
             "response_type" -> "code", "state" -> state, "scope" -> scope,

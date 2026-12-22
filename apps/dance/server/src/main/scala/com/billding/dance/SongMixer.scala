@@ -1,12 +1,10 @@
 package com.billding.dance
 
+import com.billding.platform.hosting.Command
 import zio.*
 
-import java.io.ByteArrayOutputStream
 import java.nio.{ByteBuffer, ByteOrder}
-import java.nio.file.{Files, Path}
-import java.util.concurrent.TimeUnit
-import scala.jdk.CollectionConverters.*
+import java.nio.file.Path
 
 /** Turns a phone's rehearsal recording into the video dancers download: its sound lined up with
   * the piece's song (AudioSync) and replaced by the clean song, as a 720p H.264 MP4 that every
@@ -35,7 +33,7 @@ final class SongMixer(ffmpeg: String = "ffmpeg"):
 
   /** Mono at 8 kHz; empty if it has no sound. */
   def samples(file: Path): Task[Array[Float]] =
-    capture(List("-v", "error", "-i", file.toString, "-vn", "-ac", "1", "-ar", Rate.toString, "-f", "f32le", "-")).map { bytes =>
+    Command.bytes(ffmpeg :: List("-v", "error", "-i", file.toString, "-vn", "-ac", "1", "-ar", Rate.toString, "-f", "f32le", "-")).map { bytes =>
       val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
       val out = new Array[Float](buf.remaining())
       buf.get(out)
@@ -43,24 +41,7 @@ final class SongMixer(ffmpeg: String = "ffmpeg"):
     }.orElseSucceed(Array.emptyFloatArray)
 
   private def run(stage: String, args: List[String]): Task[Unit] =
-    ZIO.attemptBlockingInterrupt {
-      val log = Files.createTempFile("ffmpeg", ".log")
-      try
-        val p = ProcessBuilder((ffmpeg :: args).asJava).redirectErrorStream(true).redirectOutput(log.toFile).start()
-        if !p.waitFor(60, TimeUnit.MINUTES) then { p.destroyForcibly(); throw Failed(stage, "took over an hour") }
-        if p.exitValue() != 0 then throw Failed(stage, Files.readString(log).linesIterator.toList.takeRight(3).mkString(" | "))
-      finally Files.deleteIfExists(log): Unit
-    }
-
-  private def capture(args: List[String]): Task[Array[Byte]] =
-    ZIO.attemptBlockingInterrupt {
-      val p = ProcessBuilder((ffmpeg :: args).asJava).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-      val out = ByteArrayOutputStream()
-      p.getInputStream.transferTo(out)
-      if !p.waitFor(10, TimeUnit.MINUTES) then { p.destroyForcibly(); throw Failed("samples", "took too long") }
-      if p.exitValue() != 0 then throw Failed("samples", s"exit ${p.exitValue()}")
-      out.toByteArray
-    }
+    Command.run(ffmpeg :: args, timeout = 60.minutes).mapError(e => Failed(stage, e.detail))
 
 object SongMixer:
   val Rate = 8000

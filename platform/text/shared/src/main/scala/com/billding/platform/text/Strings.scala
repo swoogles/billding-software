@@ -49,3 +49,7 @@ object Html:
   /** Safe as an element's text and inside a quoted attribute. */
   def escape(s: String): String =
     s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+
+extension (env: Map[String, String])
+  /** An environment variable, trimmed; None when it's missing or blank. */
+  def setting(name: String): Option[String] = env.get(name).flatMap(_.nonBlank)

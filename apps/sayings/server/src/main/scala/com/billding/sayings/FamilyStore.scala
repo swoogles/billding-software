@@ -1,14 +1,14 @@
 package com.billding.sayings
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.db.Pg.given
 import com.billding.platform.hosting.Emails
 import zio.*
 
-import java.security.SecureRandom
 import java.time.{Instant, LocalDate}
-import java.util.{Base64, UUID}
+import java.util.UUID
 import javax.sql.DataSource
 
 final case class Kid(id: UUID, name: String, birthDate: Option[LocalDate]) derives DbCodec
@@ -204,9 +204,4 @@ object FamilyStore:
   /** An [[Invite]], from `invites i JOIN families f`. */
   private val InviteColumns = SqlLiteral("i.token, i.kind, i.family_id, f.name, i.created_by, i.expires_at, i.used_at")
 
-  private val random = SecureRandom()
-
-  private def newToken(): String =
-    val bytes = new Array[Byte](18)
-    random.nextBytes(bytes)
-    Base64.getUrlEncoder.withoutPadding.encodeToString(bytes)
+  private def newToken(): String = Secret.token(18)

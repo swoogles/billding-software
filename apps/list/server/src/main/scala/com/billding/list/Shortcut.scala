@@ -1,14 +1,12 @@
 package com.billding.list
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.db.Pg.given
 import zio.*
 
-import java.nio.charset.StandardCharsets.UTF_8
-import java.security.{MessageDigest, SecureRandom}
 import java.time.Instant
-import java.util.Base64
 import javax.sql.DataSource
 import scala.util.matching.Regex
 
@@ -47,21 +45,15 @@ final class ShortcutKeys(ds: DataSource):
     val h = ShortcutKeys.hash(key)
     db.connect("shortcut-find") {
       sql"UPDATE shortcut_keys SET used_at = now() WHERE key_hash = $h RETURNING email, key_hash".returning[(String, String)].run().headOption
-        .collect { case (email, stored) if MessageDigest.isEqual(stored.getBytes(UTF_8), h.getBytes(UTF_8)) => email }
+        .collect { case (email, stored) if Secret.same(stored, h) => email }
     }
 
 object ShortcutKeys:
-  private val random = SecureRandom()
-  private val b64    = Base64.getUrlEncoder.withoutPadding
-
   val Prefix = "list_"
 
-  def newKey(): String =
-    val bytes = new Array[Byte](32)
-    random.nextBytes(bytes)
-    Prefix + b64.encodeToString(bytes)
+  def newKey(): String = Prefix + Secret.token(32)
 
-  def hash(key: String): String = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(key.getBytes(UTF_8)))
+  def hash(key: String): String = Hash.base64Url(Hash.sha256(key))
 
   /** What a key looks like, so anything else is turned away before the database. */
   def wellFormed(key: String): Boolean = key.startsWith(Prefix) && key.length == Prefix.length + 43 && key.drop(Prefix.length).matches("[A-Za-z0-9_-]+")

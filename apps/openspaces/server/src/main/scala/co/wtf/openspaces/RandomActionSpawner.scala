@@ -232,4 +232,4 @@ object RandomActionSpawner:
         scheduleChaosRef <- Ref.make(false)
         hackathonChaosRef <- Ref.make(false)
       yield RandomActionSpawner(service, scheduler, confirmedActionRepo, chaosRef, scheduleChaosRef, hackathonChaosRef,
-        version = env.get("GIT_SHA").flatMap(_.nonBlank).getOrElse("dev"))
+        version = env.setting("GIT_SHA").getOrElse("dev"))

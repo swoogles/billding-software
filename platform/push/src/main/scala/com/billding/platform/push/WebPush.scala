@@ -1,5 +1,6 @@
 package com.billding.platform.push
 
+import com.billding.platform.text.Hash
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import java.net.URI
@@ -9,7 +10,6 @@ import java.security.{KeyFactory, KeyPairGenerator, PrivateKey, Signature}
 import java.security.interfaces.ECPublicKey
 import java.security.spec.{ECGenParameterSpec, PKCS8EncodedKeySpec}
 import java.time.Instant
-import java.util.Base64
 import javax.sql.DataSource
 import scala.util.Try
 import zio.*
@@ -54,7 +54,7 @@ object WebPush:
   /** The subscription no longer exists: forget it. */
   final case class Gone(status: Int) extends Exception(s"Push subscription is gone ($status)")
 
-  private def encode(b: Array[Byte]) = Base64.getUrlEncoder.withoutPadding.encodeToString(b)
+  private def encode(b: Array[Byte]) = Hash.base64Url(b)
   private def quote(s: String) = "\"" + s.flatMap {
     case '"'  => "\\\""
     case '\\' => "\\\\"

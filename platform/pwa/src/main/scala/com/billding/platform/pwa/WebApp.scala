@@ -156,7 +156,7 @@ final case class WebApp(
       digest.update(path.getBytes("UTF-8"))
       digest.update(shellBytes(path).getOrElse(Array.emptyByteArray))
     }
-    digest.digest().take(10).map(b => f"${b & 0xff}%02x").mkString
+    Hash.hex(digest.digest().take(10))
 
   /** A shell file's bytes as served: the page is index.html, the manifest is generated. */
   private def shellBytes(path: String): Option[Array[Byte]] = path match

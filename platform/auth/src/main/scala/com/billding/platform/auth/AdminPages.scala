@@ -1,5 +1,6 @@
 package com.billding.platform.auth
 
+import com.billding.platform.text.*
 import zio.*
 import zio.http.*
 
@@ -227,9 +228,7 @@ object AdminPages:
   final case class PersonView(email: String, methods: Set[String], githubLogin: Option[String], lastSeen: Option[Instant], targets: Set[String])
 
   /** A stable, opaque id for a person's page: the first 16 hex digits of their email's SHA-256. */
-  def personId(email: String): String =
-    java.security.MessageDigest.getInstance("SHA-256")
-      .digest(Grant.normalizeEmail(email).getBytes("UTF-8")).take(8).map(b => f"${b & 0xff}%02x").mkString
+  def personId(email: String): String = Hash.short(Grant.normalizeEmail(email))
 
   def methodLabel(provider: String): String = provider match
     case "google" => "Google"

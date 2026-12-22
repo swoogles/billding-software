@@ -1,11 +1,11 @@
 package com.billding.school
 
+import com.billding.platform.hosting.PublicWeb
 import com.billding.platform.text.*
 import com.billding.platform.llm.{Llm, LlmError, Part, ReadWriter, SchemaOf}
 import zio.*
 
 import java.net.URI
-import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.time.{DayOfWeek, LocalDate, YearMonth}
 import scala.util.Try
 
@@ -32,16 +32,11 @@ final class MenuReader(llm: Llm):
   def fetch(link: String): IO[LlmError, (String, Array[Byte])] =
     for
       uri   <- ZIO.fromEither(checkLink(link)).mapError(LlmError(400, _))
-      res   <- ZIO.attemptBlockingInterrupt(
-                 http.send(
-                   HttpRequest.newBuilder(uri).timeout(java.time.Duration.ofSeconds(20)).header("User-Agent", "BilldingSoftware-School/1").GET().build(),
-                   HttpResponse.BodyHandlers.ofInputStream(),
-                 )
-               ).mapError(_ => LlmError(502, "Could not download that menu. Check the link and try again."))
-      bytes <- ZIO.attemptBlocking { val in = res.body(); try in.readNBytes(MaxPdfBytes + 1) finally in.close() }
-                 .mapError(_ => LlmError(502, "The menu download was cut off. Try again."))
-      _     <- ZIO.fail(LlmError(422, s"The school's site answered ${res.statusCode()} for that link. It may have changed; copy it again from the menu page."))
-                 .unless(res.statusCode() == 200)
+      res   <- PublicWeb.get(uri.toString, Map("User-Agent" -> "BilldingSoftware-School/1"), timeout = 20.seconds, redirects = 0)
+                 .orElseFail(LlmError(502, "Could not download that menu. Check the link and try again."))
+      bytes <- res.read(MaxPdfBytes + 1).orElseFail(LlmError(502, "The menu download was cut off. Try again."))
+      _     <- ZIO.fail(LlmError(422, s"The school's site answered ${res.status} for that link. It may have changed; copy it again from the menu page."))
+                 .unless(res.status == 200)
       _     <- ZIO.fail(LlmError(422, "That file is too big to be a lunch menu.")).when(bytes.length > MaxPdfBytes)
       _     <- ZIO.fail(LlmError(422, "That link isn't a PDF. Use the link to the CBCS menu itself.")).unless(bytes.startsWith("%PDF".getBytes))
     yield (uri.toString, bytes)
@@ -55,11 +50,6 @@ object MenuReader:
   val MenuPage = "https://www.gunnisonschools.net/departments-services/nutrition-services/~resource-collection/186"
 
   private val MaxPdfBytes = 15 * 1024 * 1024
-
-  private lazy val http = HttpClient.newBuilder()
-    .followRedirects(HttpClient.Redirect.NEVER)
-    .connectTimeout(java.time.Duration.ofSeconds(8))
-    .build()
 
   /** Only the district's file host (Finalsite), over https: the server never fetches anywhere else. */
   def checkLink(raw: String): Either[String, URI] =

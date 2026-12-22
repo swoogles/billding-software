@@ -1,5 +1,6 @@
 package com.billding.trmnl
 
+import com.billding.platform.hosting.PublicWeb
 import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.model.{Component, Period, Property}
 import net.fortuna.ical4j.model.component.VEvent
@@ -91,16 +92,14 @@ object Agenda:
       case Some(_) => Right(url)
       case None    => Left("Paste the calendar's https:// (or webcal://) iCal address.")
 
-  private lazy val http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5))
-    .followRedirects(HttpClient.Redirect.NORMAL).build()
-
   def fetch(url: String): Task[String] =
-    ZIO.attemptBlockingInterrupt {
-      val req = HttpRequest.newBuilder(URI(url)).timeout(java.time.Duration.ofSeconds(10)).GET().build()
-      val res = http.send(req, HttpResponse.BodyHandlers.ofString())
-      if res.statusCode / 100 != 2 then throw RuntimeException(s"calendar feed answered ${res.statusCode}")
-      res.body
-    }.timeoutFail(RuntimeException("calendar feed took over 12 seconds"))(12.seconds)
+    for
+      res  <- PublicWeb.get(url, timeout = 10.seconds).mapError(p => RuntimeException(s"calendar feed: $p"))
+      _    <- (res.close *> ZIO.fail(RuntimeException(s"calendar feed answered ${res.status}"))).when(res.status / 100 != 2)
+      body <- res.read(MaxFeed).timeoutFail(RuntimeException("calendar feed took too long to send"))(12.seconds)
+    yield String(body, "UTF-8")
+
+  private val MaxFeed = 20_000_000
 
 /** Keeps the last good copy of the feed for a while: displays wake often, feeds change rarely, and
   * a slow or failing feed must never hold up a picture.

@@ -111,6 +111,21 @@ object GoogleCalendarSpec extends ZIOSpecDefault:
         _ <- api.sync("test-access", "a", feed)
       yield assertTrue(posted.nonEmpty, fake.log.map(_._1) == List("GET"))
     },
+    test("a credential saved before Vault still opens") {
+      import java.nio.charset.StandardCharsets.UTF_8
+      import javax.crypto.{Cipher, Mac}
+      import javax.crypto.spec.{GCMParameterSpec, SecretKeySpec}
+      val mac = Mac.getInstance("HmacSHA256")
+      mac.init(SecretKeySpec("test-key".getBytes(UTF_8), "HmacSHA256"))
+      val iv = Array.tabulate[Byte](12)(_.toByte)
+      val c  = Cipher.getInstance("AES/GCM/NoPadding")
+      c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(mac.doFinal("dance/google-publisher/v1".getBytes(UTF_8)), "AES"), GCMParameterSpec(128, iv))
+      val old = java.util.Base64.getEncoder.encodeToString(iv ++ c.doFinal("refresh-me".getBytes(UTF_8)))
+      for
+        lock <- Semaphore.make(1)
+        publisher = GooglePublisher(null, GoogleCalendar(config, Fake()), "test-key", lock)
+      yield assertTrue(publisher.decrypt(old) == "refresh-me", publisher.decrypt(publisher.encrypt("new")) == "new")
+    },
     test("organizer setup, published schedules, OAuth state and dancer consent are separate") {
       ZIO.scoped {
         val fake = Fake()

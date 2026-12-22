@@ -1,10 +1,10 @@
 package com.billding.dance
 
+import com.billding.platform.text.*
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import zio.*
 
-import java.security.MessageDigest
 import javax.sql.DataSource
 
 /** Each piece's rehearsal song, in `piece_songs`. A leader uploads it; only people signed in to the
@@ -35,5 +35,4 @@ final class Songs(ds: DataSource):
     }.as(SongInfo(name, version, size))
 
 object Songs:
-  def version(bytes: Array[Byte]): String =
-    MessageDigest.getInstance("SHA-256").digest(bytes).take(8).map(b => f"${b & 0xff}%02x").mkString
+  def version(bytes: Array[Byte]): String = Hash.short(bytes)

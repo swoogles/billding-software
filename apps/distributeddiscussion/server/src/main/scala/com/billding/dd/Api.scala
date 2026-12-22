@@ -1,5 +1,6 @@
 package com.billding.dd
 
+import com.billding.platform.pwa.StaticPage
 import com.billding.platform.text.*
 import com.billding.dd.audio.*
 import com.billding.dd.db.*
@@ -58,13 +59,8 @@ object Api:
 
 
   private def page(title: String, message: String, status: Status) =
-    Response.html(
-      s"""<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-         |<title>${Html.escape(title)}</title>
-         |<body style="font-family: sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem">
-         |<h1>${Html.escape(title)}</h1><p>${Html.escape(message)}</p><p><a href="/">Go to your discussions</a></p>""".stripMargin,
-      status,
-    )
+    StaticPage("Discuss", title, s"""<h1>${Html.escape(title)}</h1><p>${Html.escape(message)}</p><p><a href="/">Go to your discussions</a></p>""")
+      .status(status)
 
   // ---- Handlers ----
 
@@ -130,11 +126,7 @@ object Api:
   private def invite(rawId: String, request: Request) =
     for
       (id, caller) <- member(rawId, request)
-      token        <- ZIO.succeed {
-                        val bytes = new Array[Byte](32)
-                        java.security.SecureRandom().nextBytes(bytes)
-                        java.util.Base64.getUrlEncoder.withoutPadding.encodeToString(bytes)
-                      }
+      token        <- ZIO.succeed(Secret.token(32))
       now          <- Clock.instant
       _            <- ZIO.serviceWithZIO[InviteLinkRepo](_.create(InviteLinkRow(UUID.randomUUID(), id, caller.id, token, now)))
     yield ok(Invite(token, s"/join/$token"))
