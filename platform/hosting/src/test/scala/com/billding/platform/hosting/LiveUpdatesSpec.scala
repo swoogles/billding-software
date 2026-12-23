@@ -46,4 +46,19 @@ object LiveUpdatesSpec extends ZIOSpecDefault:
         restA <- a.takeAll
       yield assertTrue(helloA == "\"hello a\"", helloB == "\"hello b\"", gotA == "\"for a\"", gotB == "\"for b\"", restA.isEmpty)
     },
+    test("a change nobody published is noticed by looking, and said once") {
+      for
+        live  <- LiveUpdates.make[String, String]
+        data  <- Ref.make("one")
+        port  <- serve(Routes(Method.GET / "live" / string("key") -> handler((key: String, _: Request) => live.watch(key, "hello", look = Some(data.get)))))
+        a     <- watch(port, "a")
+        hello <- a.take
+        _     <- ZIO.sleep(LiveUpdates.LookEvery.plusMillis(500))
+        quiet <- a.takeAll
+        _     <- data.set("two")
+        again <- a.take
+        _     <- ZIO.sleep(LiveUpdates.LookEvery.plusMillis(500))
+        rest  <- a.takeAll
+      yield assertTrue(hello == "\"hello\"", quiet.isEmpty, again == "\"hello\"", rest.isEmpty)
+    },
   ).provide(Client.default, Scope.default) @@ TestAspect.withLiveClock @@ TestAspect.timeout(30.seconds)

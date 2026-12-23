@@ -395,6 +395,29 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield assertTrue(result == (200, "Added Milk and eggs to Groceries.", "/siri", 0, true))
       }
     } @@ withDb,
+    test("a change written straight to the tables, as the Blood copy of this app does, shows on an open page") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val page = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              page.setDefaultTimeout(8000)
+              page.navigate(base)
+              page.getByText("Nothing on Groceries yet").waitFor()
+              val c = ds.getConnection
+              try c.createStatement.executeUpdate(
+                "INSERT INTO items (id, list_id, name, key, section, added_by) VALUES ('b1', 'groceries', 'figs', 'fig', 'Produce', 'bo@example.com')")
+              finally c.close()
+              page.locator(".checklist-name", new Page.LocatorOptions().setHasText("figs")).waitFor()
+              assertTrue(page.locator(".checklist-row").count == 1)
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
     test("the icon's shortcuts open with the add field focused or the store picker up, and the badge counts what's left") {
       ZIO.scoped {
         for

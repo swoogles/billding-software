@@ -67,6 +67,22 @@ final class ListStore(ds: DataSource):
   def view(listId: String, me: String): Task[Option[ListView]] =
     db.connect("view")(findList(listId).map(viewOf(_, me)))
 
+  /** A short text that differs after any change to what the list's page shows, whichever app made
+    * it: `xmin` is the transaction that last wrote a row. Empty when there's no such list.
+    */
+  def look(listId: String): Task[String] =
+    db.connect("look") {
+      sql"""SELECT md5(concat_ws('/', l.xmin,
+              (SELECT string_agg(i.id || ' ' || i.xmin, ',' ORDER BY i.id) FROM items i
+               WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL),
+              (SELECT string_agg(p.id || ' ' || p.xmin, ',' ORDER BY p.id) FROM parts p JOIN items i ON i.id = p.item_id
+               WHERE i.list_id = l.id AND i.deleted_at IS NULL AND i.bought_trip IS NULL),
+              (SELECT string_agg(t.id || ' ' || t.xmin, ',' ORDER BY t.id) FROM trips t WHERE t.list_id = l.id AND t.done_at IS NULL),
+              (SELECT string_agg(a.store || ' ' || a.key || ' ' || a.xmin, ',' ORDER BY a.store, a.key) FROM aisle_locks a),
+              (SELECT string_agg(s.store || ' ' || s.key, ',' ORDER BY s.store, s.key) FROM aisle_skips s)))
+            FROM lists l WHERE l.id = $listId""".query[String].run().headOption.getOrElse("")
+    }
+
   private def viewOf(list: ListSummary, me: String)(using DbCon): ListView =
     val items = sql"""SELECT $ItemColumns FROM items WHERE list_id = ${list.id} AND deleted_at IS NULL AND bought_trip IS NULL"""
       .query[ItemRow].run().toList

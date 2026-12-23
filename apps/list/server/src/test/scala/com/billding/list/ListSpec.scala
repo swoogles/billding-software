@@ -238,6 +238,26 @@ object ListSpec extends ZIOSpecDefault:
           )
         })
       } @@ withDb,
+      test("any change to a list, by whatever wrote the tables, changes what looking at it says; reading it or changing another doesn't") {
+        ZIO.scoped(TestDatabase.pool(ListApp.Schema).flatMap { ds =>
+          val store = ListStore(ds)
+          def sql(s: String) = ZIO.attemptBlocking { val c = ds.getConnection; try c.createStatement.executeUpdate(s) finally c.close() }
+          def differs(change: Task[Any]) = store.look(G).zipWith(change *> store.look(G))(_ != _)
+          for
+            r        <- ListApp.build(ds)
+            _        <- add(r, "w1" -> "milk", "w2" -> "eggs")()
+            _        <- store.createList("other", "Other")
+            checked  <- differs(sql("UPDATE items SET checked = true, checked_at = now() WHERE id = 'w1'"))
+            removed  <- differs(sql("UPDATE items SET deleted_at = now() WHERE id = 'w2'"))
+            amount   <- differs(sql("INSERT INTO parts (id, item_id, source, added_by, amount) VALUES ('w3', 'w1', 'manual', 'bo@example.com', 2)"))
+            renamed  <- differs(sql(s"UPDATE lists SET name = 'Food' WHERE id = '$G'"))
+            trip     <- differs(sql(s"INSERT INTO trips (id, list_id, started_by) VALUES ('w4', '$G', 'bo@example.com')"))
+            read     <- differs(call(r, Method.GET, s"/api/lists/$G", ana))
+            other    <- differs(store.add("other", List(Piece("w5", "tea")), "bo@example.com"))
+            missing  <- store.look("nope")
+          yield assertTrue(checked, removed, amount, renamed, trip, !read, !other, missing.isEmpty)
+        })
+      } @@ withDb,
       test("suggestions are the list's own: gifts never come up for groceries, nor groceries for gifts, even once put away") {
         ZIO.scoped(app.flatMap { r =>
           def hints(list: String) = call(r, Method.GET, s"/api/lists/$list/suggestions", ana).map(_._2.fromJson[List[String]].map(_.toSet))

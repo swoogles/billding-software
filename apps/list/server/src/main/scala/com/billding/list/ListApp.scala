@@ -343,7 +343,8 @@ final class ListApi(
     }),
     Method.GET / "api" / "lists" / string("id") -> handler((id: String, r: Request) => as("list-view", r)(me => viewFor(id, me))),
     Method.GET / "api" / "lists" / string("id") / "live" -> handler((id: String, r: Request) => as("list-live", r)(_ =>
-      live.watch(ListApi.key(id), Changed(id, "everything"))
+      // The Blood copy of this app (list.family.blood.<domain>) writes the same tables.
+      live.watch(ListApi.key(id), Changed(id, "everything"), look = Some(store.look(id)))
     )),
 
     // Items
