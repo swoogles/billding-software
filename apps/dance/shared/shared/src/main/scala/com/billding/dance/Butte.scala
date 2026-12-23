@@ -138,6 +138,7 @@ object Prefs:
     ).flatten
 
 /** Everything the page shows. Edit here and push: it's the one place the schedule lives.
+  * The Blood version shows it too, once the server has started and written it to the database (SharedSchedule).
   * Source: the Move the Butte schedule (https://www.movethebutte.com/schedule) and Bill's calendar.
   */
 object Butte:

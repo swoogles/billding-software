@@ -55,6 +55,8 @@ object DanceApp extends HostedApp:
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for
       ds <- context.database(Schema)
+      _ <- SharedSchedule.publish(ds)
+             .catchAll(e => context.warn(s"dance: couldn't give the Blood version the schedule, so it keeps the one it has: ${e.getMessage}"))
       bucket <- context.setting(ObjectStore.fromEnv(context.env))
       store = bucket.map(ObjectStore(_, if context.isLocal then "local/dance" else "dance"))
       _ <- store.fold(context.warn("dance: no video bucket (fly storage create); adding videos is off")) { s =>

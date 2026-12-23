@@ -44,6 +44,24 @@ object DanceApiSpec extends ZIOSpecDefault:
         count == """{"remaining":6}""", showing.contains("First Showing"), last == "null",
         player.contains("?piece=uprising#music"))
     },
+    test("the schedule is left for the Blood version, and a newer one takes its place") {
+      ZIO.scoped(TestDatabase.pool(DanceApp.Schema).flatMap { ds =>
+        def read = Sql(ds, "dance").connect("schedule-read") {
+          sql"SELECT body::text FROM schedule".query[String].run().toList
+        }
+        for
+          _     <- SharedSchedule.publish(ds, SharedSchedule.current.copy(updated = "2026-01-01", events = Nil))
+          _     <- SharedSchedule.publish(ds)
+          found <- read
+        yield assertTrue(
+          found.map(_.fromJson[SharedSchedule]) == List(Right(SharedSchedule.current)),
+          SharedSchedule.current.events.size == Butte.events.size,
+          // The Blood version reads the kind as a word, and the times as Mountain ones.
+          found.head.contains("\"Rehearsal\""),
+          Butte.events.forall(e => e.start.endsWith("T" + e.start.slice(11, 16) + ":00-07:00") && e.end.endsWith(":00-07:00")),
+        )
+      })
+    } @@ withDb,
     test("anyone signed in, at dance.<domain>") {
       assertTrue(DanceApp.access == Access.SignedIn, DanceApp.subdomain == "dance")
     },
