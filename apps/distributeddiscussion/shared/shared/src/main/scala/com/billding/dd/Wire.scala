@@ -41,7 +41,8 @@ final case class DiscussionReply(
   stickHeldBy: Option[String] = None,
 ) derives JsonCodec
 
-final case class SegmentInfo(id: String, durationSeconds: Double, audioUrl: String) derives JsonCodec
+/** `ready`: cleaned up, and in the episode. */
+final case class SegmentInfo(id: String, durationSeconds: Double, audioUrl: String, ready: Boolean = true) derives JsonCodec
 final case class Segments(segments: List[SegmentInfo]) derives JsonCodec
 
 final case class Uploaded(id: String, storageKey: String, processedDuration: Double) derives JsonCodec

@@ -9,7 +9,7 @@ import scala.util.Try
 
 /** DistributedDiscussion's settings, from the environment.
   *
-  *   - DD_AUDIO_DIR: where recordings and processed audio live. Required in production, where it
+  *   - DD_AUDIO_DIR: where audio lives without a bucket, and where it was before it. Required in production, where it
   *     must be on a persistent volume; locally it defaults to ~/.billding/distributed-discussion/audio.
   *   - FFMPEG_PATH, FFPROBE_PATH: the audio tools, by default whatever is on the PATH.
   */

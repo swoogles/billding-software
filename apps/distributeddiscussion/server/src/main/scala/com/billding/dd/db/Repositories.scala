@@ -42,6 +42,8 @@ case class SegmentRow(
   durationSeconds: Double,
   storageKey: String,
   createdAt: Instant,
+  /** waiting, ready or raw: see V3__shared_turns.sql. */
+  state: String,
 ) derives DbCodec
 
 // Repositories
@@ -62,8 +64,12 @@ trait DiscussionRepo:
 trait SegmentRepo:
   def findByDiscussion(discussionId: UUID): Task[List[SegmentRow]]
   def create(row: SegmentRow): Task[Unit]
-  def updateDuration(id: UUID, durationSeconds: Double): Task[Unit]
-  def totalDuration(discussionId: UUID): Task[Double]
+  def find(id: UUID): Task[Option[SegmentRow]]
+  /** Sent, and not cleaned up yet, oldest first. */
+  def waiting: Task[List[SegmentRow]]
+  def all: Task[List[SegmentRow]]
+  /** How one stands once it's been worked on. */
+  def settle(id: UUID, state: String, durationSeconds: Double): Task[Unit]
 
 trait InviteLinkRepo:
   def findByToken(token: String): Task[Option[InviteLinkRow]]
@@ -181,7 +187,7 @@ class SegmentRepoLive(ds: DataSource) extends SegmentRepo:
     ZIO.attempt {
       connect(ds) {
         sql"""
-          SELECT id, discussion_id, participant_id, duration_seconds, storage_key, created_at
+          SELECT id, discussion_id, participant_id, duration_seconds, storage_key, created_at, state
           FROM segments
           WHERE discussion_id = $discussionId
           ORDER BY created_at ASC
@@ -193,31 +199,31 @@ class SegmentRepoLive(ds: DataSource) extends SegmentRepo:
     ZIO.attempt {
       connect(ds) {
         sql"""
-          INSERT INTO segments (id, discussion_id, participant_id, duration_seconds, storage_key, created_at)
+          INSERT INTO segments (id, discussion_id, participant_id, duration_seconds, storage_key, created_at, state)
           VALUES (${row.id}, ${row.discussionId}, ${row.participantId},
-                  ${row.durationSeconds}, ${row.storageKey}, ${row.createdAt})
+                  ${row.durationSeconds}, ${row.storageKey}, ${row.createdAt}, ${row.state})
         """.update.run()
       }
     }.unit
 
-  def updateDuration(id: UUID, durationSeconds: Double): Task[Unit] =
-    ZIO.attempt {
-      connect(ds) {
-        sql"""
-          UPDATE segments SET duration_seconds = $durationSeconds WHERE id = $id
-        """.update.run()
-      }
-    }.unit
+  def find(id: UUID): Task[Option[SegmentRow]] =
+    ZIO.attemptBlocking(connect(ds)(
+      sql"SELECT id, discussion_id, participant_id, duration_seconds, storage_key, created_at, state FROM segments WHERE id = $id"
+        .query[SegmentRow].run().headOption))
 
-  def totalDuration(discussionId: UUID): Task[Double] =
-    ZIO.attempt {
-      connect(ds) {
-        sql"SELECT COALESCE(SUM(duration_seconds), 0) FROM segments WHERE discussion_id = $discussionId"
-          .query[Double]
-          .run()
-          .head
-      }
-    }
+  def waiting: Task[List[SegmentRow]] =
+    ZIO.attemptBlocking(connect(ds)(
+      sql"""SELECT id, discussion_id, participant_id, duration_seconds, storage_key, created_at, state
+            FROM segments WHERE state = 'waiting' ORDER BY created_at""".query[SegmentRow].run().toList))
+
+  def all: Task[List[SegmentRow]] =
+    ZIO.attemptBlocking(connect(ds)(
+      sql"SELECT id, discussion_id, participant_id, duration_seconds, storage_key, created_at, state FROM segments ORDER BY created_at"
+        .query[SegmentRow].run().toList))
+
+  def settle(id: UUID, state: String, durationSeconds: Double): Task[Unit] =
+    ZIO.attemptBlocking(connect(ds)(
+      sql"UPDATE segments SET state = $state, duration_seconds = $durationSeconds WHERE id = $id".update.run())).unit
 
 class InviteLinkRepoLive(ds: DataSource) extends InviteLinkRepo:
   def findByToken(token: String): Task[Option[InviteLinkRow]] =

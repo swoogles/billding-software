@@ -1,101 +1,87 @@
 package com.billding.dd.stick
 
+import com.augustnagro.magnum.*
+import com.billding.platform.db.Pg.given
+import com.billding.platform.db.Sql
 import zio.*
-import java.util.UUID
-import java.time.Instant
 
-case class StickState(
-  discussionId: UUID,
-  heldBy: Option[UUID],        // participant ID
-  claimedAt: Option[Instant],
-  recordingStartedAt: Option[Instant],
-)
+import java.time.Instant
+import java.util.UUID
+import javax.sql.DataSource
+
+final case class StickState(heldBy: Option[UUID], recording: Boolean)
 
 /** One talking stick per discussion: claim it, start recording within the claim timeout, release
   * it. Holds expire on their own, so a closed tab never keeps the stick. Cooldowns keep one person
   * from talking again straight away.
+  *
+  * Kept in the database, by its clock, as the Blood version hands out the same sticks.
   */
-trait TalkingStick:
-  /** Right(claimedAt) if the caller now holds the stick (or already did), else Left(holder). */
-  def claim(discussionId: UUID, participantId: UUID): UIO[Either[UUID, Instant]]
+final class TalkingStick(ds: DataSource):
+  import TalkingStick.*
+  private val db = Sql(ds, "discuss")
+
+  /** Right(when) if the caller now holds the stick (or already did), else Left(holder). */
+  def claim(discussion: UUID, caller: UUID): Task[Either[UUID, Instant]] =
+    db.transact("stick-claim") {
+      val until = ClaimTimeout.toSeconds.toInt
+      val got = sql"""
+        INSERT INTO sticks (discussion_id, holder, recording, since, expires_at)
+        VALUES ($discussion, $caller, false, now(), now() + make_interval(secs => $until))
+        ON CONFLICT (discussion_id) DO UPDATE
+          SET holder = excluded.holder, recording = false, since = excluded.since, expires_at = excluded.expires_at
+          WHERE sticks.expires_at <= now()
+        RETURNING since""".query[Instant].run().headOption
+      got.toRight(()).left.map { _ =>
+        sql"SELECT holder, since FROM sticks WHERE discussion_id = $discussion".query[(UUID, Instant)].run().head
+      } match
+        case Right(since)                              => Right(since)
+        case Left((holder, since)) if holder == caller => Right(since)
+        case Left((holder, _))                         => Left(holder)
+    }
+
   /** Whether the caller's claim became a recording. False if they didn't hold it, or it expired. */
-  def startRecording(discussionId: UUID, participantId: UUID): UIO[Boolean]
+  def startRecording(discussion: UUID, caller: UUID): Task[Boolean] =
+    db.connect("stick-start") {
+      val until = MaxRecording.toSeconds.toInt
+      sql"""UPDATE sticks SET recording = true, since = now(), expires_at = now() + make_interval(secs => $until)
+            WHERE discussion_id = $discussion AND holder = $caller AND NOT recording AND expires_at > now()""".update.run() == 1
+    }
+
   /** Frees the stick, if the caller holds it. */
-  def release(discussionId: UUID, participantId: UUID): UIO[Unit]
-  def getState(discussionId: UUID): UIO[StickState]
-  /** Seconds left on the caller's cooldown, if any. */
-  def isOnCooldown(discussionId: UUID, participantId: UUID): UIO[Option[Int]]
-  def setCooldown(discussionId: UUID, participantId: UUID, seconds: Int): UIO[Unit]
+  def release(discussion: UUID, caller: UUID): Task[Unit] =
+    db.connect("stick-release")(sql"DELETE FROM sticks WHERE discussion_id = $discussion AND holder = $caller".update.run()).unit
+
+  def getState(discussion: UUID): Task[StickState] =
+    db.connect("stick-state") {
+      sql"SELECT holder, recording FROM sticks WHERE discussion_id = $discussion AND expires_at > now()".query[(UUID, Boolean)].run()
+        .headOption.fold(StickState(None, false))((holder, recording) => StickState(Some(holder), recording))
+    }
+
+  /** Seconds left on the caller's cooldown, if any. The last partial second still counts. */
+  def isOnCooldown(discussion: UUID, caller: UUID): Task[Option[Int]] =
+    db.connect("stick-cooldown") {
+      sql"""SELECT ceil(extract(epoch FROM until - now()))::int FROM cooldowns
+            WHERE discussion_id = $discussion AND participant_id = $caller AND until > now()""".query[Int].run().headOption
+    }
+
+  def setCooldown(discussion: UUID, caller: UUID, seconds: Int): Task[Unit] =
+    db.connect("stick-rest") {
+      sql"""INSERT INTO cooldowns (discussion_id, participant_id, until)
+            VALUES ($discussion, $caller, now() + make_interval(secs => $seconds))
+            ON CONFLICT (discussion_id, participant_id) DO UPDATE SET until = excluded.until""".update.run()
+    }.unit
+
+  /** A text that differs after any change to the stick or the recordings, whichever version made it (see LiveUpdates). */
+  def look(discussion: UUID): Task[String] =
+    db.connect("look") {
+      sql"""SELECT md5(concat_ws('/',
+              (SELECT xmin || ' ' || (expires_at > now()) FROM sticks WHERE discussion_id = $discussion),
+              (SELECT string_agg(id || ' ' || xmin, ',' ORDER BY id) FROM segments WHERE discussion_id = $discussion)))""".query[String].run().head
+    }
 
 object TalkingStick:
   val ClaimTimeout: Duration = 5.seconds
   val MaxRecording: Duration = 30.seconds
 
-  /** Kept in memory: the host is one JVM, and a stick only matters for seconds, so losing it on a
-    * restart costs nothing.
-    */
-  val inMemory: UIO[TalkingStick] =
-    Ref.make(InMemoryTalkingStick.Sticks(Map.empty, Map.empty)).map(InMemoryTalkingStick(_))
-
-  val layer: ULayer[TalkingStick] = ZLayer(inMemory)
-
-final class InMemoryTalkingStick(state: Ref[InMemoryTalkingStick.Sticks]) extends TalkingStick:
-  import InMemoryTalkingStick.*
-  import TalkingStick.*
-
-  /** Applies `f` to the state with expired entries dropped, atomically. */
-  private def modify[A](f: (Instant, Sticks) => (A, Sticks)): UIO[A] =
-    Clock.instant.flatMap(now => state.modify(s => f(now, s.withoutExpired(now))))
-
-  def claim(discussionId: UUID, participantId: UUID): UIO[Either[UUID, Instant]] =
-    modify { (now, s) =>
-      s.holds.get(discussionId) match
-        case Some(hold) if hold.holder == participantId => (Right(hold.since), s)
-        case Some(hold)                                 => (Left(hold.holder), s)
-        case None =>
-          (Right(now), s.copy(holds = s.holds.updated(discussionId, Hold(participantId, now, recording = false, now.plus(ClaimTimeout)))))
-    }
-
-  def startRecording(discussionId: UUID, participantId: UUID): UIO[Boolean] =
-    modify { (now, s) =>
-      s.holds.get(discussionId) match
-        case Some(hold) if hold.holder == participantId && !hold.recording =>
-          (true, s.copy(holds = s.holds.updated(discussionId, Hold(participantId, now, recording = true, now.plus(MaxRecording)))))
-        case _ => (false, s)
-    }
-
-  def release(discussionId: UUID, participantId: UUID): UIO[Unit] =
-    modify { (_, s) =>
-      if s.holds.get(discussionId).exists(_.holder == participantId) then ((), s.copy(holds = s.holds - discussionId))
-      else ((), s)
-    }
-
-  def getState(discussionId: UUID): UIO[StickState] =
-    modify { (_, s) =>
-      val hold = s.holds.get(discussionId)
-      (StickState(
-        discussionId = discussionId,
-        heldBy = hold.map(_.holder),
-        claimedAt = hold.filterNot(_.recording).map(_.since),
-        recordingStartedAt = hold.filter(_.recording).map(_.since),
-      ), s)
-    }
-
-  def isOnCooldown(discussionId: UUID, participantId: UUID): UIO[Option[Int]] =
-    modify { (now, s) =>
-      val remaining = s.cooldowns.get((discussionId, participantId)).map { until =>
-        // Round up, so the last partial second still counts.
-        ((until.toEpochMilli - now.toEpochMilli + 999) / 1000).toInt
-      }.filter(_ > 0)
-      (remaining, s)
-    }
-
-  def setCooldown(discussionId: UUID, participantId: UUID, seconds: Int): UIO[Unit] =
-    modify((now, s) => ((), s.copy(cooldowns = s.cooldowns.updated((discussionId, participantId), now.plusSeconds(seconds.toLong)))))
-
-object InMemoryTalkingStick:
-  final case class Hold(holder: UUID, since: Instant, recording: Boolean, expiresAt: Instant)
-
-  final case class Sticks(holds: Map[UUID, Hold], cooldowns: Map[(UUID, UUID), Instant]):
-    def withoutExpired(now: Instant): Sticks =
-      Sticks(holds.filter((_, h) => h.expiresAt.isAfter(now)), cooldowns.filter((_, until) => until.isAfter(now)))
+  val layer: URLayer[DataSource, TalkingStick] = ZLayer.fromFunction(TalkingStick(_))

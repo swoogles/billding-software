@@ -7,15 +7,15 @@ app by subdomain of `billdingsoftware.com`, with a **Neon** Postgres database ne
 | Piece | Where |
 |---|---|
 | Fly app | `billding-software`, one machine, 1 GB, shared CPU (`fly.toml`) |
-| Recordings (DistributedDiscussion) | Fly volume `dd_audio` (1 GB), mounted at `/data` |
-| Videos (Dance) and photos (Sayings) | The private Tigris bucket (`fly storage create`), under `dance/` and `sayings/`. The volume still has Sayings' photos from before December 2026, as a backup |
+| Videos (Dance), photos (Sayings) and recordings (DistributedDiscussion) | The private Tigris bucket (`fly storage create`), under `dance/`, `sayings/` and `discuss/` |
+| Backup | Fly volume `dd_audio` (1 GB), mounted at `/data`: Sayings' photos and DistributedDiscussion's recordings from before they moved to the bucket in December 2026 |
 | Database | Neon project `my-first-project`, branch `production`, database `billding` (direct, not pooled) |
 | TLS | Fly certificates for `*.billdingsoftware.com`, the apex, and each two-level name such as `feasts.family.` (a wildcard covers one level only) |
 | DNS | Netlify DNS (team EvolveCoworking, where the domain is also registered): apex and `*` A/AAAA records to the Fly app, and `_acme-challenge` CNAME to Fly for the wildcard certificate. Nothing is served from Netlify any more |
 | Sign-in | Google OAuth client and GitHub OAuth app "Billding Software", both calling back to `https://auth.billdingsoftware.com/callback/{google,github}` |
 
-**Why exactly one machine:** OpenSpaces' WebSocket sessions and scheduler, sign-in state and
-DistributedDiscussion's talking sticks live in the process's memory, and a Fly volume attaches to a
+**Why exactly one machine:** OpenSpaces' WebSocket sessions and scheduler and sign-in state
+live in the process's memory, and a Fly volume attaches to a
 single machine. `fly.toml` turns auto-stop off; never scale past one machine.
 
 Fly's health check calls `/__health`, which the host answers on any hostname before routing.
@@ -122,7 +122,7 @@ launcher (every app the signed-in person may open); `www.` redirects there.
 ## Operating
 
 - Logs: `fly logs`. Structured lines carry `stage` and `app` annotations.
-- Shell: `fly ssh console`. Recordings are under `/data/distributed-discussion/audio`.
+- Shell: `fly ssh console`. Recordings from before December 2026 are under `/data/distributed-discussion/audio`.
 - The volume has Fly's daily snapshots (`fly volumes snapshots list dd_audio`).
 - The database: Neon console, or `psql` with the connection string; each app's tables are in its own
   schema (`public` for OpenSpaces, `auth`, `distributed_discussion`).

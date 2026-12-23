@@ -5,8 +5,7 @@ import com.billding.platform.text.*
 import com.billding.dd.audio.*
 import com.billding.dd.db.*
 import com.billding.dd.stick.*
-import com.billding.dd.storage.*
-import com.billding.platform.hosting.{LiveUpdates, Refused, SignedInUser}
+import com.billding.platform.hosting.{FileStore, LiveUpdates, Refused, SignedInUser}
 import com.billding.platform.hosting.Requests.{checked, handle, ok, pathId, refuse}
 import zio.*
 import zio.http.*
@@ -20,7 +19,7 @@ import java.util.UUID
   */
 object Api:
   type Env = ParticipantRepo & DiscussionRepo & DiscussionParticipantRepo & SegmentRepo & InviteLinkRepo &
-    AudioStorage & TalkingStick & EpisodeService & LiveUpdates[UUID, Changed]
+    FileStore & TalkingStick & EpisodeService & LiveUpdates[UUID, Changed]
 
   private def tell(id: UUID, changed: Changed) = ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.publish(id, changed))
 
@@ -121,7 +120,7 @@ object Api:
     for
       (id, _)  <- member(rawId, request)
       segments <- ZIO.serviceWithZIO[SegmentRepo](_.findByDiscussion(id))
-    yield ok(Segments(segments.map(s => SegmentInfo(s.id.toString, s.durationSeconds, s"/audio/${s.storageKey}"))))
+    yield ok(Segments(segments.map(s => SegmentInfo(s.id.toString, s.durationSeconds, s"/audio/${s.storageKey}", s.state != "waiting"))))
 
   private def invite(rawId: String, request: Request) =
     for
@@ -153,7 +152,7 @@ object Api:
       stick        <- ZIO.service[TalkingStick]
       state        <- stick.getState(id)
       cooldown     <- stick.isOnCooldown(id, caller.id)
-    yield ok(StickReply(state.heldBy.isEmpty, state.heldBy.map(_.toString), state.recordingStartedAt.isDefined, cooldown))
+    yield ok(StickReply(state.heldBy.isEmpty, state.heldBy.map(_.toString), state.recording, cooldown))
 
   private def claimStick(rawId: String, request: Request) =
     for
@@ -201,50 +200,54 @@ object Api:
       _             <- refuse(Status.BadRequest, "The recording is empty.").when(audioBytes.isEmpty)
 
       segmentId      = UUID.randomUUID()
-      storageKey    <- ZIO.serviceWithZIO[AudioStorage](_.save(id, segmentId, audioBytes))
+      storageKey     = AudioKeys.raw(id, segmentId)
+      _             <- ZIO.serviceWithZIO[FileStore](_.put(storageKey, audioBytes, AudioKeys.typeOf(storageKey)))
       now           <- Clock.instant
-      // The row goes in first, so the episode draft rebuilt below includes this segment.
-      _             <- ZIO.serviceWithZIO[SegmentRepo](_.create(SegmentRow(segmentId, id, caller.id, duration, storageKey, now)))
-      // Noise reduction, silence removal and normalization. If it fails, the raw audio stands.
-      processed     <- ZIO.serviceWithZIO[EpisodeService](_.processNewSegment(id, segmentId, audioBytes))
-                         .map(_.processedDuration)
+      _             <- ZIO.serviceWithZIO[SegmentRepo](_.create(SegmentRow(segmentId, id, caller.id, duration, storageKey, now, "waiting")))
+      // Noise reduction, silence removal and normalization. If it can't now, it's still waiting, and is tried again soon.
+      processed     <- ZIO.serviceWithZIO[EpisodeService](_.process(segmentId)).map(_.fold(duration)(_.durationSeconds))
                          .catchAll(e =>
-                           (ZIO.logWarningCause("Audio processing failed; keeping the raw recording", Cause.fail(e))
-                             @@ ZIOAspect.annotated("stage", "dd-audio-processing") @@ ZIOAspect.annotated("segment", segmentId.toString))
-                             .as(duration)
-                         )
-      _             <- ZIO.serviceWithZIO[SegmentRepo](_.updateDuration(segmentId, processed))
+                           (ZIO.logWarning(s"Cleaning up a recording failed: ${e.getMessage}")
+                             @@ ZIOAspect.annotated("stage" -> "dd-audio-processing", "segment" -> segmentId.toString)).as(duration))
       stick         <- ZIO.service[TalkingStick]
       _             <- stick.release(id, caller.id)
       _             <- stick.setCooldown(id, caller.id, 30)
       _             <- tell(id, Changed.Everything)
     yield ok(Uploaded(segmentId.toString, storageKey, processed))
 
+  /** A file, unless there's none yet. */
+  private def audio(key: String, missing: String, headers: Headers = Headers.empty) =
+    ZIO.serviceWithZIO[FileStore](_.get(key)).someOrElseZIO(refuse(Status.NotFound, missing)).map(bytes =>
+      Response(body = Body.fromArray(bytes), headers = Headers(Header.Custom("Content-Type", AudioKeys.typeOf(key))) ++ headers))
+
   private def rawAudio(rawId: String, filename: String, request: Request) =
     for
-      (id, _) <- member(rawId, request)
-      data    <- ZIO.serviceWithZIO[AudioStorage](_.load(s"$id/$filename")).orElse(refuse(Status.NotFound, "No such recording."))
-    yield Response(body = Body.fromArray(data), headers = Headers(Header.ContentType(MediaType.audio.`webm`)))
-
-  private def mp3(path: Option[java.nio.file.Path], headers: Headers = Headers.empty) =
-    path match
-      case Some(p) => ZIO.attemptBlocking(java.nio.file.Files.readAllBytes(p)).map(data =>
-                        Response(body = Body.fromArray(data), headers = Headers(Header.ContentType(MediaType.audio.mpeg)) ++ headers))
-      case None    => refuse(Status.NotFound, "Not ready yet.")
+      (id, _)  <- member(rawId, request)
+      // Only a recording of this discussion's, whatever the address says.
+      segment  <- ZIO.serviceWithZIO[SegmentRepo](_.findByDiscussion(id)).map(_.find(_.storageKey == s"$id/$filename"))
+                    .someOrElseZIO(refuse(Status.NotFound, "No such recording."))
+      response <- audio(segment.storageKey, "No such recording.")
+    yield response
 
   private def processedSegment(rawId: String, rawSegment: String, request: Request) =
     for
       (id, _)   <- member(rawId, request)
       segmentId <- uuid(rawSegment.stripSuffix(".mp3"))
-      path      <- ZIO.serviceWithZIO[EpisodeService](_.getProcessedSegment(id, segmentId))
-      response  <- mp3(path)
+      response  <- audio(AudioKeys.processed(id, segmentId), "Not ready yet.")
     yield response
 
   private def episodeDraft(rawId: String, request: Request) =
     for
       (id, _)  <- member(rawId, request)
-      path     <- ZIO.serviceWithZIO[EpisodeService](_.getEpisodeDraft(id))
-      response <- mp3(path, Headers(Header.ContentDisposition.attachment(s"episode-draft-$id.mp3")))
+      response <- audio(AudioKeys.draft(id), "Not ready yet.", Headers(Header.ContentDisposition.attachment(s"episode-draft-$id.mp3")))
+    yield response
+
+  /** Also hears what the Blood version changes, which only the database knows. */
+  private def live(rawId: String, request: Request) =
+    for
+      (id, _)  <- member(rawId, request)
+      stick    <- ZIO.service[TalkingStick]
+      response <- ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.watch(id, Changed.Everything, look = Some(stick.look(id))))
     yield response
 
   val routes: Routes[Env, Response] = Routes(
@@ -275,7 +278,7 @@ object Api:
       handler((id: String, r: Request) => handle("dd-stick")(startRecording(id, r))),
     // Pages of the discussion hear about every change here, instead of asking every few seconds.
     Method.GET / "api" / "discussions" / string("id") / "live" ->
-      handler((id: String, r: Request) => handle("dd-live")(member(id, r).flatMap((id, _) => ZIO.serviceWithZIO[LiveUpdates[UUID, Changed]](_.watch(id, Changed.Everything))))),
+      handler((id: String, r: Request) => handle("dd-live")(live(id, r))),
     Method.POST / "api" / "discussions" / string("id") / "stick" / "release" ->
       handler((id: String, r: Request) => handle("dd-stick")(releaseStick(id, r))),
 

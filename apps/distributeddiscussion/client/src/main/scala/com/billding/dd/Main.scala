@@ -481,7 +481,6 @@ object Main:
   // that was offline or asleep catches up.
 
   var live: Option[LiveUpdates[Changed]] = None
-  var lastSegmentCount: Int             = 0
   var cooldownTimer: Option[Every]      = None
 
   def watchDiscussion(discussionId: String): Unit =
@@ -498,10 +497,8 @@ object Main:
 
   def refreshSegments(discussionId: String): Unit =
     Http.catchUp[Segments](s"/api/discussions/$discussionId/segments") { s =>
-      // Only update if count changed (avoid unnecessary re-renders)
-      if s.segments.length != lastSegmentCount then
-        lastSegmentCount = s.segments.length
-        segments.set(s.segments)
+      // Drawn again only for a change, so nothing stops playing.
+      if s.segments != segments.now() then segments.set(s.segments)
     }
 
   def refreshStick(discussionId: String): Unit =

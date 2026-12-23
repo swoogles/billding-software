@@ -14,7 +14,7 @@ primary_region = "sjc"     # San Jose: nearest to Neon aws-us-west-2
   SAYINGS_DIR = "/data/sayings"
   # DATABASE_URL, AUTH_* and OpenSpaces' Slack settings are Fly secrets (see DEPLOY.md)
 
-# DistributedDiscussion's recordings. A volume belongs to one machine, which suits this app:
+# Recordings and photos from before they moved to the bucket. A volume belongs to one machine, which suits this app:
 # it runs exactly one (see [http_service]).
 [mounts]
   source = "dd_audio"

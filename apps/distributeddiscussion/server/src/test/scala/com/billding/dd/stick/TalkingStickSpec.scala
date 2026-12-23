@@ -1,75 +1,84 @@
 package com.billding.dd.stick
 
+import com.augustnagro.magnum.*
+import com.billding.dd.TestDiscussion
+import com.billding.platform.testkit.TestDatabase
 import zio.*
 import zio.test.*
 
-import java.util.UUID
-
 object TalkingStickSpec extends ZIOSpecDefault:
-  private val discussion = UUID.randomUUID()
-  private val ann        = UUID.randomUUID()
-  private val bob        = UUID.randomUUID()
+  private def on(name: String)(f: (TestDiscussion, TalkingStick) => Task[TestResult]) =
+    test(name)(ZIO.scoped(TestDiscussion.make.flatMap(d => f(d, TalkingStick(d.ds)))))
 
-  def spec = suite("TalkingStick (in memory)")(
-    test("one person holds the stick at a time; the other sees who") {
+  def spec = suite("TalkingStick")(
+    on("one person holds the stick at a time; the other sees who") { (d, stick) =>
       for
-        stick <- TalkingStick.inMemory
-        a     <- stick.claim(discussion, ann)
-        b     <- stick.claim(discussion, bob)
-        again <- stick.claim(discussion, ann)
-        state <- stick.getState(discussion)
-      yield assertTrue(a.isRight, b == Left(ann), again == a, state.heldBy.contains(ann), state.claimedAt.isDefined)
+        a     <- stick.claim(d.id, d.ann)
+        b     <- stick.claim(d.id, d.bob)
+        again <- stick.claim(d.id, d.ann)
+        state <- stick.getState(d.id)
+      yield assertTrue(a.isRight, b == Left(d.ann), again == a, state == StickState(Some(d.ann), false))
     },
-    test("a claim not turned into a recording within the timeout lapses") {
+    on("of many asking at once, one gets it") { (d, stick) =>
+      ZIO.foreachPar((1 to 20).toList)(i => stick.claim(d.id, if i % 2 == 0 then d.ann else d.bob).map(_.isRight -> i % 2)).map { got =>
+        assertTrue(got.filter(_._1).map(_._2).distinct.size == 1)
+      }
+    },
+    on("a claim not turned into a recording within the timeout lapses") { (d, stick) =>
       for
-        stick   <- TalkingStick.inMemory
-        _       <- stick.claim(discussion, ann)
-        _       <- TestClock.adjust(TalkingStick.ClaimTimeout.plusMillis(1))
-        late    <- stick.startRecording(discussion, ann)
-        bobGets <- stick.claim(discussion, bob)
+        _       <- stick.claim(d.id, d.ann)
+        _       <- d.later(5.1)
+        late    <- stick.startRecording(d.id, d.ann)
+        bobGets <- stick.claim(d.id, d.bob)
       yield assertTrue(!late, bobGets.isRight)
     },
-    test("a recording holds the stick for up to the maximum, then frees it") {
+    on("a recording holds the stick for up to the maximum, then frees it") { (d, stick) =>
       for
-        stick  <- TalkingStick.inMemory
-        _      <- stick.claim(discussion, ann)
-        _      <- TestClock.adjust(4.seconds)
-        ok     <- stick.startRecording(discussion, ann)
-        _      <- TestClock.adjust(20.seconds)
-        during <- stick.getState(discussion)
-        _      <- TestClock.adjust(TalkingStick.MaxRecording)
-        after  <- stick.getState(discussion)
-      yield assertTrue(ok, during.heldBy.contains(ann), during.recordingStartedAt.isDefined, after.heldBy.isEmpty)
+        _      <- stick.claim(d.id, d.ann)
+        _      <- d.later(4)
+        ok     <- stick.startRecording(d.id, d.ann)
+        _      <- d.later(20)
+        during <- stick.getState(d.id)
+        _      <- d.later(10.1)
+        after  <- stick.getState(d.id)
+      yield assertTrue(ok, during == StickState(Some(d.ann), true), after.heldBy.isEmpty)
     },
-    test("only the holder can start recording or release") {
+    on("only the holder can start recording or release") { (d, stick) =>
       for
-        stick   <- TalkingStick.inMemory
-        _       <- stick.claim(discussion, ann)
-        started <- stick.startRecording(discussion, bob)
-        _       <- stick.release(discussion, bob)
-        stillA  <- stick.getState(discussion)
-        _       <- stick.release(discussion, ann)
-        freed   <- stick.getState(discussion)
-      yield assertTrue(!started, stillA.heldBy.contains(ann), freed.heldBy.isEmpty)
+        _       <- stick.claim(d.id, d.ann)
+        started <- stick.startRecording(d.id, d.bob)
+        _       <- stick.release(d.id, d.bob)
+        stillA  <- stick.getState(d.id)
+        _       <- stick.release(d.id, d.ann)
+        freed   <- stick.getState(d.id)
+      yield assertTrue(!started, stillA.heldBy.contains(d.ann), freed.heldBy.isEmpty)
     },
-    test("sticks in different discussions are independent") {
-      val other = UUID.randomUUID()
-      for
-        stick <- TalkingStick.inMemory
-        _     <- stick.claim(discussion, ann)
-        b     <- stick.claim(other, bob)
-      yield assertTrue(b.isRight)
+    on("sticks in different discussions are independent") { (d, stick) =>
+      (stick.claim(d.id, d.ann) *> stick.claim(d.other, d.bob)).map(b => assertTrue(b.isRight))
     },
-    test("a cooldown counts down in whole seconds and then ends") {
+    on("a cooldown counts down in whole seconds and then ends") { (d, stick) =>
       for
-        stick  <- TalkingStick.inMemory
-        _      <- stick.setCooldown(discussion, ann, 30)
-        start  <- stick.isOnCooldown(discussion, ann)
-        _      <- TestClock.adjust(29500.millis)
-        last   <- stick.isOnCooldown(discussion, ann)
-        others <- stick.isOnCooldown(discussion, bob)
-        _      <- TestClock.adjust(1.second)
-        done   <- stick.isOnCooldown(discussion, ann)
+        _      <- stick.setCooldown(d.id, d.ann, 30)
+        start  <- stick.isOnCooldown(d.id, d.ann)
+        _      <- d.later(29)
+        last   <- stick.isOnCooldown(d.id, d.ann)
+        others <- stick.isOnCooldown(d.id, d.bob)
+        _      <- d.later(1)
+        done   <- stick.isOnCooldown(d.id, d.ann)
       yield assertTrue(start.contains(30), last.contains(1), others.isEmpty, done.isEmpty)
     },
-  )
+    on("pages hear of a turn taken, run out, or a recording sent straight to the database") { (d, stick) =>
+      for
+        free    <- stick.look(d.id)
+        _       <- stick.claim(d.other, d.bob)
+        quiet   <- stick.look(d.id)
+        _       <- stick.claim(d.id, d.ann)
+        taken   <- stick.look(d.id)
+        _       <- d.later(6)
+        lapsed  <- stick.look(d.id)
+        _       <- ZIO.attemptBlocking(connect(d.ds)(sql"""INSERT INTO segments (id, discussion_id, participant_id, duration_seconds, storage_key, state)
+                     VALUES (gen_random_uuid(), ${d.id}, ${d.ann}, 3, 'x', 'waiting')""".update.run()))
+        sent    <- stick.look(d.id)
+      yield assertTrue(quiet == free, List(free, taken, lapsed, sent).distinct.size == 4)
+    },
+  ) @@ (if TestDatabase.available then TestAspect.identity else TestAspect.ignore) @@ TestAspect.withLiveClock @@ TestAspect.withLiveRandom

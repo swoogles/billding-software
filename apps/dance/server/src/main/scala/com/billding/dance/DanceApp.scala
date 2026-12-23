@@ -47,9 +47,10 @@ object DanceApp extends HostedApp:
     */
   private val BrowserOrigins = List(
     "https://dance.billdingsoftware.com", "http://dance.localhost:8080",
-    // The Blood versions of this app and of Sayings, whose videos and photos go to this bucket the same way.
+    // The Blood versions of this app, Sayings and DistributedDiscussion, whose files go to this bucket the same way.
     "https://dance.blood.billdingsoftware.com", "http://dance.localhost:8090",
     "https://sayings.blood.billdingsoftware.com", "http://sayings.localhost:8090",
+    "https://discuss.blood.billdingsoftware.com", "http://discuss.localhost:8090",
   )
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =

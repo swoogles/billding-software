@@ -1,6 +1,6 @@
 package com.billding.dd
 
-import com.billding.platform.hosting.SignedInUser
+import com.billding.platform.hosting.{FileStore, SignedInUser}
 import com.billding.platform.testkit.{Chromium, LocalServer, TestDatabase}
 import com.microsoft.playwright.{Locator, Page, Route}
 import com.microsoft.playwright.options.WaitForSelectorState
@@ -22,7 +22,7 @@ object DiscussE2eSpec extends ZIOSpecDefault:
         for
           ds   <- TestDatabase.pool(DistributedDiscussionApp.Schema)
           dir  <- ZIO.attemptBlocking(Files.createTempDirectory("discuss-e2e"))
-          app  <- DistributedDiscussionApp.build(ds, DdConfig(dir, "ffmpeg", "ffprobe"))
+          app  <- DistributedDiscussionApp.build(ds, DdConfig(dir, "ffmpeg", "ffprobe"), FileStore.folder(dir))
           base <- LocalServer.serve(app)
           seen <- ZIO.attemptBlocking {
             Chromium.use { browser =>
