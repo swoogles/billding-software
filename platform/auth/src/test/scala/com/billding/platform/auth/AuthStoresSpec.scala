@@ -66,6 +66,17 @@ object AuthStoresSpec extends ZIOSpecDefault:
         )
       })
     },
+    test("policies: none until set, then who gets in") {
+      ZIO.scoped(TestDatabase.pool("auth").flatMap { ds =>
+        val s = GrantStore.Postgres(ds)
+        for
+          none <- s.policy("list")
+          _    <- ZIO.attemptBlocking(scala.util.Using.resource(ds.getConnection)(c =>
+                    c.createStatement.execute("INSERT INTO auth.app_policies (app, anyone, groups, set_by) VALUES ('list', false, '{family,friends}', 'admin@example.com')")))
+          set  <- s.policy("list")
+        yield assertTrue(none.isEmpty, set.contains(Policy(false, Set("family", "friends"))))
+      })
+    },
     test("grants: canonical emails, trimmed targets, added once, removed") {
       ZIO.scoped(TestDatabase.pool("auth").flatMap { ds =>
         val s = GrantStore.Postgres(ds)

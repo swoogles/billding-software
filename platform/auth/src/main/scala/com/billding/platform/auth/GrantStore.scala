@@ -12,6 +12,11 @@ import javax.sql.DataSource
 /** One grant: `email` may use `target` ("all", "group:<group>" or "app:<name>"). */
 final case class Grant(email: String, target: String, grantedBy: String, grantedAt: Instant)
 
+/** Who gets into an app, as set by an admin: anyone signed in, or people in `groups`. Admins and
+  * people granted the app or everything get in either way.
+  */
+final case class Policy(anyone: Boolean, groups: Set[String])
+
 object Grant:
   private val TargetPattern = "^(all|(group|app):[a-z0-9-]+)$".r
 
@@ -27,6 +32,8 @@ object Grant:
 trait GrantStore:
   def targetsFor(email: String): Task[Set[String]]
   def all: Task[List[Grant]]
+  /** What an admin set for `app`; None leaves it to the app's own `access`. */
+  def policy(app: String): Task[Option[Policy]]
   def add(email: String, target: String, grantedBy: String): Task[Unit]
   def remove(email: String, target: String): Task[Unit]
 
@@ -44,6 +51,12 @@ object GrantStore:
           .toList.map(Grant(_, _, _, _))
       }
 
+    def policy(app: String): Task[Option[Policy]] =
+      db.connect("policy") {
+        sql"SELECT anyone, groups FROM auth.app_policies WHERE app = $app".query[(Boolean, List[String])].run()
+          .headOption.map((anyone, groups) => Policy(anyone, groups.toSet))
+      }
+
     def add(email: String, target: String, grantedBy: String): Task[Unit] =
       db.connect("add") {
         sql"""INSERT INTO auth.grants (email, target, granted_by)
@@ -55,11 +68,12 @@ object GrantStore:
       db.connect("remove")(sql"DELETE FROM auth.grants WHERE email = ${Grant.normalizeEmail(email)} AND target = ${target.trim}".update.run()).unit
 
   /** Tests. */
-  def inMemory(initial: Map[String, Set[String]] = Map.empty): UIO[GrantStore] =
+  def inMemory(initial: Map[String, Set[String]] = Map.empty, policies: Map[String, Policy] = Map.empty): UIO[GrantStore] =
     Ref.make(initial.map((email, targets) => Grant.normalizeEmail(email) -> targets)).map { ref =>
       new GrantStore:
         def targetsFor(email: String) = ref.get.map(_.getOrElse(Grant.normalizeEmail(email), Set.empty))
         def all = ref.get.map(_.toList.flatMap((email, targets) => targets.toList.map(Grant(email, _, "test", Instant.EPOCH))))
+        def policy(app: String) = ZIO.succeed(policies.get(app))
         def add(email: String, target: String, grantedBy: String) =
           ref.update(m => m.updated(Grant.normalizeEmail(email), m.getOrElse(Grant.normalizeEmail(email), Set.empty) + target))
         def remove(email: String, target: String) =

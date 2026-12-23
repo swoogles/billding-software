@@ -76,9 +76,9 @@ object CentralAuthSpec extends ZIOSpecDefault:
   )
 
   /** The host with central sign-in, and its grants. */
-  private def world(grants: Map[String, Set[String]]) =
+  private def world(grants: Map[String, Set[String]], policies: Map[String, Policy] = Map.empty) =
     for
-      store  <- GrantStore.inMemory(grants)
+      store  <- GrantStore.inMemory(grants, policies)
       ids    <- IdentityStore.inMemory()
       client <- Client.default.build.map(_.get[Client])
       apps    = List(family, club, publicApp, signedIn, readable, forwarder)
@@ -126,6 +126,26 @@ object CentralAuthSpec extends ZIOSpecDefault:
         !steps.exists(_.contains("dev-login")),      // no sign-in page on the way
         steps.exists(_.startsWith(s"$Auth/authorize")),
       )
+    },
+    test("an admin's policy replaces the app's own rule: other groups, nobody but those let in, or anyone") {
+      val grants = Map("wife@example.com" -> Set("group:family"), "pal@example.com" -> Set("group:friends"), "one@example.com" -> Set("app:conference"))
+      def status(policies: Map[String, Policy], url: String, email: String) =
+        for
+          (routes, _) <- world(grants, policies)
+          b           <- browser(routes)
+          page        <- signIn(b, url, email)
+        yield page.status
+      val friends = Map("familyhello" -> Policy(false, Set("friends")))
+      val closed  = Map("conference" -> Policy(false, Set.empty))
+      for
+        pal     <- status(friends, Family, "pal@example.com")
+        wife    <- status(friends, Family, "wife@example.com")
+        admin   <- status(friends, Family, "bill@example.com")
+        anybody <- status(Map("familyhello" -> Policy(true, Set.empty)), Family, "stranger@example.com")
+        out     <- status(closed, Conference, "stranger@example.com")
+        granted <- status(closed, Conference, "one@example.com")
+      yield assertTrue(pal == Status.Ok, wife == Status.Forbidden, admin == Status.Ok, anybody == Status.Ok,
+        out == Status.Forbidden, granted == Status.Ok)
     },
     test("an admin may use every app with no grants") {
       for

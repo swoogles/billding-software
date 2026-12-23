@@ -80,20 +80,25 @@ final class AuthCore(
 
   def isAdmin(email: String): Boolean = config.admins.contains(Grant.normalizeEmail(email))
 
-  /** Whether `email` may use the app: an admin, or a grant of everything, the app, or one of its
-    * groups.
+  /** Whether `email` may use the app: an admin, or a grant of everything, the app, or one of the
+    * groups let in. Who that is comes from the app's code, unless an admin has set a [[Policy]].
     */
   def allows(email: String, app: RegisteredApp): Task[Boolean] =
-    if app.anyoneSignedIn then ZIO.succeed(true) else hasGrant(email, app)
+    if isAdmin(email) || app.name == Launcher.Name then ZIO.succeed(true)
+    else
+      grants.policy(app.name).map(_.getOrElse(Policy(app.anyoneSignedIn, app.groups))).flatMap { policy =>
+        if policy.anyone then ZIO.succeed(true) else holds(email, app.name, policy.groups)
+      }
+
+  private def holds(email: String, app: String, groups: Set[String]): Task[Boolean] =
+    val accepted = Set("all", s"app:$app") ++ groups.map(g => s"group:$g")
+    grants.targetsFor(email).map(_.exists(accepted.contains))
 
   /** Whether `email` was granted the app itself: an admin, or a grant of everything, the app, or
     * one of its groups. Unlike [[allows]], being signed in to an `Access.SignedIn` app isn't enough.
     */
   def hasGrant(email: String, app: RegisteredApp): Task[Boolean] =
-    if isAdmin(email) then ZIO.succeed(true)
-    else
-      val accepted = Set("all", s"app:${app.name}") ++ app.groups.map(g => s"group:$g")
-      grants.targetsFor(email).map(_.exists(accepted.contains))
+    if isAdmin(email) then ZIO.succeed(true) else holds(email, app.name, app.groups)
 
   /** A one-time code saying `email` signed in, for `app` only and for one of its callbacks,
     * valid for a minute.
