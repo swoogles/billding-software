@@ -22,7 +22,7 @@ object Api:
       lock <- Semaphore.make(1)
       videos = Videos(ds)
       storage = bucket.map(store => store -> VideoJobs(videos, Songs(ds), store, mixer, lock))
-      _    <- ZIO.foreachDiscard(storage)(_._2.resume)
+      _    <- ZIO.foreachDiscard(storage)(_._2.keepLooking())
     yield
       val leaders = Leaders(ds)
       val routes = Routes(Method.GET / "" -> handler(DanceApp.web.page))

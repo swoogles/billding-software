@@ -3,7 +3,7 @@ package com.billding.dance
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.testkit.TestDatabase
-import com.billding.platform.hosting.{Access, SignedInUser}
+import com.billding.platform.hosting.{Access, ObjectStore, SignedInUser}
 import zio.*
 import zio.http.*
 import zio.json.*
@@ -162,6 +162,30 @@ object DanceApiSpec extends ZIOSpecDefault:
           signedIn._1 == Status.ServiceUnavailable,
         )
       })
+    } @@ withDb,
+    test("a video another app added is found and tried, once; one that's made is left alone") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(DanceApp.Schema)
+          videos  = Videos(ds)
+          lock   <- Semaphore.make(1)
+          // A bucket that isn't there, so what's tried is marked failed.
+          store   = ObjectStore(ObjectStore.Config("key", "secret", "https://bucket.invalid", "auto", "none"), "dance")
+          jobs    = VideoJobs(videos, Songs(ds), store, SongMixer(), lock)
+          _      <- uploaded(videos, "theirs", made = false)
+          _      <- uploaded(videos, "done")
+          found  <- videos.waiting
+          _      <- jobs.look
+          after  <- videos.waiting
+          failed <- videos.get("theirs")
+          done   <- videos.get("done")
+          again  <- videos.isWaiting("theirs")
+        yield assertTrue(
+          found.map(_._1) == List("theirs"), after.isEmpty, !again,
+          failed.exists(v => !v.processing && v.note.contains("went wrong")),
+          done.exists(v => !v.processing && v.note.isEmpty),
+        )
+      }
     } @@ withDb,
     test("leaders reorder videos by trading neighbours; new ones go last") {
       ZIO.scoped(withVideos.flatMap { (r, videos) =>

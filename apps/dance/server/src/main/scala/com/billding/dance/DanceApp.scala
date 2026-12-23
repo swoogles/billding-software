@@ -47,7 +47,8 @@ object DanceApp extends HostedApp:
     */
   private val BrowserOrigins = List(
     "https://dance.billdingsoftware.com", "http://dance.localhost:8080",
-    // Sayings in Blood, which sends its photos to this bucket the same way.
+    // The Blood versions of this app and of Sayings, whose videos and photos go to this bucket the same way.
+    "https://dance.blood.billdingsoftware.com", "http://dance.localhost:8090",
     "https://sayings.blood.billdingsoftware.com", "http://sayings.localhost:8090",
   )
 

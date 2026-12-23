@@ -55,6 +55,11 @@ final class Videos(ds: DataSource):
       .query[(String, String, String)].run().toList
   }
 
+  /** Whether it's still to be made: someone else asking may have had it made meanwhile. */
+  def isWaiting(id: String): Task[Boolean] = db.connect("videos-is-waiting") {
+    sql"SELECT 1 FROM videos WHERE id = $id AND state = 'processing' AND removed_at IS NULL".query[Int].run().nonEmpty
+  }
+
   def made(id: String, fileKey: String, posterKey: String, size: Long, offset: Option[Double], note: String): Task[Unit] =
     db.connect("videos-made") {
       sql"""UPDATE videos SET file_key = $fileKey, poster_key = $posterKey, size = $size, song_offset = $offset, note = $note,
@@ -103,16 +108,31 @@ final class Videos(ds: DataSource):
 
 /** Makes each uploaded video, one at a time (a phone's 4K recording is a lot of work for the
   * server): fetches the original, mixes in the piece's song (SongMixer), and stores the result.
-  * Anything left half done by a restart is picked up again at startup.
+  * It looks for waiting ones at startup, for anything left half done by a restart, and every
+  * minute, for those the Blood version of this app adds to the table.
   */
 final class VideoJobs(videos: Videos, songs: Songs, store: ObjectStore, mixer: SongMixer, lock: Semaphore):
   def start(id: String, piece: String, original: String): UIO[Unit] =
-    lock.withPermit(make(id, piece, original)).forkDaemon.unit
+    makeOne(id, piece, original).forkDaemon.unit
 
-  def resume: UIO[Unit] =
-    (videos.retryUnmatched.flatMap(n => ZIO.logInfo(s"dance-video-retry: $n unmatched video(s) to try again").when(n > 0)) *>
-      videos.waiting.flatMap(ZIO.foreachDiscard(_)(start)))
-      .catchAll(e => ZIO.logWarning(s"dance-video-resume: ${e.getMessage}"))
+  /** One at a time, and never one that's been made since it was asked for. */
+  private def makeOne(id: String, piece: String, original: String): UIO[Unit] =
+    lock.withPermit {
+      videos.isWaiting(id).flatMap(ZIO.when(_)(make(id, piece, original)).unit)
+        .catchAll(e => ZIO.logWarning(s"dance-video-start: ${e.getMessage}"))
+    }
+
+  /** Runs for as long as the app does. */
+  def keepLooking(every: Duration = 1.minute): UIO[Unit] =
+    (retry *> look.repeat(Schedule.spaced(every))).forkDaemon.unit
+
+  private def retry: UIO[Unit] =
+    videos.retryUnmatched.flatMap(n => ZIO.logInfo(s"dance-video-retry: $n unmatched video(s) to try again").when(n > 0)).unit
+      .catchAll(e => ZIO.logWarning(s"dance-video-retry: ${e.getMessage}"))
+
+  private[dance] def look: UIO[Unit] =
+    videos.waiting.flatMap(ZIO.foreachDiscard(_)(makeOne))
+      .catchAll(e => ZIO.logWarning(s"dance-video-look: ${e.getMessage}"))
 
   private def make(id: String, piece: String, original: String): UIO[Unit] =
     ZIO.acquireReleaseWith(ZIO.attemptBlocking(Files.createTempDirectory("dance-video")))(dir =>
