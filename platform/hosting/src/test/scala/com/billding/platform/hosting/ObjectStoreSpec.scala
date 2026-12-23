@@ -1,11 +1,11 @@
-package com.billding.dance
+package com.billding.platform.hosting
 
 import zio.test.*
 
 import java.time.Instant
 
 object ObjectStoreSpec extends ZIOSpecDefault:
-  def spec = suite("The video bucket")(
+  def spec = suite("The bucket")(
     test("presigned URLs match AWS's published example") {
       // docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
       val config = ObjectStore.Config("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",

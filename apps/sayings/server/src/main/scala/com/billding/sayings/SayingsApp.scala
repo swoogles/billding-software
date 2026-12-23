@@ -2,7 +2,7 @@ package com.billding.sayings
 
 import com.billding.platform.text.*
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, Running}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, FileStore, HostedApp, ObjectStore, Running}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -77,8 +77,11 @@ object SayingsApp extends HostedApp:
                     ZIO.logInfo(s"Moved $entries sayings from before families into the founding family; $members member(s) added") @@
                       ZIOAspect.annotated("stage", "sayings-migrate")
                   )
-      _        <- ZIO.logInfo(s"Sayings photos are kept in $dir/photos")
-      store     = SayingsStore(pool, dir)
+      bucket   <- context.setting(ObjectStore.fromEnv(context.env)).map(_.map(c =>
+                    FileStore.bucket(ObjectStore(c, if context.isLocal then "local/sayings" else "sayings"))))
+      onDisk    = FileStore.folder(dir)
+      store     = SayingsStore(pool, bucket.fold(onDisk)(FileStore.moving(_, onDisk)))
+      _        <- bucket.fold(context.warn(s"sayings: no bucket (fly storage create); photos are kept in $dir/photos"))(movePhotos(store, onDisk, _).forkScoped.unit)
       _        <- founding.started(
                     families.founding.flatMap(_.fold(ZIO.none)(id => store.random(List(id), None)))
                       .tapError(e => ZIO.logWarning(s"A saying for another app failed: ${e.getMessage}") @@ ZIOAspect.annotated("stage", "sayings-founding"))
@@ -86,7 +89,15 @@ object SayingsApp extends HostedApp:
                   )
     yield Api(store, families, context.publicUrl).routes
 
-  /** SAYINGS_DIR: where photos live. Required in production, where it must be on the persistent
+  /** Photos were on the volume until December 2026. Each goes to the bucket once; the volume keeps its copy. */
+  private def movePhotos(store: SayingsStore, disk: FileStore, bucket: FileStore): UIO[Unit] =
+    store.photoFiles.flatMap(all => FileStore.copyMissing(all, disk, bucket).map(_ -> all.size)).foldZIO(
+      // They're still read from the volume, and the next start tries again.
+      e => ZIO.logWarning(s"Copying photos to the bucket failed: ${e.getMessage}"),
+      (copied, all) => ZIO.logInfo(s"Sayings photos are in the bucket: $all, $copied of them copied there now"),
+    ) @@ ZIOAspect.annotated("stage", "sayings-photos-move")
+
+  /** SAYINGS_DIR: where photos live without a bucket, and where they were before it. Required in production, where it must be on the persistent
     * volume; locally it defaults to ~/.billding/sayings.
     */
   def dataDir(env: Map[String, String], isLocal: Boolean): Either[String, Path] =

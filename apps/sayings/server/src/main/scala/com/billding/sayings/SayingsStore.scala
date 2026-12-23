@@ -3,9 +3,9 @@ package com.billding.sayings
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.db.Pg.given
+import com.billding.platform.hosting.FileStore
 import zio.*
 
-import java.nio.file.{Files, Path}
 import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
@@ -26,11 +26,9 @@ final case class Entry(
 /** A photo arriving with a new entry: its bytes and type. */
 final case class NewPhoto(contentType: String, bytes: Array[Byte])
 
-/** Entries in the `sayings` schema, each in one family; photo files under `<dir>/photos`, named by id. */
-final class SayingsStore(ds: DataSource, dir: Path):
+/** Entries in the `sayings` schema, each in one family; photo files in `files` as photos/<id>. */
+final class SayingsStore(ds: DataSource, files: FileStore):
   import SayingsStore.*
-
-  private val photoDir = dir.resolve("photos")
 
   private val db = Sql(ds, "sayings")
 
@@ -67,7 +65,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
   def add(familyId: UUID, childId: Option[UUID], text: String, authorEmail: String, authorName: String, at: Instant, photos: List[NewPhoto]): Task[UUID] =
     for
       entryId <- ZIO.succeed(UUID.randomUUID())
-      saved   <- ZIO.foreach(photos)(p => writePhoto(p.bytes).map(id => Photo(id, entryId, p.contentType)))
+      saved   <- ZIO.foreach(photos)(p => writePhoto(p).map(id => Photo(id, entryId, p.contentType)))
       _       <- db.transact("add") {
                    sql"""INSERT INTO entries (id, family_id, child_id, text, author_email, author_name, created_at)
                          VALUES ($entryId, $familyId, $childId, $text, $authorEmail, $authorName, $at)""".update.run()
@@ -80,7 +78,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
 
   /** Adds photos to an existing entry. */
   def addPhotos(entryId: UUID, photos: List[NewPhoto]): Task[Unit] =
-    ZIO.foreachDiscard(photos)(p => writePhoto(p.bytes).flatMap(id => db.connect("add-photo")(insertPhoto(Photo(id, entryId, p.contentType)))))
+    ZIO.foreachDiscard(photos)(p => writePhoto(p).flatMap(id => db.connect("add-photo")(insertPhoto(Photo(id, entryId, p.contentType)))))
 
   def delete(id: UUID): Task[Unit] =
     for
@@ -89,7 +87,7 @@ final class SayingsStore(ds: DataSource, dir: Path):
                     sql"DELETE FROM entries WHERE id = $id".update.run()
                     ids
                   }
-      _        <- ZIO.foreachDiscard(photoIds)(p => ZIO.attemptBlocking(Files.deleteIfExists(photoFile(p))))
+      _        <- ZIO.foreachDiscard(photoIds)(p => files.delete(photoKey(p)))
     yield ()
 
   /** A photo's type, bytes, and the family whose entry it's on (only they may see it). */
@@ -99,20 +97,21 @@ final class SayingsStore(ds: DataSource, dir: Path):
     }.flatMap {
       case None => ZIO.none
       case Some((contentType, family)) =>
-        ZIO.attemptBlocking(Option.when(Files.exists(photoFile(id)))((contentType, Files.readAllBytes(photoFile(id)), family)))
+        files.get(photoKey(id)).map(_.map((contentType, _, family)))
     }
 
-  private def photoFile(id: UUID): Path = photoDir.resolve(id.toString)
+  private def writePhoto(p: NewPhoto): Task[UUID] =
+    val id = UUID.randomUUID()
+    files.put(photoKey(id), p.bytes, p.contentType).as(id)
 
-  private def writePhoto(bytes: Array[Byte]): Task[UUID] =
-    ZIO.attemptBlocking {
-      Files.createDirectories(photoDir)
-      val id = UUID.randomUUID()
-      Files.write(photoFile(id), bytes)
-      id
-    }
+  /** Every photo's key and type. */
+  def photoFiles: Task[List[(String, String)]] =
+    db.connect("photo-files")(sql"SELECT id, content_type FROM photos".query[(UUID, String)].run().toList.map((id, t) => photoKey(id) -> t))
 
 object SayingsStore:
+  /** The Blood version of Sayings finds them by the same key, after the bucket's prefix. */
+  private def photoKey(id: UUID) = s"photos/$id"
+
   private val Columns = SqlLiteral("id, family_id, child_id, text, author_email, author_name, created_at")
 
   /** An `entries` row, in [[Columns]] order. */

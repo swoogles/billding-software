@@ -1,7 +1,7 @@
 package com.billding.dance
 
 import com.billding.platform.db.database
-import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp}
+import com.billding.platform.hosting.{Access, AppContext, AppRead, HostedApp, ObjectStore}
 import com.billding.platform.pwa.WebApp
 import zio.*
 import zio.http.*
@@ -45,7 +45,11 @@ object DanceApp extends HostedApp:
   /** Pages that upload to and download from the video bucket directly. One list for both, since
     * a local run sets the bucket's rules too.
     */
-  private val BrowserOrigins = List("https://dance.billdingsoftware.com", "http://dance.localhost:8080")
+  private val BrowserOrigins = List(
+    "https://dance.billdingsoftware.com", "http://dance.localhost:8080",
+    // Sayings in Blood, which sends its photos to this bucket the same way.
+    "https://sayings.blood.billdingsoftware.com", "http://sayings.localhost:8090",
+  )
 
   def routes(context: AppContext): ZIO[Scope, Throwable, Routes[Any, Response]] =
     for

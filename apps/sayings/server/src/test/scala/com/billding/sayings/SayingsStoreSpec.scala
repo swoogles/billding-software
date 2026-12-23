@@ -2,6 +2,7 @@ package com.billding.sayings
 
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
+import com.billding.platform.hosting.FileStore
 import com.billding.platform.testkit.TestDatabase
 import zio.*
 import zio.test.*
@@ -74,7 +75,7 @@ object SayingsStoreSpec extends ZIOSpecDefault:
         for
           dir     <- ZIO.acquireRelease(ZIO.attemptBlocking(Files.createTempDirectory("sayings-spec")))(d =>
                        ZIO.attemptBlocking(Files.walk(d).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_))).orDie)
-          s        = SayingsStore(ds, dir)
+          s        = SayingsStore(ds, FileStore.folder(dir))
           family  <- f.create("Ana's", List("Sam" -> None), ana)
           sam     <- f.family(family).map(_.get.kids.head.id)
           first   <- s.add(family, Some(sam), "Clouds!", ana, "Ana", at, List(NewPhoto("image/png", Array[Byte](1, 2, 3))))
@@ -112,7 +113,7 @@ object SayingsStoreSpec extends ZIOSpecDefault:
           id      <- f.founding.someOrFailException
           family  <- f.family(id).someOrFailException
           members <- f.members(id)
-          entries <- SayingsStore(ds, java.nio.file.Path.of(".")).all(id)
+          entries <- SayingsStore(ds, FileStore.folder(java.nio.file.Path.of("."))).all(id)
         yield assertTrue(
           adopted.contains((2, 2)), again.isEmpty, family.founding, family.name == "Founders",
           family.kids.map(k => (k.name, k.birthDate)) == List("Sam" -> Some(born)),

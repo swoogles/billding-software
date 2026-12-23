@@ -1,4 +1,4 @@
-package com.billding.dance
+package com.billding.platform.hosting
 
 import com.billding.platform.text.*
 import zio.*
@@ -46,7 +46,7 @@ final class ObjectStore(val config: ObjectStore.Config, val prefix: String, cloc
   /** The object's size, if it's there. */
   def size(key: String): Task[Option[Long]] =
     send(HttpRequest.newBuilder(URI.create(presign("HEAD", key, 300))).method("HEAD", HttpRequest.BodyPublishers.noBody()),
-      HttpResponse.BodyHandlers.discarding(), "head").map { res =>
+      HttpResponse.BodyHandlers.discarding(), "head", Small).map { res =>
       Option.when(res.statusCode() == 200)(res.headers().firstValueAsLong("Content-Length").orElse(0L))
     }
 
@@ -58,6 +58,21 @@ final class ObjectStore(val config: ObjectStore.Config, val prefix: String, cloc
     send(HttpRequest.newBuilder(URI.create(presign("PUT", key, 3600))).header("Content-Type", contentType)
       .PUT(HttpRequest.BodyPublishers.ofFile(from)), HttpResponse.BodyHandlers.discarding(), "upload")
       .flatMap(ok("upload"))
+
+  /** A small file's bytes, if it's there. */
+  def read(key: String): Task[Option[Array[Byte]]] =
+    send(HttpRequest.newBuilder(URI.create(presign("GET", key, 300))).GET(), HttpResponse.BodyHandlers.ofByteArray(), "read", Small)
+      .flatMap(res => if res.statusCode() == 404 then ZIO.none else ok("read")(res).as(Some(res.body())))
+
+  def put(key: String, bytes: Array[Byte], contentType: String): Task[Unit] =
+    send(HttpRequest.newBuilder(URI.create(presign("PUT", key, 300))).header("Content-Type", contentType)
+      .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes)), HttpResponse.BodyHandlers.discarding(), "put", Small)
+      .flatMap(ok("put"))
+
+  /** Fine if it's already gone. */
+  def delete(key: String): Task[Unit] =
+    send(HttpRequest.newBuilder(URI.create(presign("DELETE", key, 300))).DELETE(), HttpResponse.BodyHandlers.discarding(), "delete", Small)
+      .flatMap(res => ok("delete")(res).unless(res.statusCode() == 404).unit)
 
   /** Lets these sites' pages PUT uploads and GET downloads straight from the bucket. */
   def allowBrowsers(origins: List[String]): Task[Unit] =
@@ -73,8 +88,8 @@ final class ObjectStore(val config: ObjectStore.Config, val prefix: String, cloc
   private def ok[A](stage: String)(res: HttpResponse[A]): Task[Unit] =
     if res.statusCode() / 100 == 2 then ZIO.unit else ZIO.fail(Failed(stage, res.statusCode()))
 
-  private def send[A](req: HttpRequest.Builder, handler: HttpResponse.BodyHandler[A], stage: String): Task[HttpResponse[A]] =
-    ZIO.attemptBlockingInterrupt(client.send(req.timeout(Timeout.ofMinutes(30)).build(), handler))
+  private def send[A](req: HttpRequest.Builder, handler: HttpResponse.BodyHandler[A], stage: String, within: Timeout = Large): Task[HttpResponse[A]] =
+    ZIO.attemptBlockingInterrupt(client.send(req.timeout(within).build(), handler))
       .mapError(e => Failed(stage, 0, Option(e.getMessage).getOrElse(e.getClass.getSimpleName)))
 
 object ObjectStore:
@@ -94,7 +109,11 @@ object ObjectStore:
         val List(a, s, e, r, b) = values.map(_._2.get): @unchecked
         if !e.startsWith("https://") then Left("AWS_ENDPOINT_URL_S3 must be an https:// URL")
         else Right(Some(Config(a, s, e, r, b)))
-      case missing => Left(s"the video bucket is half set up: missing ${missing.mkString(", ")}")
+      case missing => Left(s"the bucket is half set up: missing ${missing.mkString(", ")}")
+
+  /** How long moving a video may take, and a photo. */
+  private val Large = Timeout.ofMinutes(30)
+  private val Small = Timeout.ofSeconds(30)
 
   private lazy val client = HttpClient.newBuilder().connectTimeout(Timeout.ofSeconds(10)).build()
   private val AmzDate = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")

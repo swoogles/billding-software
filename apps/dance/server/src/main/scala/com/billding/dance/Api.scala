@@ -1,7 +1,7 @@
 package com.billding.dance
 
 import com.billding.platform.db.UserDocs
-import com.billding.platform.hosting.SignedInUser
+import com.billding.platform.hosting.{ObjectStore, SignedInUser}
 import zio.*
 import zio.http.*
 

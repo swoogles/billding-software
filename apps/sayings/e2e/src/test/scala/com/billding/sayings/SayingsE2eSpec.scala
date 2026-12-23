@@ -39,7 +39,7 @@ object SayingsE2eSpec extends ZIOSpecDefault:
         for
           ds     <- TestDatabase.pool("sayings")
           dir    <- ZIO.attemptBlocking(Files.createTempDirectory("sayings-e2e"))
-          base   <- LocalServer.serveAt(url => ZIO.succeed(Api(SayingsStore(ds, dir), FamilyStore(ds), url).routes))
+          base   <- LocalServer.serveAt(url => ZIO.succeed(Api(SayingsStore(ds, com.billding.platform.hosting.FileStore.folder(dir)), FamilyStore(ds), url).routes))
           result <- ZIO.attemptBlocking {
             Chromium.use { browser =>
               val ana = phone(browser, base, "ana@example.com", granted = true)

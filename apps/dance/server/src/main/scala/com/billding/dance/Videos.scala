@@ -3,7 +3,7 @@ package com.billding.dance
 import com.augustnagro.magnum.*
 import com.billding.platform.db.Sql
 import com.billding.platform.hosting.Requests.*
-import com.billding.platform.hosting.SignedInUser
+import com.billding.platform.hosting.{ObjectStore, SignedInUser}
 import zio.*
 import zio.http.*
 

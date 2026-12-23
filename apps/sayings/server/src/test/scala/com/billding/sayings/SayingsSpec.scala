@@ -1,7 +1,7 @@
 package com.billding.sayings
 
 import com.billding.platform.testkit.TestDatabase
-import com.billding.platform.hosting.{AppTool, SignedInUser}
+import com.billding.platform.hosting.{AppTool, FileStore, SignedInUser}
 import zio.*
 import zio.test.*
 
@@ -12,7 +12,7 @@ object SayingsSpec extends ZIOSpecDefault:
         val bill = "billfrasure@gmail.com"
         for
           ds <- TestDatabase.pool("sayings")
-          store = SayingsStore(ds, java.nio.file.Path.of("."))
+          store = SayingsStore(ds, FileStore.folder(java.nio.file.Path.of(".")))
           families = FamilyStore(ds)
           family <- families.create("Example", List("Sam" -> None), bill)
           routes = Api(store, families, "https://example.org").routes
