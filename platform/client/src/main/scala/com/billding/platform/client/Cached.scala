@@ -36,12 +36,43 @@ final class Cached[A: JsonCodec](key: String, path: String, loadFailed: String =
   /** Fetches the server's copy now (or, while an [[Outbox]] that keeps this holds writes, once
     * they've gone: the server's copy wouldn't have them yet).
     */
-  def refresh(): Unit =
-    if !held() then
+  def refresh(): Unit = ask(): Unit
+
+  /** [[refresh]], for when it's known to have changed (a live update said so): asked again, a few
+    * times, if no answer comes, so one lost request doesn't leave the old copy on screen.
+    */
+  def catchUp(): Unit = catchUp(3000)
+
+  private def catchUp(wait: Int): Unit =
+    val n = ask()
+    if n > 0 && wait < 60000 then
+      dom.window.setTimeout(() => if shown < n then catchUp(wait * 2), wait): Unit
+
+  // Requests are numbered as they're sent, so an answer that arrives after a later one's is dropped.
+  private var asked  = 0
+  private var shown  = 0
+  /** A refresh was put off because writes were waiting. */
+  private var missed = false
+
+  /** Asks the server; the request's number, or 0 when it has to wait for writes. */
+  private def ask(): Int =
+    if held() then { missed = true; 0 }
+    else
+      asked += 1
+      val n = asked
       Http.get[A](path).foreach {
-        case Right(a) => if !held() then { set(a); problem.set(None) }
-        case Left(_)  => if state.now().isEmpty then problem.set(Some(loadFailed))
+        case Right(a) if held()    => missed = true
+        case Right(a) if n > shown => shown = n; set(a); problem.set(None)
+        case Right(_)              => ()
+        case Left(_)               => if state.now().isEmpty then problem.set(Some(loadFailed))
       }
+      n
+
+  /** For [[Outbox]], its queue empty again: the refresh that was put off, if any. The answer to a
+    * write may be from just before someone else's change, whose update came while it was on its way.
+    */
+  private[client] def released(): Unit =
+    if missed then { missed = false; catchUp() }
 
   /** Changes what's shown and kept, e.g. a write the [[Outbox]] hasn't sent yet. Nothing happens
     * before there's a copy.

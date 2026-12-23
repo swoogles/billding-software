@@ -94,7 +94,8 @@ object Main:
   private val view: Signal[Option[ListView]] = current.signal.flatMapSwitch(id => cacheOf(id).signal)
   private val problem: Signal[Option[String]] = current.signal.flatMapSwitch(id => cacheOf(id).problem.signal)
 
-  private var live = Option.empty[LiveUpdates[Changed]]
+  /** The WebSocket that says when the open list changes, whoever changed it and from where. */
+  private val live = Var(Option.empty[LiveUpdates[Changed]])
 
   private def opened(page: Page): Unit =
     val id = page match
@@ -102,13 +103,13 @@ object Main:
       case Page.Open(id)         => id
     // The overview's counts and previews: fresh whenever the page changes.
     lists.refresh()
-    if current.now() != id || live.isEmpty then
+    if current.now() != id || live.now().isEmpty then
       current.set(id)
-      live.foreach(_.close())
-      live = Some(LiveUpdates.connect[Changed](s"/api/lists/${Router.encode(id)}/live") { c =>
-        cacheOf(id).refresh()
+      live.now().foreach(_.close())
+      live.set(Some(LiveUpdates.connect[Changed](s"/api/lists/${Router.encode(id)}/live") { c =>
+        cacheOf(id).catchUp()
         if c.what == "lists" || c.what == "everything" then lists.refresh()
-      })
+      }))
 
 
   /** The server's answer to a write (the list as it now is), drawn when nothing else waits. */
@@ -330,6 +331,7 @@ object Main:
     BackOnScreen {
       lists.refresh()
       suggestionsOf(current.now()).refresh()
+      cacheOf(current.now()).catchUp()
       if current.now() != GroceriesId then groceries.refresh()
     }
 
@@ -575,6 +577,9 @@ object Main:
       mainTag(
         header,
         outbox.chip(cls := tw"mt-2"),
+        child.maybe <-- live.signal.flatMapSwitch(_.fold(Val(false))(_.away)).map(Option.when(_)(
+          div(Pill.waiting(role := "status", cls := tw"mt-2", "Reconnecting · others' changes may be missing"))
+        )),
         child.maybe <-- failed.signal.map(_.map(e => Text.error(e))),
         // Redrawn only when there's something (or nothing) to show; the list itself updates row by row.
         child <-- view.map(_.isDefined).combineWith(problem).distinct.map {

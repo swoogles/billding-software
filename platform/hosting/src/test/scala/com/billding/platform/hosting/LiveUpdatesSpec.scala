@@ -20,12 +20,14 @@ object LiveUpdatesSpec extends ZIOSpecDefault:
   private def watch(port: Int, key: String) =
     for
       heard <- Queue.unbounded[String]
+      beats <- Promise.make[Nothing, Unit]
       page   = Handler.webSocket(_.receiveAll {
-                 case Read(WebSocketFrame.Text(text)) => heard.offer(text).unit
+                 case Read(WebSocketFrame.Text(text)) => (if text == LiveUpdates.Beat then beats.succeed(()) else heard.offer(text)).unit
                  case _                               => ZIO.unit
                })
       url   <- ZIO.fromEither(URL.decode(s"ws://127.0.0.1:$port/live/$key"))
       _     <- ZIO.serviceWithZIO[Client](_.url(url).socket(page))
+      _     <- beats.await // each page gets a beat straight away
     yield heard
 
   def spec = suite("LiveUpdates")(

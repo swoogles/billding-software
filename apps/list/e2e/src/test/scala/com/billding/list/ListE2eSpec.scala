@@ -721,6 +721,74 @@ object ListE2eSpec extends ZIOSpecDefault:
         yield result
       }
     } @@ withDb,
+    test("last-minute adds reach the shopper: over a connection that died silently, a lost request, and a write in flight") {
+      ZIO.scoped {
+        for
+          ds     <- TestDatabase.pool(ListApp.Schema)
+          routes <- ListApp.build(ds)
+          base   <- LocalServer.serve(routes)
+          result <- ZIO.attemptBlocking {
+            Chromium.use { browser =>
+              val shopper = Chromium.phone(browser, Some("ana@example.com")).newPage()
+              val home    = Chromium.phone(browser, Some("bill@example.com")).newPage()
+              List(shopper, home).foreach(_.setDefaultTimeout(8000))
+              def row(p: Page, name: String) = p.locator(".checklist-row", new Page.LocatorOptions().setHasText(name))
+              def add(name: String): Unit =
+                home.getByLabel("Add items").fill(name)
+                home.getByLabel("Add items").press("Enter")
+                row(home, name).waitFor()
+              // `__dead`: the first connection stays "open" but nothing arrives on it; `__blocked`: new ones fail.
+              shopper.addInitScript(
+                "window.__sockets = 0; const Real = WebSocket; window.WebSocket = class extends Real { constructor(url) {" +
+                  " super(window.__blocked ? 'ws://127.0.0.1:1/' : url); const mine = ++window.__sockets;" +
+                  " this.addEventListener('message', e => { if (window.__dead && mine === 1) e.stopImmediatePropagation() }) } }"
+              )
+              shopper.navigate(base)
+              home.navigate(base)
+              shopper.getByText("Nothing on Groceries yet").waitFor()
+              home.getByText("Nothing on Groceries yet").waitFor()
+              shopper.waitForTimeout(700)
+              val started = java.lang.System.nanoTime()
+              add("milk")
+              row(shopper, "milk").waitFor()
+              val tookMs = (java.lang.System.nanoTime() - started) / 1000000
+
+              // The request a live update asks for is lost: it's asked again.
+              var lost = 0
+              val view = java.util.regex.Pattern.compile(".*/api/lists/groceries$")
+              shopper.route(view, r => if lost == 0 then { lost += 1; r.abort() } else r.resume())
+              add("bread")
+              row(shopper, "bread").waitFor()
+              shopper.unroute(view)
+
+              // The shopper's own check-off is answered with the list from before the add, after the add.
+              var held = Option.empty[(com.microsoft.playwright.Route, com.microsoft.playwright.APIResponse)]
+              shopper.route(java.util.regex.Pattern.compile(".*/check$"), r => held = Some(r -> r.fetch()))
+              row(shopper, "milk").locator("input").click()
+              shopper.waitForCondition(() => held.isDefined)
+              add("eggs")
+              shopper.waitForTimeout(500) // the live update comes while the write is still out
+              held.foreach((r, answer) => r.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setResponse(answer)))
+              row(shopper, "eggs").waitFor()
+
+              // The connection dies without closing: silence gives it away, and it catches up.
+              shopper.evaluate("window.__dead = window.__blocked = true")
+              add("coffee")
+              shopper.waitForTimeout(1500)
+              val unseen = row(shopper, "coffee").count()
+              // Until it's back, it says others' changes may be missing.
+              val note = shopper.getByText("Reconnecting")
+              note.waitFor(new Locator.WaitForOptions().setTimeout(40000))
+              shot(shopper, "reconnecting.png")
+              shopper.evaluate("window.__blocked = false")
+              row(shopper, "coffee").waitFor(new Locator.WaitForOptions().setTimeout(20000))
+              note.waitFor(new Locator.WaitForOptions().setState(com.microsoft.playwright.options.WaitForSelectorState.DETACHED))
+              assertTrue(tookMs < 2000, lost == 1, unseen == 0)
+            }
+          }
+        yield result
+      }
+    } @@ withDb,
     test("store awareness: I'm at this store, the nearest one picked when location is allowed, ?shopping=<store>, screen kept on") {
       ZIO.scoped {
         for

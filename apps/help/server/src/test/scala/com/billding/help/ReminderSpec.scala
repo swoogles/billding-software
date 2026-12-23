@@ -21,7 +21,7 @@ object ReminderSpec extends ZIOSpecDefault:
         base <- LocalServer.serve(routes.transform(_.contramap[Request](_.removeHeader("Origin").addHeader("Origin", context.publicUrl))))
         messages <- Queue.unbounded[String]
         listener = Handler.webSocket(_.receiveAll {
-          case Read(WebSocketFrame.Text(t)) => messages.offer(t).unit
+          case Read(WebSocketFrame.Text(t)) if t != com.billding.platform.hosting.LiveUpdates.Beat => messages.offer(t).unit
           case _ => ZIO.unit
         })
         url <- ZIO.fromEither(URL.decode(base.replace("http:", "ws:") + "/api/live"))

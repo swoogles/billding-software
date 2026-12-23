@@ -111,6 +111,7 @@ final class Outbox(name: String, rejected: Outbox.Rejected => Unit = _ => ()):
           if refreshAfter then
             refreshAfter = false
             kept.foreach(_.refresh())
+          kept.foreach(_.released())
         case Some(write) =>
           busy = true
           attempt(write).foreach { result =>
@@ -153,11 +154,20 @@ final class Outbox(name: String, rejected: Outbox.Rejected => Unit = _ => ()):
       init.headers = js.Dictionary("Content-Type" -> "application/json")
       init.body = b
     }
-    dom.fetch(write.path, init).toFuture
+    // On a dying signal a request can hang for minutes, holding up everything behind it.
+    val giveUp = new dom.AbortController()
+    init.signal = giveUp.signal
+    val timer = dom.window.setTimeout(() => giveUp.abort(), GiveUpMs)
+    val answer = dom.fetch(write.path, init).toFuture
       .flatMap(r => r.text().toFuture.map(text => Result.Answered(r.status, text)))
       .recover(e => Result.Unreachable(Option(e.getMessage).getOrElse("no answer")))
+    answer.foreach(_ => dom.window.clearTimeout(timer))
+    answer
 
 object Outbox:
+  /** How long one try may take before it counts as no answer. */
+  private val GiveUpMs = 15000
+
   /** One write as it waits on the device. */
   final case class Write(id: String, method: String, path: String, body: Option[String] = None) derives JsonCodec
 

@@ -33,8 +33,10 @@ final class LiveUpdates[K, M: JsonEncoder] private (hub: Hub[(K, M)]):
 
   /** The WebSocket for a page watching `key`. It gets `hello` once it is subscribed (so it can load
     * what it shows, knowing nothing published after that is missed), then every message for `key`.
-    * A ping every 25 seconds keeps proxies from closing a quiet connection. What the page sends is
-    * ignored.
+    * In between, a beat (the text `ping`, which isn't JSON) goes out at once and every 10 seconds:
+    * the browser never shows a page WebSocket's own pings, and a page that stops hearing beats
+    * knows its connection has died without saying so. It also keeps proxies from closing a quiet
+    * one. What the page sends is ignored.
     */
   def watch(key: K, hello: M): UIO[Response] =
     Handler.webSocket { channel =>
@@ -42,15 +44,17 @@ final class LiveUpdates[K, M: JsonEncoder] private (hub: Hub[(K, M)]):
         hub.subscribe.flatMap { messages =>
           def send(m: M) = channel.send(Read(WebSocketFrame.text(m.toJson)))
           val out   = send(hello) *> messages.take.flatMap((k, m) => send(m).when(k == key)).forever
-          val pings = channel.send(Read(WebSocketFrame.Ping)).delay(LiveUpdates.PingEvery).forever
+          val beats = (channel.send(Read(WebSocketFrame.text(LiveUpdates.Beat))) *> ZIO.sleep(LiveUpdates.BeatEvery)).forever
           val in    = channel.receiveAll(_ => ZIO.unit)
-          out.race(pings).race(in)
+          out.race(beats).race(in)
         }
       }
     }.toResponse
 
 object LiveUpdates:
-  val PingEvery: Duration = 25.seconds
+  /** Known to platform/client's `LiveUpdates` too. */
+  val Beat                = "ping"
+  val BeatEvery: Duration = 10.seconds
 
   /** A sliding hub: a page that can't keep up loses the oldest messages, never the server. Messages
     * say "this changed", so a newer one covers an older one.
