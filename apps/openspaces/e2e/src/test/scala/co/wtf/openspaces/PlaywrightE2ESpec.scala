@@ -39,7 +39,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
     */
   type McpEnv = co.wtf.openspaces.mcp.OpenSpacesMcp.Env
 
-  val embeddedServerLayer: ZLayer[BackendSocketApp & TicketRoutesApp & co.wtf.openspaces.auth.AuthRoutes & McpEnv & co.wtf.openspaces.mcp.ScheduleEvents & Client, Throwable, Unit] =
+  val embeddedServerLayer: ZLayer[SessionService & BackendSocketApp & TicketRoutesApp & co.wtf.openspaces.auth.AuthRoutes & McpEnv & co.wtf.openspaces.mcp.ScheduleEvents & Client, Throwable, Unit] =
     ZLayer.scoped {
       for
         // Get WebSocket and ticket routes from services
@@ -75,6 +75,8 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
           ZIO.succeed(TestGate(StaticFileRoutes.routes ++ testAuthRoute ++ socketApp.socketRoutes ++ ticketRoutesApp.routes ++ authRoutes ++ mcpRoutes))
         }
         _ <- ZIO.succeed(baseRef.set(base))
+        // The beat, as in production: pages replace a connection that stops hearing it.
+        _ <- ZIO.serviceWithZIO[SessionService](_.startWebSocketKeepAlive())
       yield ()
     }
 
@@ -426,6 +428,43 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
       }
     },
 
+    test("a connection that dies silently is replaced, and what happened meanwhile shows") {
+      import com.billding.platform.testkit.Chromium
+      ZIO.serviceWithZIO[Browser](browser => withPage { page =>
+        withPage { other =>
+          def title(p: Page) = p.getByText("Severed hike")
+          for
+            _ <- ZIO.attemptBlocking(Chromium.severable(page))
+            _ <- authenticate(page, "e2e-severed-user")
+            _ <- goToApp(page)
+            _ <- waitForElement(page, "[data-connection=connected]", 20.seconds)
+            // Long enough for the server's first beat, so the page knows to expect them.
+            _ <- ZIO.attemptBlocking(page.waitForTimeout(11000))
+            _ <- ZIO.attemptBlocking(Chromium.sever(page))
+            _ <- authenticate(other, "e2e-other-user")
+            _ <- goToApp(other)
+            _ <- waitForElement(other, "[data-connection=connected]", 20.seconds)
+            before <- ZIO.attemptBlocking {
+                        other.locator(".bottom-tab-create").click()
+                        other.locator(".CreateSheet-typeBtn:has-text('Activity')").click()
+                        other.locator(".CreateSheet-input[type='text']").fill("Severed hike")
+                        val at = java.time.LocalDateTime.now().plusDays(1).withHour(15).withMinute(0)
+                        other.locator(".CreateSheet-input[type='datetime-local']").fill(at.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")))
+                        other.locator(".CreateSheet-submitBtn:has-text('Create Activity')").click()
+                        List(other, page).foreach(_.locator(".bottom-tab:has-text('Schedule')").click())
+                        title(other).first().waitFor()
+                        title(page).count()
+                      }
+            // No reload, and still connected once the dead socket finally closes.
+            _     <- ZIO.attemptBlocking(title(page).first().waitFor(new com.microsoft.playwright.Locator.WaitForOptions().setTimeout(40000)))
+            _     <- ZIO.attemptBlocking(page.waitForTimeout(5000))
+            still <- ZIO.attemptBlocking(page.locator("[data-connection=connected]").count())
+            // The dead one and its one replacement: its late close starts no other.
+            made  <- ZIO.attemptBlocking(Chromium.sockets(page))
+          yield assertTrue(before == 0, still == 1, made == 2)
+        }.provideEnvironment(ZEnvironment(browser))
+      })
+    },
     test("user can vote on topic and see vote count increment") {
       withPage { page =>
         for

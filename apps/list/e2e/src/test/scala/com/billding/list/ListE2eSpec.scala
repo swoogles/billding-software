@@ -737,12 +737,8 @@ object ListE2eSpec extends ZIOSpecDefault:
                 home.getByLabel("Add items").fill(name)
                 home.getByLabel("Add items").press("Enter")
                 row(home, name).waitFor()
-              // `__dead`: the first connection stays "open" but nothing arrives on it; `__blocked`: new ones fail.
-              shopper.addInitScript(
-                "window.__sockets = 0; const Real = WebSocket; window.WebSocket = class extends Real { constructor(url) {" +
-                  " super(window.__blocked ? 'ws://127.0.0.1:1/' : url); const mine = ++window.__sockets;" +
-                  " this.addEventListener('message', e => { if (window.__dead && mine === 1) e.stopImmediatePropagation() }) } }"
-              )
+              Chromium.severable(shopper)
+              Chromium.countBursts(shopper)
               shopper.navigate(base)
               home.navigate(base)
               shopper.getByText("Nothing on Groceries yet").waitFor()
@@ -770,9 +766,31 @@ object ListE2eSpec extends ZIOSpecDefault:
               shopper.waitForTimeout(500) // the live update comes while the write is still out
               held.foreach((r, answer) => r.fulfill(new com.microsoft.playwright.Route.FulfillOptions().setResponse(answer)))
               row(shopper, "eggs").waitFor()
+              // No trip yet, so nothing was announced.
+              val quietBefore = shopper.locator(".toast.show").count()
+
+              // Shopping: what someone else adds is said, with a pop; what the shopper adds isn't.
+              shopper.getByText("Start shopping").click()
+              shopper.getByLabel("Another store").fill("Clark's Market")
+              shopper.getByText("Go", new Page.GetByTextOptions().setExact(true)).click()
+              shopper.getByText("At Clark's Market").waitFor()
+              shopper.waitForTimeout(600)
+              val popsBefore = Chromium.pops(shopper)
+              shopper.getByLabel("Add items").fill("gum")
+              shopper.getByLabel("Add items").press("Enter")
+              row(home, "gum").waitFor()
+              shopper.waitForTimeout(500)
+              val ownSaid = shopper.locator(".toast.show").count()
+              add("butter")
+              shopper.getByText("Bill added butter").waitFor()
+              add("jam")
+              shopper.getByText("Bill added butter and jam").waitFor()
+              shopper.waitForTimeout(300)
+              shot(shopper, "added-during-trip.png")
+              val popped = Chromium.pops(shopper) - popsBefore
 
               // The connection dies without closing: silence gives it away, and it catches up.
-              shopper.evaluate("window.__dead = window.__blocked = true")
+              Chromium.sever(shopper, blocked = true)
               add("coffee")
               shopper.waitForTimeout(1500)
               val unseen = row(shopper, "coffee").count()
@@ -780,10 +798,11 @@ object ListE2eSpec extends ZIOSpecDefault:
               val note = shopper.getByText("Reconnecting")
               note.waitFor(new Locator.WaitForOptions().setTimeout(40000))
               shot(shopper, "reconnecting.png")
-              shopper.evaluate("window.__blocked = false")
+              Chromium.unblock(shopper)
               row(shopper, "coffee").waitFor(new Locator.WaitForOptions().setTimeout(20000))
+              shopper.getByText("Bill added coffee").waitFor() // said late rather than never
               note.waitFor(new Locator.WaitForOptions().setState(com.microsoft.playwright.options.WaitForSelectorState.DETACHED))
-              assertTrue(tookMs < 2000, lost == 1, unseen == 0)
+              assertTrue(tookMs < 2000, lost == 1, unseen == 0, quietBefore == 0, ownSaid == 0, popped == 2)
             }
           }
         yield result

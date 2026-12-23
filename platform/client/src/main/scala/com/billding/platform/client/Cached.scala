@@ -62,7 +62,7 @@ final class Cached[A: JsonCodec](key: String, path: String, loadFailed: String =
       val n = asked
       Http.get[A](path).foreach {
         case Right(a) if held()    => missed = true
-        case Right(a) if n > shown => shown = n; set(a); problem.set(None)
+        case Right(a) if n > shown => shown = n; arrive(a); problem.set(None)
         case Right(_)              => ()
         case Left(_)               => if state.now().isEmpty then problem.set(Some(loadFailed))
       }
@@ -88,6 +88,19 @@ final class Cached[A: JsonCodec](key: String, path: String, loadFailed: String =
   def set(a: A): Unit =
     state.set(Some(a))
     Storage.setJson(key, a)
+
+  /** [[set]], for a copy that came from the server: `onArrival` compares it with what's shown. */
+  def arrive(a: A): Unit =
+    val before = state.now()
+    set(a)
+    before.foreach(arrival(_, a))
+
+  private var arrival: (A, A) => Unit = (_, _) => ()
+
+  /** `f(before, after)` for each copy from the server that takes the place of one already shown: to
+    * say what others changed. Changes made here ([[update]]) are in `before` already.
+    */
+  def onArrival(f: (A, A) => Unit): Unit = arrival = f
 
   private def cached: Option[A] =
     Storage.getJson[A](key)

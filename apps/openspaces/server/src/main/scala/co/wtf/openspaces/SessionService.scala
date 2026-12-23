@@ -585,8 +585,10 @@ case class SessionService(
 
     refreshLoop.repeat(Schedule.fixed(interval)).unit.fork
 
-  /** Start a lightweight websocket heartbeat so hosting proxies do not close idle sockets. */
-  def startWebSocketKeepAlive(interval: Duration = 25.seconds): Task[Fiber.Runtime[Throwable, Unit]] =
+  /** The beat every open page listens for (platform/client's `Heartbeat`): one that stops hearing it
+    * replaces its connection. It also keeps proxies from closing idle sockets.
+    */
+  def startWebSocketKeepAlive(interval: Duration = com.billding.platform.hosting.LiveUpdates.BeatEvery): Task[Fiber.Runtime[Throwable, Unit]] =
     (ZIO.sleep(interval) *>
       channelRegistry.get.flatMap(reg =>
         ZIO.foreachParDiscard(reg.connected.keys)(channel =>

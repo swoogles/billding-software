@@ -2,7 +2,7 @@ package co.wtf.openspaces
 
 import com.billding.platform.client.{Alert, Button}
 import com.jamesward.tailwind4s.tw
-import com.billding.platform.client.Every
+import com.billding.platform.client.Heartbeat
 import com.raquo.laminar.api.L.*
 import com.raquo.laminar.nodes.ReactiveElement
 import io.laminext.websocket.WebSocket
@@ -102,6 +102,7 @@ trait ConnectionStatusCoordinator extends ConnectionStatusUI:
   val syncMessage: Signal[String]
 
   def recordMessageReceived(): Unit
+  def recordBeat(): Unit
   def setConnected(connected: Boolean): Unit
   def onSync(operation: => Future[Unit]): Unit
   def triggerSync(): Unit
@@ -127,18 +128,12 @@ trait ConnectionStatusCoordinator extends ConnectionStatusUI:
   *   The laminext WebSocket instance to monitor
   * @param maxReconnectRetries
   *   Maximum number of reconnection attempts (should match WebSocket config)
-  * @param staleThresholdMs
-  *   Time in milliseconds after which a return to the page triggers reconnection (default: 2 minutes)
-  * @param healthCheckIntervalMs
-  *   Interval for periodic health checks (default: 30 seconds)
   * @param maxSyncRetries
   *   Maximum number of sync retry attempts
   */
 class ConnectionStatusManager[Receive, Send](
   ws: WebSocket[Receive, Send],
   maxReconnectRetries: Int = 10,
-  staleThresholdMs: Double = 2 * 60 * 1000,
-  healthCheckIntervalMs: Int = 30 * 1000,
   maxSyncRetries: Int = 3,
   syncAckTimeoutMs: Int = 5000,
 )(using ec: ExecutionContext)
@@ -151,6 +146,7 @@ class ConnectionStatusManager[Receive, Send](
   private val reconnectAttemptVar: Var[Int] = Var(0)
   private val isOnlineVar: Var[Boolean] = Var(dom.window.navigator.onLine)
   private val isConnectedVar: Var[Boolean] = Var(false)
+  private var openSocket: Option[dom.WebSocket] = None
 
   // After the WebSocket's own quick retries run out, it keeps trying (platform/client's
   // Reconnect): a fresh connection after 2 s, 4 s, 8 s… up to 30 s, each with its own quick
@@ -198,12 +194,19 @@ class ConnectionStatusManager[Receive, Send](
   // Visibility & Health Tracking
   // ============================================
   
-  private var lastHiddenTime: Option[Double] = None
-  private var lastMessageTime: Double = System.currentTimeMillis().toDouble
-  
+  // Every app's check for a connection that died silently: the server's KeepAliveMessage is the beat.
+  private val heartbeat = Heartbeat { () =>
+    println("Nothing from the server for a while - replacing the connection")
+    forceReconnect()
+  }
+
   /** Record that a message was received (call this from received handler) */
   def recordMessageReceived(): Unit =
-    lastMessageTime = System.currentTimeMillis().toDouble
+    heartbeat.heard()
+
+  /** The server's regular KeepAliveMessage arrived. */
+  def recordBeat(): Unit =
+    heartbeat.beat()
 
   /** Update tracked connection state - call from connected/closed observers */
   def setConnected(connected: Boolean): Unit =
@@ -346,11 +349,19 @@ class ConnectionStatusManager[Receive, Send](
     */
   def forceReconnect(): Unit =
     println("Force reconnecting WebSocket...")
-    invalidateSyncRun()
-    syncState.set(SyncState.Idle)
+    heartbeat.closed()
+    // A dead socket's close event can come minutes after the next one opened, and would then look
+    // like that one dropping (and start another beside it): so it's let go of, unheard, now.
+    openSocket.foreach { old =>
+      old.onclose = null
+      old.onmessage = null
+      old.close()
+    }
+    openSocket = None
+    setConnected(false)
     reconnectAttemptVar.set(0)
     connectionEnabled.set(false)
-    val _ = dom.window.setTimeout(() => connectionEnabled.set(true), 100)
+    val _ = dom.window.setTimeout(() => { heartbeat.opening(); connectionEnabled.set(true) }, 100)
   
   // ============================================
   // Event Handlers
@@ -364,40 +375,11 @@ class ConnectionStatusManager[Receive, Send](
   private val offlineHandler: scalajs.js.Function1[dom.Event, Unit] = _ =>
     isOnlineVar.set(false)
   
-  private val visibilityHandler: scalajs.js.Function1[dom.Event, Unit] = _ =>
-    if dom.document.visibilityState == "hidden" then
-      lastHiddenTime = Some(System.currentTimeMillis().toDouble)
-      healthChecks.stop()
-    else if dom.document.visibilityState == "visible" then
-      healthChecks.start()
-      // Not connected: Reconnect tries again now. Connected: it may have gone stale while away.
-      lastHiddenTime.filter(_ => isConnectedVar.now()).foreach { hiddenTime =>
-        val awayDuration = System.currentTimeMillis().toDouble - hiddenTime
-        val awaySeconds = (awayDuration / 1000).toInt
-        
-        // Force reconnect if away longer than configured stale threshold.
-        // This avoids aggressive reconnect churn on short focus changes.
-        if awayDuration > staleThresholdMs then
-          println(s"User returned after $awaySeconds seconds - forcing reconnect for reliability")
-          forceReconnect()
-      }
-      lastHiddenTime = None
-  
   private val pageshowHandler: scalajs.js.Function1[dom.PageTransitionEvent, Unit] = event =>
     if event.persisted then
       println("Page restored from bfcache - triggering reconnect")
       forceReconnect()
   
-  private val healthChecks = Every(healthCheckIntervalMs)(checkConnectionHealth())
-
-  private def checkConnectionHealth(): Unit =
-    val timeSinceLastMessage = System.currentTimeMillis().toDouble - lastMessageTime
-    val connected = isConnectedVar.now()
-    
-    if connected && timeSinceLastMessage > 2 * 60 * 1000 then
-      println(s"No messages received in ${(timeSinceLastMessage / 1000 / 60).toInt} minutes - connection may be stale")
-      forceReconnect()
-
   // ============================================
   // Async Operation Wrapper
   // ============================================
@@ -465,17 +447,14 @@ class ConnectionStatusManager[Receive, Send](
       ReactiveElement.bindSubscriptionUnsafe(element) { ctx =>
         dom.window.addEventListener("online", onlineHandler)
         dom.window.addEventListener("offline", offlineHandler)
-        dom.document.addEventListener("visibilitychange", visibilityHandler)
         dom.window.addEventListener("pageshow", pageshowHandler)
-        healthChecks.start()
         new com.raquo.airstream.ownership.Subscription(
           ctx.owner,
           cleanup = () => {
             dom.window.removeEventListener("online", onlineHandler)
             dom.window.removeEventListener("offline", offlineHandler)
-            dom.document.removeEventListener("visibilitychange", visibilityHandler)
             dom.window.removeEventListener("pageshow", pageshowHandler)
-            healthChecks.stop()
+            heartbeat.closed()
           }
         )
       }
@@ -483,6 +462,8 @@ class ConnectionStatusManager[Receive, Send](
   /** Observer to handle WebSocket close events */
   val closeObserver: Observer[(dom.WebSocket, Boolean)] = Observer {
     case (_, willReconnect) =>
+      openSocket = None
+      heartbeat.closed()
       setConnected(false)
       if willReconnect then
         reconnectAttemptVar.update(_ + 1)
@@ -493,8 +474,10 @@ class ConnectionStatusManager[Receive, Send](
   }
 
   /** Observer to handle successful connection */
-  val connectedObserver: Observer[dom.WebSocket] = Observer { _ =>
+  val connectedObserver: Observer[dom.WebSocket] = Observer { socket =>
+    openSocket = Some(socket)
     setConnected(true)
+    heartbeat.opened()
     reconnectAttemptVar.set(0)
     reconnect.connected()
   }
@@ -506,7 +489,7 @@ class ConnectionStatusManager[Receive, Send](
   /** Reactive signal representing the current connection state */
   val state: Signal[ConnectionState] =
     Signal.combine(
-      ws.isConnected,
+      isConnectedVar.signal, // not ws.isConnected: a socket let go of never tells it
       ws.isConnecting,
       isOnlineVar.signal,
       reconnectAttemptVar.signal,

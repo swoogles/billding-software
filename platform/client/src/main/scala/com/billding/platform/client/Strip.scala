@@ -53,10 +53,11 @@ final class Toast(ms: Int = 1600):
   private val message = Var(Option.empty[String])
   private var timer   = 0
 
-  def show(text: String): Unit =
+  /** `forMs`: how long, when it isn't the usual. */
+  def show(text: String, forMs: Int = ms): Unit =
     message.set(Some(text))
     dom.window.clearTimeout(timer)
-    timer = dom.window.setTimeout(() => message.set(None), ms)
+    timer = dom.window.setTimeout(() => message.set(None), forMs)
 
   val view: HtmlElement = div(cls := "toast", role := "status", aria.live := "polite",
     cls("show") <-- message.signal.map(_.nonEmpty), child.text <-- message.signal.map(_.getOrElse("")))

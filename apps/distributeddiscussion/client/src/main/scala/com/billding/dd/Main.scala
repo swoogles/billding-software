@@ -497,15 +497,15 @@ object Main:
     stopCooldown()
 
   def refreshSegments(discussionId: String): Unit =
-    Http.get[Segments](s"/api/discussions/$discussionId/segments").foreach(_.foreach { s =>
+    Http.catchUp[Segments](s"/api/discussions/$discussionId/segments") { s =>
       // Only update if count changed (avoid unnecessary re-renders)
       if s.segments.length != lastSegmentCount then
         lastSegmentCount = s.segments.length
         segments.set(s.segments)
-    })
+    }
 
   def refreshStick(discussionId: String): Unit =
-    Http.get[StickReply](s"/api/discussions/$discussionId/stick").foreach(_.foreach { s =>
+    Http.catchUp[StickReply](s"/api/discussions/$discussionId/stick") { s =>
       s.cooldownSeconds.filter(_ > 0) match
         case Some(seconds) => startCooldown(discussionId, seconds)
         case None =>
@@ -519,7 +519,7 @@ object Main:
                 case Some(holder) => StickStatus.HeldByOther(holder)
                 case None         => StickStatus.Free
           )
-    })
+    }
 
   /** Counts the caller's cooldown down on the page (only they have it, so no one else's change
     * ends it), and checks the stick once it's over.

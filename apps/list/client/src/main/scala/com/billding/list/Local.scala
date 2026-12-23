@@ -1,6 +1,7 @@
 package com.billding.list
 
 import com.billding.list.Api.*
+import com.billding.platform.text.*
 
 /** What a write does to the drawn list before the server answers (the Outbox may hold it for a
   * while with no signal). Rough on purpose: the server's view replaces it as soon as it comes, with
@@ -22,6 +23,21 @@ object Local:
         case _                      => ("", p.text)
       (put(Row(p.id, name, "", "", Nil, "", "", group, checked = false))(acc), if kind == Kind.Gifts then group else lastFor)
     }._1
+
+  /** Rows still to get that weren't there before, while the same trip goes on. */
+  def addedDuringTrip(before: ListView, now: ListView): List[Row] =
+    if now.trip.isEmpty || before.trip.map(_.id) != now.trip.map(_.id) then Nil
+    else
+      val had = before.sections.flatMap(_.rows).map(_.id).toSet
+      now.sections.flatMap(_.rows).filter(r => !r.checked && !had(r.id))
+
+  /** "Bill added eggs and milk"; "Bill added 6 items" when there are many. */
+  def sayAdded(rows: List[Row]): String =
+    val people = rows.map(_.addedBy).distinct.map { who =>
+      val names = rows.filter(_.addedBy == who).map(_.name)
+      s"$who added ${if names.size > 4 then Phrase.count(names.size, "item") else Phrase.and(names)}"
+    }
+    people.mkString("; ")
 
   /** Uncheck all: every row unticked. */
   def uncheckedAll(v: ListView): ListView = rows(r => Some(r.copy(checked = false)))(v)

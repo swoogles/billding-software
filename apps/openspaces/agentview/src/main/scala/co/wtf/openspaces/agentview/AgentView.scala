@@ -1,5 +1,6 @@
 package co.wtf.openspaces.agentview
 
+import com.billding.platform.client.Heartbeat
 import com.billding.platform.client.AgentHost
 import co.wtf.openspaces.{ConnectionStatusUI, Person, RoomSlot, ScheduleSnapshot, Ticket, WebSocketMessageFromClient, WebSocketMessageFromServer}
 import co.wtf.openspaces.WebSocketMessageFromServer.{ActivityActionConfirmedMessage, DiscussionActionConfirmedMessage, LightningTalkActionConfirmedMessage}
@@ -136,12 +137,23 @@ object AgentView:
       .onComplete {
         case Success(Some(ticket)) =>
           val socket = new dom.WebSocket(ticket.url)
+          var over   = false
+          lazy val heartbeat: Heartbeat = Heartbeat(() => { end(); socket.close() })
+          // Once, whether it closed or went silent (its close event may come much later).
+          def end(): Unit = if !over then { over = true; heartbeat.stop(); retry() }
+          heartbeat.opening()
           socket.onopen = _ =>
+            heartbeat.opened()
             val hello: WebSocketMessageFromClient = WebSocketMessageFromClient.TicketMessage(Ticket(java.util.UUID.fromString(ticket.ticket)))
             socket.send(hello.toJson)
             live.set(true)
-          socket.onmessage = event => event.data.toString.fromJson[WebSocketMessageFromServer].foreach(apply)
-          socket.onclose = _ => retry()
+          socket.onmessage = event =>
+            if !over then
+              event.data.toString.fromJson[WebSocketMessageFromServer].foreach {
+                case WebSocketMessageFromServer.KeepAliveMessage => heartbeat.beat()
+                case message                                    => heartbeat.heard(); apply(message)
+              }
+          socket.onclose = _ => end()
         case _ => retry()
       }
 

@@ -76,9 +76,29 @@ object Main:
     views.getOrElseUpdate(id, {
       val c = Cached[ListView](s"list.view.$id", s"/api/lists/$id", "Could not load this list.")
       outbox.keep(c)
+      c.onArrival(tellAdded)
       c.start()
       c
     })
+
+  // What others added in the last few seconds, so adds close together are said together.
+  private var added     = Vector.empty[Row]
+  private var addedLast = 0.0
+
+  /** "Bill added eggs", with a pop, when something someone else added turns up during a trip: the
+    * shopper may be past its aisle already. What was added on this phone was drawn at once, so it's
+    * in `before`; what was added while this phone was away is said when it's back.
+    */
+  private def tellAdded(before: ListView, now: ListView): Unit =
+    val fresh = Local.addedDuringTrip(before, now)
+    if fresh.nonEmpty then
+      val at = scalajs.js.Date.now()
+      added = (if at - addedLast < NewsMs then added else Vector.empty) ++ fresh
+      addedLast = at
+      toast.show(Local.sayAdded(added.toList), NewsMs)
+      Burst.pop(Burst.Warm)
+
+  private val NewsMs = 8000
 
   /** What's been on each list before, for its add bar: a list only ever suggests its own. */
   private val suggestions = mutable.Map.empty[String, Cached[List[String]]]
@@ -114,7 +134,7 @@ object Main:
 
   /** The server's answer to a write (the list as it now is), drawn when nothing else waits. */
   private def drawn(listId: String): String => Unit = text =>
-    Http.read[ListView](text).foreach { v => cacheOf(listId).set(v); failed.set(None) }
+    Http.read[ListView](text).foreach { v => cacheOf(listId).arrive(v); failed.set(None) }
 
   /** Changes the drawn copy of a list at once, before the server answers (or while offline). */
   private def change(listId: String)(f: ListView => ListView): Unit = cacheOf(listId).update(f)

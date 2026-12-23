@@ -146,6 +146,16 @@ object ShareApp:
 object Http:
   def get[A: JsonDecoder](path: String): Future[Either[String, A]] = call(path, "GET", None)
 
+  /** A GET for something that's known to have changed (a live update said so): tried again after 3,
+    * 6 and 12 seconds if it fails, so one lost request doesn't leave the old thing on screen.
+    */
+  def catchUp[A: JsonDecoder](path: String, wait: Int = 3000)(f: A => Unit): Unit =
+    get[A](path).foreach {
+      case Right(a)                => f(a)
+      case Left(_) if wait < 20000 => dom.window.setTimeout(() => catchUp(path, wait * 2)(f), wait): Unit
+      case Left(_)                 => ()
+    }
+
   def post[A: JsonDecoder](path: String, body: String): Future[Either[String, A]] = call(path, "POST", Some(body))
 
   def put[A: JsonDecoder](path: String, body: String): Future[Either[String, A]] = call(path, "PUT", Some(body))

@@ -519,7 +519,7 @@ object FrontEnd extends ZIOAppDefault{
                   AppState.slackReplyCounts.set(counts)
 
                 case KeepAliveMessage =>
-                  ()
+                  connectionStatus.recordBeat()
 
                 case LocationActionConfirmedMessage(locationEvent) =>
                   import co.wtf.openspaces.location.{LocationActionConfirmed, StopReason}

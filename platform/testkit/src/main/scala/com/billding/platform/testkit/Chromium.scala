@@ -66,6 +66,25 @@ object Chromium:
 
   def bursts(page: Page): Int = page.evaluate("window.__bursts").toString.toInt
 
+  /** Lets a test make the page's connections go dead, from its next load on. After `sever`, the
+    * WebSockets it has stay "open" but nothing arrives on them, and closing one takes seconds, as on
+    * a phone that lost its signal; new ones work unless `blocked`.
+    */
+  def severable(page: Page): Unit =
+    page.addInitScript(
+      "(() => { const Real = WebSocket; const all = []; window.__made = () => all.length; window.__sever = () => all.forEach(ws => ws.dead = true);" +
+        " window.WebSocket = class extends Real { constructor(url, ...a) { super(window.__blocked ? 'ws://127.0.0.1:1/' : url, ...a); all.push(this);" +
+        " this.addEventListener('message', e => { if (this.dead) e.stopImmediatePropagation() }) }" +
+        " close(...a) { if (this.dead) setTimeout(() => super.close(...a), 4000); else super.close(...a) } } })()"
+    )
+
+  def sever(page: Page, blocked: Boolean = false): Unit = page.evaluate(s"window.__blocked = $blocked; window.__sever()"): Unit
+
+  /** How many WebSockets a [[severable]] page has made. */
+  def sockets(page: Page): Int = page.evaluate("window.__made()").toString.toInt
+
+  def unblock(page: Page): Unit = page.evaluate("window.__blocked = false"): Unit
+
   def pops(page: Page): Int = page.evaluate("window.__pops").toString.toInt
 
   /** Drags `el` sideways by `share` of its width (negative for left) and lets go. */
