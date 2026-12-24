@@ -44,6 +44,7 @@ object PreviewServer extends ZIOAppDefault:
       TestLayers.profilesLayer,
       AuthRoutes.layer,
       SessionService.layer,
+      TestLayers.boardLayer,
       AuthenticatedTicketService.layer,
       InMemoryDiscussionDb.storeLayer(DiscussionState.exampleWithDiscussions),
       TestLayers.lightningTalkServiceLayer,

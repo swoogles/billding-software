@@ -415,6 +415,7 @@ object OpenSpacesMcp:
               if !may.granted then ZIO.succeed(refuse(s"${person.unwrap} isn't approved for OpenSpaces yet. Sign in to the app to request access."))
               else
                 val marked = request.removeHeader(Header.Authorization).addHeader(Header.Authorization.Bearer(GateMarker + person.unwrap))
-                ZIO.scoped(caller.locally(Some(person))(co.wtf.openspaces.auth.RequestIdentity.access.locally(may)(handler(marked))))
+                ZIO.scoped(caller.locally(Some(person))(co.wtf.openspaces.auth.RequestIdentity.access.locally(may)(
+                  ZIO.serviceWithZIO[co.wtf.openspaces.SessionService](_.catchUpIfPossible) *> handler(marked))))
         )
       )

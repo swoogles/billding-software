@@ -3,6 +3,8 @@ package co.wtf.openspaces.lightning_talks
 import co.wtf.openspaces.{Person, UserOps}
 import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.db.{
+  Board,
+  SharedState,
   LightningTalkRepository,
   LightningTalkRow,
   UserRepository,
@@ -16,18 +18,15 @@ case class LightningTalkService(
   lightningTalkRepo: LightningTalkRepository,
   userRepo: UserRepository,
   profiles: Profiles,
-  lock: Semaphore):
+  shared: SharedState[LightningTalkState]):
   def snapshot: UIO[LightningTalkState] = state.get
 
   def reloadFromDatabase: Task[LightningTalkState] =
-    lock.withPermit:
-      for
-        reloaded <- LightningTalkService.loadInitialState(
-          lightningTalkRepo,
-          profiles,
-        )
-        _ <- state.set(reloaded)
-      yield reloaded
+    shared.reload
+
+  /** What it is now, if the Blood version or anyone else has changed it since this last said. */
+  def catchUp(versions: Map[Board.Part, Long]): Task[Option[LightningTalkState]] =
+    shared.catchUp(versions)
 
   def applyConfirmed(
     action: LightningTalkActionConfirmed,
@@ -40,11 +39,11 @@ case class LightningTalkService(
       ),
     )
 
-  /** Actions are applied one at a time, so validation always sees the latest state. */
+  /** Actions are applied one at a time, here and in the Blood version, so validation always sees the latest state. */
   def applyAction(
     action: LightningTalkAction,
   ): Task[LightningTalkActionConfirmed] =
-    lock.withPermit(applyActionLocked(action))
+    shared.act(applyActionLocked(action))
 
   private def applyActionLocked(
     action: LightningTalkAction,
@@ -264,7 +263,7 @@ object LightningTalkService:
       )
     yield LightningTalkState(proposals.map(p => p.id -> p).toMap)
 
-  val layer: ZLayer[LightningTalkRepository & UserRepository &
+  val layer: ZLayer[Board & LightningTalkRepository & UserRepository &
                       Profiles,
                     Throwable,
                     LightningTalkService,
@@ -274,15 +273,13 @@ object LightningTalkService:
         lightningTalkRepo    <- ZIO.service[LightningTalkRepository]
         userRepo             <- ZIO.service[UserRepository]
         profiles <- ZIO.service[Profiles]
-        initialState <- loadInitialState(lightningTalkRepo,
-                                         profiles,
-        )
-        stateRef <- Ref.make(initialState)
-        lock <- Semaphore.make(1)
+        board <- ZIO.service[Board]
+        made <- SharedState.make(Board.Part.LightningTalks, board, loadInitialState(lightningTalkRepo, profiles))
+        (stateRef, shared) = made
       yield LightningTalkService(
         stateRef,
         lightningTalkRepo,
         userRepo,
         profiles,
-        lock,
+        shared,
       )

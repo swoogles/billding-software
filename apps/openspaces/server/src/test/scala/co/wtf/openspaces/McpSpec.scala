@@ -212,6 +212,7 @@ object McpSpec extends ZIOSpecDefault:
     TestLayers.confirmedActionRepositoryLayer,
     TestLayers.discussionRepositoryLayer,
     SessionService.layer,
+    TestLayers.boardLayer,
     co.wtf.openspaces.auth.AuthenticatedTicketService.layer, TestChaosControl.layer,
     // A stand-in forecast: one snowy day per requested day, starting at `start`.
     ZLayer.succeed[WeatherService]((start, days) =>

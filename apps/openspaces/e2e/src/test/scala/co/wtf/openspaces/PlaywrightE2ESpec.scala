@@ -621,6 +621,7 @@ object PlaywrightE2ESpec extends ZIOSpecDefault:
     co.wtf.openspaces.auth.AuthRoutes.layer,
     TestLayers.profilesLayer,
     SessionService.layer,
+    TestLayers.boardLayer,
     AuthenticatedTicketService.layer,
     // Discussion store (in-memory with sample data for E2E verification)
     InMemoryDiscussionDb.storeLayer(DiscussionState.exampleWithDiscussions),

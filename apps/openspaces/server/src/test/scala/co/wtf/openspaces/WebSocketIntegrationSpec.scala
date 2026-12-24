@@ -411,6 +411,7 @@ object WebSocketIntegrationSpec extends ZIOSpecDefault:
       TestLayers.profilesLayer,
       // Session management
       SessionService.layer,
+      TestLayers.boardLayer,
       AuthenticatedTicketService.layer,
       // Data stores (in-memory for tests)
       InMemoryDiscussionDb.storeLayer(DiscussionState.example),

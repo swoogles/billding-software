@@ -19,6 +19,9 @@ import zio.test.*
 /** Test-only layers for services that need database or external dependencies */
 object TestLayers:
 
+  /** Nobody else changes the event. */
+  val boardLayer: ULayer[co.wtf.openspaces.db.Board] = ZLayer.succeed(co.wtf.openspaces.db.Board.alone)
+
   /** SchedulingService layer (uses real implementation since it has no DB deps) */
   val schedulingServiceLayer: ZLayer[SessionService & DiscussionStore, Nothing, SchedulingService] =
     SchedulingService.layer
@@ -32,13 +35,13 @@ object TestLayers:
     ZLayer.fromZIO:
       for
         stateRef <- Ref.make(LightningTalkState(Map.empty))
-        lock     <- Semaphore.make(1)
+        shared   <- co.wtf.openspaces.db.SharedState.of(co.wtf.openspaces.db.Board.Part.LightningTalks, co.wtf.openspaces.db.Board.alone, stateRef, stateRef.get)
       yield LightningTalkService(
         stateRef,
         NoOpLightningTalkRepository,
         NoOpUserRepository,
         NoOpProfiles,
-        lock,
+        shared,
       )
 
   /** In-memory HackathonProjectService for tests */
@@ -46,14 +49,14 @@ object TestLayers:
     ZLayer.fromZIO:
       for
         stateRef <- Ref.make(HackathonProjectState(Map.empty))
-        lock     <- Semaphore.make(1)
+        shared   <- co.wtf.openspaces.db.SharedState.of(co.wtf.openspaces.db.Board.Part.HackathonProjects, co.wtf.openspaces.db.Board.alone, stateRef, stateRef.get)
       yield HackathonProjectService(
         stateRef,
         NoOpHackathonProjectRepository,
         NoOpHackathonProjectMemberRepository,
         NoOpUserRepository,
         NoOpProfiles,
-        lock,
+        shared,
       )
 
   /** In-memory ActivityService for tests */
@@ -61,7 +64,7 @@ object TestLayers:
     ZLayer.fromZIO:
       for
         stateRef <- Ref.make(ActivityState(Map.empty))
-        lock     <- Semaphore.make(1)
+        shared   <- co.wtf.openspaces.db.SharedState.of(co.wtf.openspaces.db.Board.Part.Activities, co.wtf.openspaces.db.Board.alone, stateRef, stateRef.get)
       yield ActivityService(
         stateRef,
         NoOpActivityRepository,
@@ -70,7 +73,7 @@ object TestLayers:
         NoOpTimeSlotRepository,
         NoOpUserRepository,
         NoOpProfiles,
-        lock,
+        shared,
       )
 
   /** In-memory LocationService for tests */

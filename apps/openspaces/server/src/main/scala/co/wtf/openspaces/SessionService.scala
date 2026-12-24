@@ -1,7 +1,7 @@
 package co.wtf.openspaces
 
 import co.wtf.openspaces.auth.{Access, AuthenticatedTicketService, RequestIdentity, TicketGrant}
-import co.wtf.openspaces.db.{ConfirmedActionRepository, DiscussionRepository, UserRepository}
+import co.wtf.openspaces.db.{Board, ConfirmedActionRepository, DiscussionRepository, UserRepository}
 import co.wtf.openspaces.discussions.{DiscussionAction, DiscussionActionConfirmed, DiscussionState, DiscussionStore}
 import co.wtf.openspaces.hackathon.*
 import co.wtf.openspaces.lightning_talks.LightningTalkService
@@ -47,7 +47,10 @@ case class SessionService(
   userRepository: UserRepository,
   discussionRepository: DiscussionRepository,
   channelToUser: Ref[Map[OpenSpacesServerChannel, Person]],
-  updates: Hub[WebSocketMessageFromServer]):
+  updates: Hub[WebSocketMessageFromServer],
+  board: Board,
+  /** Held from changing something, or loading it, until every page has been told, so they hear of changes in order. */
+  telling: Semaphore):
 
   /** Every message broadcast to WebSocket clients, published after the server's in-memory state
     * has applied it. MCP events (`mcp.ScheduleEvents`) follow this to react like a connected client.
@@ -143,30 +146,35 @@ case class SessionService(
   ): Task[Unit] =
     isTicketedActionAuthorized(channel, action).flatMap { authorized =>
       if authorized then
-        entity.applyAction(action).flatMap(ZIO.foreachDiscard(_)(publish(entity, _, Some(channel))))
+        applyAndPublish(entity, action, Some(channel)).unit
       else
         channel.send(entity.wrap(entity.unauthorized(action))).ignore
     }
 
-  /** Deliver a result: privately to the source channel, or to everyone plus Slack. */
-  private def publish[A <: ActorAction, C](
+  /** Applies it and delivers each result: privately to the source channel, or to everyone plus Slack. */
+  private def applyAndPublish[A <: ActorAction, C](
     entity: EntityChannel[A, C],
-    result: C,
+    action: A,
     sourceChannel: Option[OpenSpacesServerChannel],
-  ): Task[Unit] =
-    if entity.isPrivate(result) then
-      ZIO.foreachDiscard(sourceChannel)(_.send(entity.wrap(result)).ignore)
-    else
-      broadcastToAll(entity.wrap(result)) *>
-        entity
-          .notifySlack(result, followUp => broadcastToAll(entity.wrap(followUp)))
-          .catchAll(err => ZIO.logError(s"Slack ${entity.slackLabel} notification failed (non-fatal): $err"))
+  ): Task[List[C]] =
+    for
+      results <- telling.withPermit(
+        entity.applyAction(action).tap(ZIO.foreachDiscard(_)(result => tellAll(entity.wrap(result)).unless(entity.isPrivate(result)))),
+      )
+      _ <- ZIO.foreachDiscard(results)(result =>
+        if entity.isPrivate(result) then ZIO.foreachDiscard(sourceChannel)(_.send(entity.wrap(result)).ignore)
+        else
+          entity
+            .notifySlack(result, followUp => broadcastToAll(entity.wrap(followUp)))
+            .catchAll(err => ZIO.logError(s"Slack ${entity.slackLabel} notification failed (non-fatal): $err")),
+      )
+    yield results
 
   // Chaos mode: generate a random action from current state, then run it through
   // the same apply/publish path as a client action (but without authorization).
 
   private def runChaos[A <: ActorAction, C](entity: EntityChannel[A, C], action: A): Task[List[C]] =
-    entity.applyAction(action).tap(ZIO.foreachDiscard(_)(publish(entity, _, None)))
+    applyAndPublish(entity, action, None)
 
   def randomDiscussionAction: Task[List[DiscussionActionConfirmed]] =
     discussionStore.snapshot.flatMap(DiscussionChaos.randomAction).flatMap(runChaos(discussions, _))
@@ -270,6 +278,7 @@ case class SessionService(
     *
     * Useful when data was modified out-of-band (e.g. direct SQL edits) and
     * in-memory state needs to be reconciled without restarting the server.
+    * [[catchUp]] does it by itself, for what has changed.
     */
   def reloadAllStateFromDatabase: Task[ReloadStateResult] =
     for
@@ -292,6 +301,33 @@ case class SessionService(
       activities = reloadedActivityState.activities.size,
     )
 
+  /** Loads whatever the Blood version, or anyone else, has changed in the database, and tells every open page. */
+  def catchUp: Task[Unit] =
+    telling.withPermit(
+      for
+        versions    <- board.versions
+        discussions <- discussionStore.catchUp(versions)
+        talks       <- lightningTalkService.catchUp(versions)
+        projects    <- hackathonProjectService.catchUp(versions)
+        activities  <- activityService.catchUp(versions)
+        changed      = discussions.map(SessionService.discussionStateReplace) ++ talks.map(SessionService.lightningStateReplace) ++
+                         projects.map(SessionService.hackathonStateReplace) ++ activities.map(SessionService.activityStateReplace)
+        _           <- ZIO.foreachDiscard(changed)(tellAll)
+      yield ()
+    )
+
+  /** [[catchUp]] for something that can go on with what's in memory. */
+  def catchUpIfPossible: UIO[Unit] =
+    catchUp.catchAllCause(cause =>
+      ZIO.logErrorCause("Couldn't look for changes made elsewhere", cause) @@ ZIOAspect.annotated("stage", "openspaces-catch-up"))
+
+  /** Looks for changes made elsewhere while a page is open. With none it leaves the database alone, so that can sleep;
+    * opening one, an agent's request and the scheduler each look first.
+    */
+  def startCatchingUp(interval: Duration = 3.seconds): UIO[Fiber.Runtime[Nothing, Unit]] =
+    (ZIO.sleep(interval) *>
+      channelRegistry.get.flatMap(reg => catchUpIfPossible.when(reg.connected.nonEmpty))).forever.fork
+
   private def scheduleMessage(message: WebSocketMessageFromServer): Boolean = message match
     case _: DiscussionActionConfirmedMessage | _: ActivityActionConfirmedMessage | _: LightningTalkActionConfirmedMessage => true
     case _ => false
@@ -310,6 +346,7 @@ case class SessionService(
           reg.copy(pending = reg.pending.updated(channel, Vector.empty)),
         )
         .run
+      catchUpIfPossible.run
       val locationState = locationService.snapshot.run
       val initialMessages =
         SessionService.entityStateReplaces(
@@ -352,33 +389,35 @@ case class SessionService(
           .ignore,
       ).run
 
-  private def broadcastToAll(
-    message: WebSocketMessageFromServer,
-  ): Task[Unit] =
+  private def broadcastToAll(message: WebSocketMessageFromServer): Task[Unit] =
+    telling.withPermit(tellAll(message))
+
+  /** Sends it, or gives up on a connection that isn't taking anything: its page opens another when it stops hearing the beat. */
+  private def sendOrDrop(channel: OpenSpacesServerChannel, message: WebSocketMessageFromServer): UIO[Unit] =
+    channel.send(message).ignore.timeout(2.seconds).flatMap {
+      case Some(_) => ZIO.unit
+      case None    =>
+        ZIO.logWarning("Dropped a connection that stopped taking messages") @@ ZIOAspect.annotated("stage", "openspaces-send") *>
+          channelRegistry.update(reg => reg.copy(connected = reg.connected - channel, pending = reg.pending - channel))
+    }
+
+  /** For whoever has `telling`. */
+  private def tellAll(message: WebSocketMessageFromServer): Task[Unit] =
     defer:
       // Persist to confirmed_actions log (fire-and-forget, skip Rejected/Unauthorized/StateReplace)
       persistIfLoggable(message).ignore.run
 
-      // Update server's in-memory state for outbound confirmed actions.
-      //
-      // TODO(double-apply): Every entity service already updates its own Ref inside
-      // applyAction, so for normal actions this applies the same event a second time.
-      // It is harmless today only because every state transition happens to be
-      // idempotent (map upserts, set adds, filterNot). Pick a single writer:
-      //   a) services own their state: only apply here for events that bypass the
-      //      services (SlackThreadLinked follow-ups, admin StateReplace), or
-      //   b) broadcast owns state: services stop calling state.update and this is
-      //      the only place events are applied.
-      // A non-idempotent transition (e.g. a counter) would silently double-count.
+      // Each service keeps its own state as it applies an action or loads it. Only what doesn't go through one is
+      // applied here: a change made elsewhere may have been loaded since, which applying an action again would undo.
       message match
-        case DiscussionActionConfirmedMessage(discussionConfirmed) =>
-          discussionStore.applyConfirmed(discussionConfirmed).run
-        case LightningTalkActionConfirmedMessage(lightningConfirmed) =>
-          lightningTalkService.applyConfirmed(lightningConfirmed).run
-        case HackathonProjectActionConfirmedMessage(hackathonConfirmed) =>
-          hackathonProjectService.applyConfirmed(hackathonConfirmed).run
-        case ActivityActionConfirmedMessage(activityConfirmed) =>
-          activityService.applyConfirmed(activityConfirmed).run
+        case DiscussionActionConfirmedMessage(linked: DiscussionActionConfirmed.SlackThreadLinked) =>
+          discussionStore.applyConfirmed(linked).run
+        case LightningTalkActionConfirmedMessage(linked: LightningTalkActionConfirmed.SlackThreadLinked) =>
+          lightningTalkService.applyConfirmed(linked).run
+        case HackathonProjectActionConfirmedMessage(linked: HackathonProjectActionConfirmed.SlackThreadLinked) =>
+          hackathonProjectService.applyConfirmed(linked).run
+        case ActivityActionConfirmedMessage(linked: ActivityActionConfirmed.SlackThreadLinked) =>
+          activityService.applyConfirmed(linked).run
         case LocationActionConfirmedMessage(locationConfirmed) =>
           locationService.applyConfirmed(locationConfirmed).run
         case SlackReplyCountsMessage(counts) =>
@@ -404,24 +443,7 @@ case class SessionService(
           )
         )
         .run
-      message match
-        case _: SlackReplyCountsMessage =>
-          ZIO
-            .foreachParDiscard(channels)(channel =>
-              channel
-                .send(message)
-                .tapError(err =>
-                  ZIO.logError(s"Failed to broadcast SlackReplyCountsMessage: ${err.getMessage}")
-                )
-                .ignore,
-            )
-            .run
-        case _ =>
-          ZIO
-            .foreachParDiscard(channels)(channel =>
-              channel.send(message).ignore,
-            )
-            .run
+      ZIO.foreachParDiscard(channels)(sendOrDrop(_, message)).run
 
   /** Persist state-changing actions to the confirmed_actions log. */
   private def persistIfLoggable(message: WebSocketMessageFromServer): Task[Unit] =
@@ -492,16 +514,14 @@ case class SessionService(
 
   private def actFor[A <: ActorAction, C](entity: EntityChannel[A, C], person: Person, action: A): Task[List[C]] =
     (if action.actor == person then RequestIdentity.access.get.map(SessionService.isAuthorizedFor(_, action)) else ZIO.succeed(false)).flatMap { ok =>
-      if ok then entity.applyAction(action).tap(ZIO.foreachDiscard(_)(publish(entity, _, None)))
+      if ok then applyAndPublish(entity, action, None)
       else ZIO.succeed(List(entity.unauthorized(action)))
     }
 
   /** Apply an action and broadcast to all clients + Slack. Used by scheduler. */
   def applyAndBroadcast(action: DiscussionAction): Task[DiscussionActionConfirmed] =
-    for
-      result <- discussionStore.applyAction(action)
-      _ <- publish(discussions, result, None)
-    yield result
+    applyAndPublish(discussions, action, None).flatMap(results =>
+      ZIO.fromOption(results.headOption).orElseFail(IllegalStateException("A discussion action gave no result")))
 
   private def handleLocationAction(
     channel: OpenSpacesServerChannel,
@@ -617,6 +637,15 @@ object SessionService:
       DiscussionActionConfirmed.StateReplace(state.data.values.toList, state.slots),
     )
 
+  def lightningStateReplace(state: LightningTalkState): WebSocketMessageFromServer =
+    LightningTalkActionConfirmedMessage(LightningTalkActionConfirmed.StateReplace(state.proposals.values.toList))
+
+  def hackathonStateReplace(state: HackathonProjectState): WebSocketMessageFromServer =
+    HackathonProjectActionConfirmedMessage(HackathonProjectActionConfirmed.StateReplace(state.projects.values.toList))
+
+  def activityStateReplace(state: ActivityState): WebSocketMessageFromServer =
+    ActivityActionConfirmedMessage(ActivityActionConfirmed.StateReplace(state.activities.values.toList))
+
   /** Full-state replacements for every persisted entity type. */
   def entityStateReplaces(
     discussions: DiscussionState,
@@ -626,15 +655,9 @@ object SessionService:
   ): Vector[WebSocketMessageFromServer] =
     Vector(
       discussionStateReplace(discussions),
-      LightningTalkActionConfirmedMessage(
-        LightningTalkActionConfirmed.StateReplace(lightningTalks.proposals.values.toList),
-      ),
-      HackathonProjectActionConfirmedMessage(
-        HackathonProjectActionConfirmed.StateReplace(hackathonProjects.projects.values.toList),
-      ),
-      ActivityActionConfirmedMessage(
-        ActivityActionConfirmed.StateReplace(activities.activities.values.toList),
-      ),
+      lightningStateReplace(lightningTalks),
+      hackathonStateReplace(hackathonProjects),
+      activityStateReplace(activities),
     )
 
   val layer =
@@ -668,4 +691,6 @@ object SessionService:
           Ref.make(Map.empty[OpenSpacesServerChannel, Person]).run,
           // Sliding: a slow follower drops old updates rather than slowing broadcasts.
           Hub.sliding[WebSocketMessageFromServer](256).run,
+          ZIO.service[Board].run,
+          Semaphore.make(1).run,
         )

@@ -10,3 +10,5 @@ trait DiscussionStore:
   def applyAction(discussionAction: DiscussionAction): Task[DiscussionActionConfirmed]
   def applyConfirmed(action: DiscussionActionConfirmed): UIO[Unit]
   def reloadFromDatabase: Task[DiscussionState]
+  /** What it is now, if the Blood version or anyone else has changed it since this last said. */
+  def catchUp(versions: Map[co.wtf.openspaces.db.Board.Part, Long]): Task[Option[DiscussionState]]

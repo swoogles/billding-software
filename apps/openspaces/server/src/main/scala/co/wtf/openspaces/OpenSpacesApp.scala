@@ -99,6 +99,8 @@ object OpenSpacesApp extends HostedApp {
       _ <- ZIO.serviceWithZIO[SessionService](_.startSlackReplyCountRefresh(interval = 5.minutes))
       // Keep websocket connections active so proxies (Fly, Heroku) do not drop them for idleness.
       _ <- ZIO.serviceWithZIO[SessionService](_.startWebSocketKeepAlive())
+      // What the Blood version changed, while anyone has a page open.
+      _ <- ZIO.serviceWithZIO[SessionService](_.startCatchingUp())
       // Location sharing expiration check (every 10 minutes)
       _ <- ZIO.serviceWithZIO[SessionService](_.startLocationExpirationCheck(interval = 10.minutes))
     } yield ()
@@ -125,6 +127,7 @@ object OpenSpacesApp extends HostedApp {
       TicketRoutesApp.layer,
       // Database layers
       ZLayer.succeed(pool),
+      Board.layer,
       UserRepository.layer,
       RoomRepository.layer,
       TimeSlotRepository.layer,

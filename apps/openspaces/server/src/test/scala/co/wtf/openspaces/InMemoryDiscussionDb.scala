@@ -141,6 +141,7 @@ object InMemoryDiscussionDb:
           ZLayer.succeed(db.roomRepository) ++
           ZLayer.succeed(db.timeSlotRepository)
       },
+      TestLayers.boardLayer,
       TestLayers.userRepositoryLayer,
       TestLayers.profilesLayer,
       GlyphiconService.layer,

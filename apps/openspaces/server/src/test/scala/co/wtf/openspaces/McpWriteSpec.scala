@@ -230,6 +230,7 @@ object McpWriteSpec extends ZIOSpecDefault:
     TestLayers.confirmedActionRepositoryLayer,
     TestLayers.discussionRepositoryLayer,
     SessionService.layer,
+    TestLayers.boardLayer,
     AuthenticatedTicketService.layer,
     TestChaosControl.layer,
     ZLayer.succeed[WeatherService]((_, _) => ZIO.succeed(Nil)),

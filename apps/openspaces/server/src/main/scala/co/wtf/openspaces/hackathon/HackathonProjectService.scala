@@ -3,6 +3,8 @@ package co.wtf.openspaces.hackathon
 import co.wtf.openspaces.{Member, Person, UserOps}
 import co.wtf.openspaces.auth.Profiles
 import co.wtf.openspaces.db.{
+  Board,
+  SharedState,
   HackathonProjectRepository,
   HackathonProjectMemberRepository,
   HackathonProjectRow,
@@ -19,22 +21,18 @@ case class HackathonProjectService(
   memberRepo: HackathonProjectMemberRepository,
   userRepo: UserRepository,
   profiles: Profiles,
-  lock: Semaphore,
+  shared: SharedState[HackathonProjectState],
 ):
 
   def snapshot: UIO[HackathonProjectState] =
     state.get
 
   def reloadFromDatabase: Task[HackathonProjectState] =
-    lock.withPermit:
-      for
-        reloaded <- HackathonProjectService.loadInitialState(
-          projectRepo,
-          memberRepo,
-          profiles,
-        )
-        _ <- state.set(reloaded)
-      yield reloaded
+    shared.reload
+
+  /** What it is now, if the Blood version or anyone else has changed it since this last said. */
+  def catchUp(versions: Map[Board.Part, Long]): Task[Option[HackathonProjectState]] =
+    shared.catchUp(versions)
 
   def applyConfirmed(action: HackathonProjectActionConfirmed): UIO[Unit] =
     state.update(_(action))
@@ -42,11 +40,11 @@ case class HackathonProjectService(
   def listProjects: UIO[List[HackathonProject]] =
     snapshot.map(_.projectsSortedBySize)
 
-  /** Actions are applied one at a time, so validation always sees the latest state. */
+  /** Actions are applied one at a time, here and in the Blood version, so validation always sees the latest state. */
   def applyAction(
     action: HackathonProjectAction,
   ): Task[List[HackathonProjectActionConfirmed]] =
-    lock.withPermit(applyActionLocked(action))
+    shared.act(applyActionLocked(action))
 
   private def applyActionLocked(
     action: HackathonProjectAction,
@@ -262,7 +260,7 @@ object HackathonProjectService:
     yield HackathonProjectState(projects.map(p => p.id -> p).toMap)
 
   val layer: ZLayer[
-    HackathonProjectRepository & HackathonProjectMemberRepository & UserRepository & Profiles,
+    Board & HackathonProjectRepository & HackathonProjectMemberRepository & UserRepository & Profiles,
     Throwable,
     HackathonProjectService,
   ] =
@@ -272,14 +270,14 @@ object HackathonProjectService:
         memberRepo <- ZIO.service[HackathonProjectMemberRepository]
         userRepo <- ZIO.service[UserRepository]
         profiles <- ZIO.service[Profiles]
-        initialState <- loadInitialState(projectRepo, memberRepo, profiles)
-        stateRef <- Ref.make(initialState)
-        lock <- Semaphore.make(1)
+        board <- ZIO.service[Board]
+        made <- SharedState.make(Board.Part.HackathonProjects, board, loadInitialState(projectRepo, memberRepo, profiles))
+        (stateRef, shared) = made
       yield HackathonProjectService(
         stateRef,
         projectRepo,
         memberRepo,
         userRepo,
         profiles,
-        lock,
+        shared,
       )

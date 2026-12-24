@@ -24,6 +24,7 @@ case class SchedulingService(
     */
   def clearSchedule: Task[Int] =
     for
+      _ <- discussionService.catchUp
       state <- discussionStore.snapshot
       discussions = state.data.values.toList
       scheduled = discussions.filter(_.roomSlot.isDefined)
@@ -46,6 +47,7 @@ case class SchedulingService(
     */
   def runScheduling: Task[SchedulingSummary] =
     for
+      _ <- discussionService.catchUp
       now <- Clock.instant.map(_.atZone(SchedulingService.conferenceZone).toLocalDateTime)
       state <- discussionStore.snapshot
       discussions = state.data.values.toList

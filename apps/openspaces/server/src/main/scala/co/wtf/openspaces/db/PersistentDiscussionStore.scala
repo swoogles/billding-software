@@ -26,7 +26,7 @@ class PersistentDiscussionStore(
   glyphiconService: GlyphiconService,
   state: Ref[DiscussionState],
   slotLookupRef: Ref[PersistentDiscussionStore.SlotLookup],
-  lock: Semaphore,
+  shared: SharedState[DiscussionState],
 ) extends DiscussionStore:
 
   import PersistentDiscussionStore.MaxTopicCount
@@ -34,28 +34,19 @@ class PersistentDiscussionStore(
   def snapshot: UIO[DiscussionState] = state.get
 
   def reloadFromDatabase: Task[DiscussionState] =
-    lock.withPermit:
-      for
-        loaded <- PersistentDiscussionStore.loadInitialState(
-          discussionRepo,
-          topicVoteRepo,
-          roomRepo,
-          timeSlotRepo,
-          profiles,
-        )
-        (reloadedState, slotLookup) = loaded
-        _ <- state.set(reloadedState)
-        _ <- slotLookupRef.set(slotLookup)
-      yield reloadedState
+    shared.reload
+
+  def catchUp(versions: Map[Board.Part, Long]): Task[Option[DiscussionState]] =
+    shared.catchUp(versions)
 
   /** Apply a confirmed action to the in-memory state (e.g., SlackThreadLinked) */
   def applyConfirmed(action: DiscussionActionConfirmed): UIO[Unit] =
     state.update(_.apply(action))
 
-  /** Process an action: persist event, update materialized view, return confirmed action */
-  /** Actions are applied one at a time, so validation always sees the latest state. */
+  /** Process an action: persist event, update materialized view, return confirmed action.
+    * Actions are applied one at a time, here and in the Blood version, so validation always sees the latest state. */
   def applyAction(action: DiscussionAction): Task[DiscussionActionConfirmed] =
-    lock.withPermit(applyActionWithActor(action, action.actor.unwrap))
+    shared.act(applyActionWithActor(action, action.actor.unwrap))
 
   /** Look up the time_slot_id for a given RoomSlot */
   private def findTimeSlotId(roomSlot: RoomSlot, lookup: PersistentDiscussionStore.SlotLookup): Option[Int] =
@@ -510,7 +501,7 @@ object PersistentDiscussionStore:
     )
 
   val layer: ZLayer[
-    EventRepository & DiscussionRepository & TopicVoteRepository & UserRepository & 
+    Board & EventRepository & DiscussionRepository & TopicVoteRepository & UserRepository & 
     RoomRepository & TimeSlotRepository & Profiles & GlyphiconService,
     Throwable,
     DiscussionStore
@@ -526,11 +517,13 @@ object PersistentDiscussionStore:
         profiles <- ZIO.service[Profiles]
         glyphiconSvc   <- ZIO.service[GlyphiconService]
         
-        loaded <- loadInitialState(discussionRepo, topicVoteRepo, roomRepo, timeSlotRepo, profiles)
-        (initialState, slotLookup) = loaded
-        stateRef <- Ref.make(initialState)
-        lock <- Semaphore.make(1)
-        slotLookupRef <- Ref.make(slotLookup)
+        board          <- ZIO.service[Board]
+        slotLookupRef  <- Ref.make(SlotLookup(Map.empty, Map.empty))
+        load = loadInitialState(discussionRepo, topicVoteRepo, roomRepo, timeSlotRepo, profiles)
+          .flatMap((loaded, slotLookup) => slotLookupRef.set(slotLookup).as(loaded))
+        made <- SharedState.make(Board.Part.Discussions, board, load)
+        (stateRef, shared) = made
+        initialState <- stateRef.get
         
         _ <- ZIO.logInfo(s"Loaded ${initialState.data.size} discussions and ${initialState.slots.flatMap(_.slots).size} time slots from database")
       yield PersistentDiscussionStore(
@@ -544,5 +537,5 @@ object PersistentDiscussionStore:
         glyphiconSvc,
         stateRef,
         slotLookupRef,
-        lock,
+        shared,
       )

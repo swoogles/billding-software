@@ -16,6 +16,16 @@ deployment is the whole repo's: see [DEPLOY.md](../../DEPLOY.md).
 - **Going back to Heroku:** [ROLLBACK-HEROKU.md](ROLLBACK-HEROKU.md) describes the standalone app,
   before the move into billding-software, and is out of date.
 
+### Two versions share the event
+
+The Blood version changes the same tables, so what this server keeps in memory can be out of date. `db/Board.scala` handles it:
+
+- Triggers count changes to each part of the event in `openspaces.changes` (`V28__changes.sql`). While a page is open, the server
+  looks every 3 seconds, loads again whatever moved, and tells the pages. MCP tools and the auto-scheduler look before they start.
+- Every change first takes one lock in the database, catches up, then decides. So two people can't both get one room at one time,
+  whichever version they use. Anything new that writes to these tables has to take it too: the migration says how.
+- With no page open here, MCP webhook subscribers hear of the Blood version's changes at the next activity, not right away.
+
 ### MCP server (read-only)
 
 `/mcp` serves an MCP server ([zio-http-mcp](https://github.com/jamesward/zio-http-mcp)) so an

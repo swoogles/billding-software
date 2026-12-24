@@ -2,6 +2,8 @@ package co.wtf.openspaces.activities
 
 import co.wtf.openspaces.{Member, Person, UserOps}
 import co.wtf.openspaces.db.{
+  Board,
+  SharedState,
   ActivityDismissalRepository,
   ActivityInterestRepository,
   ActivityRepository,
@@ -22,7 +24,7 @@ case class ActivityService(
   timeSlotRepo: TimeSlotRepository,
   userRepo: UserRepository,
   profiles: Profiles,
-  lock: Semaphore,
+  shared: SharedState[ActivityState],
 ):
   private val AllowedDayBuffer = 3L
 
@@ -30,18 +32,18 @@ case class ActivityService(
     state.get
 
   def reloadFromDatabase: Task[ActivityState] =
-    lock.withPermit:
-      for
-        reloaded <- ActivityService.loadInitialState(activityRepo, activityInterestRepo, activityDismissalRepo, profiles)
-        _ <- state.set(reloaded)
-      yield reloaded
+    shared.reload
+
+  /** What it is now, if the Blood version or anyone else has changed it since this last said. */
+  def catchUp(versions: Map[Board.Part, Long]): Task[Option[ActivityState]] =
+    shared.catchUp(versions)
 
   def applyConfirmed(action: ActivityActionConfirmed): UIO[Unit] =
     state.update(_(action))
 
-  /** Actions are applied one at a time, so validation always sees the latest state. */
+  /** Actions are applied one at a time, here and in the Blood version, so validation always sees the latest state. */
   def applyAction(action: ActivityAction): Task[ActivityActionConfirmed] =
-    lock.withPermit(applyActionLocked(action))
+    shared.act(applyActionLocked(action))
 
   private def applyActionLocked(action: ActivityAction): Task[ActivityActionConfirmed] =
     action match
@@ -286,7 +288,7 @@ object ActivityService:
     yield ActivityState(activities.map(a => a.id -> a).toMap)
 
   val layer: ZLayer[
-    ActivityRepository & ActivityInterestRepository & ActivityDismissalRepository & TimeSlotRepository & UserRepository & Profiles,
+    Board & ActivityRepository & ActivityInterestRepository & ActivityDismissalRepository & TimeSlotRepository & UserRepository & Profiles,
     Throwable,
     ActivityService,
   ] =
@@ -298,9 +300,9 @@ object ActivityService:
         timeSlotRepo <- ZIO.service[TimeSlotRepository]
         userRepo <- ZIO.service[UserRepository]
         profiles <- ZIO.service[Profiles]
-        initialState <- loadInitialState(activityRepo, activityInterestRepo, activityDismissalRepo, profiles)
-        stateRef <- Ref.make(initialState)
-        lock <- Semaphore.make(1)
+        board <- ZIO.service[Board]
+        made <- SharedState.make(Board.Part.Activities, board, loadInitialState(activityRepo, activityInterestRepo, activityDismissalRepo, profiles))
+        (stateRef, shared) = made
       yield ActivityService(
         stateRef,
         activityRepo,
@@ -309,5 +311,5 @@ object ActivityService:
         timeSlotRepo,
         userRepo,
         profiles,
-        lock,
+        shared,
       )
