@@ -90,13 +90,9 @@ object OpenSpacesApp extends HostedApp {
 
   private val startBackgroundJobs =
     for {
-      // The random action spawner (runs in background, controlled via admin API)
-      _ <- ZIO.serviceWithZIO[RandomActionSpawner](_.startSpawningRandomActions)
-      // The real auto-scheduler every 30 minutes, anchored to 2026-03-03 09:00 MST.
-      _ <- ZIO.serviceWithZIO[SchedulingService](_.startAutomaticScheduling)
-      // Slack reply count refresh (gracefully handles missing permissions). 5-minute interval to
-      // stay well within Slack rate limits.
-      _ <- ZIO.serviceWithZIO[SessionService](_.startSlackReplyCountRefresh(interval = 5.minutes))
+      // The auto-scheduler, the demo guests and Slack's reply counts are the Blood version's now
+      // (openspaces/scheduling.blood, OPENSPACES_SCHEDULER=on there; Slack is retired). Two
+      // schedulers must never both run on these tables, so this one starts none of them.
       // Keep websocket connections active so proxies (Fly, Heroku) do not drop them for idleness.
       _ <- ZIO.serviceWithZIO[SessionService](_.startWebSocketKeepAlive())
       // What the Blood version changed, while anyone has a page open.
