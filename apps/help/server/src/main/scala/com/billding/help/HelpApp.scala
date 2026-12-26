@@ -45,25 +45,8 @@ object HelpApp extends HostedApp:
       wake <- Queue.sliding[Unit](1)
       push <- WebPush.load(ds, "help", vault, context.publicUrl)
       store = Store(ds, vault)
-      _ <- {
-        for
-          now <- Clock.instant
-          due <- store.due(now)
-          _ <- ZIO.foreachDiscard(due) { d =>
-            context.hasGrant(d.owner).flatMap { allowed =>
-              ZIO.when(allowed) {
-                live.publish(d.owner, "daily") *>
-                  ZIO.foreachDiscard(d.endpoint)(url => push.send(url).catchAll(_ => ZIO.logWarning("Help push failed")))
-              }
-            }
-          }
-          next <- store.earliest
-          wait <- next match
-            case None => ZIO.succeed(Duration.Infinity)
-            case Some(t) => Clock.instant.map(n => Duration.fromMillis(math.max(0L, t.toEpochMilli - n.toEpochMilli)))
-          _ <- wake.take.timeout(wait)
-        yield ()
-      }.catchAll(_ => ZIO.sleep(1.minute)).forever.forkScoped
+      // The daily reminders are the Blood version's now (server/help_reminders.blood, HELP_REMINDERS=on there), on these
+      // same rows and this same key. Both claim a reminder the same way, but only one should send, so this one sends none.
     yield
       def api(req: Request)(f: String => Task[Response]): UIO[Response] =
         as("help", req) { owner =>
