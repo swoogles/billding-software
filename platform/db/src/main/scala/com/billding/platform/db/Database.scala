@@ -93,8 +93,15 @@ object Database:
 
   /** Migrates one app's schema from `classpath:db/<schema>`. Each schema keeps its own Flyway
     * history table, so apps' migrations never interfere, and they can share a database.
+    * With MIGRATIONS_OWNER=blood the Blood version's runner owns them (its `/app/migrate up` release
+    * command, on the same history tables), so this applies nothing: two runners take different locks.
     */
   def migrate(dataSource: DataSource, schema: String): Task[Unit] =
+    if sys.env.get("MIGRATIONS_OWNER").contains("blood") then
+      ZIO.logInfo(s"Schema $schema is migrated by the Blood version") @@ ZIOAspect.annotated("stage", "db-migrate")
+    else migrateHere(dataSource, schema)
+
+  private def migrateHere(dataSource: DataSource, schema: String): Task[Unit] =
     ZIO.attemptBlocking {
       Flyway.configure()
         .dataSource(dataSource)
