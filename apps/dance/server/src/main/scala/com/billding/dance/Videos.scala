@@ -106,10 +106,9 @@ final class Videos(ds: DataSource):
     sql"UPDATE videos SET removed_at = NULL WHERE id = $id AND removed_at IS NOT NULL".update.run() > 0
   }
 
-/** Makes each uploaded video, one at a time (a phone's 4K recording is a lot of work for the
-  * server): fetches the original, mixes in the piece's song (SongMixer), and stores the result.
-  * It looks for waiting ones at startup, for anything left half done by a restart, and every
-  * minute, for those the Blood version of this app adds to the table.
+/** Made each uploaded video, one at a time: fetches the original, mixes in the piece's song
+  * (SongMixer), and stores the result. The Blood version's server does this now (dance_making),
+  * so only the tests run it.
   */
 final class VideoJobs(videos: Videos, songs: Songs, store: ObjectStore, mixer: SongMixer, lock: Semaphore):
   def start(id: String, piece: String, original: String): UIO[Unit] =
@@ -222,7 +221,7 @@ object Videos:
       // Step 2: it's uploaded; make the video.
       Method.POST / "api" / "videos" -> handler((r: Request) => editor("dance-video-add", r) { (me, leads) =>
         for
-          (store, jobs) <- bucket
+          (store, _)    <- bucket
           up            <- body[VideoUpload](r, 4 * 1024)
           _             <- checked(up.piece, up.title)
           _             <- Leaders.need(leads, Some(up.piece), "videos")
@@ -231,7 +230,6 @@ object Videos:
           size          <- store.size(key)
           _             <- refuse(Status.BadRequest, "The upload didn't arrive. Try again.").when(size.forall(_ == 0))
           _             <- videos.add(up.id, up.piece, up.title.trim, key, me)
-          _             <- jobs.start(up.id, up.piece, key)
           v             <- videos.get(up.id).someOrFail(new Exception("the new video is missing"))
         yield ok(v)
       }),

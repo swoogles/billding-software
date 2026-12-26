@@ -21,8 +21,8 @@ object Api:
       docs <- UserDocs.open(ds, table = "people")
       lock <- Semaphore.make(1)
       videos = Videos(ds)
+      // The Blood version's server makes the videos now (its dance_making), so nothing here starts one.
       storage = bucket.map(store => store -> VideoJobs(videos, Songs(ds), store, mixer, lock))
-      _    <- ZIO.foreachDiscard(storage)(_._2.keepLooking())
     yield
       val leaders = Leaders(ds)
       val routes = Routes(Method.GET / "" -> handler(DanceApp.web.page))
