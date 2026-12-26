@@ -64,6 +64,6 @@ object DanceApp extends HostedApp:
              s.allowBrowsers((context.publicUrl :: BrowserOrigins).distinct)
                .catchAll(e => context.warn(s"dance: couldn't let browsers use the video bucket: ${e.getMessage}"))
            }
-      routes <- Api.routes(ds, store)
+      routes <- Api.routes(ds, store, moved = !context.isLocal)
       google <- GoogleSubscriptions.start(context, ds)
     yield google ++ routes

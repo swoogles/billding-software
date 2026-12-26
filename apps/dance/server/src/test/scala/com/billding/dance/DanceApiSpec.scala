@@ -27,6 +27,19 @@ object DanceApiSpec extends ZIOSpecDefault:
   private val bill = Some("bill@example.com")
 
   def spec = suite("Dance")(
+    test("the old page sends shared links to Blood and refuses stale music edits") {
+      ZIO.scoped {
+        for
+          ds <- TestDatabase.pool(DanceApp.Schema)
+          app <- Api.routes(ds, moved = true)
+          page <- app.runZIO(Request.get(URL.decode("/?piece=uprising").toOption.get))
+          cue <- call(app, Method.PUT, "/api/music/uprising", bill, admin = true)
+          song <- call(app, Method.PUT, "/api/music/uprising/song", bill, admin = true)
+        yield assertTrue(
+          page.header(Header.Location).map(_.url.encode).contains("https://dance.blood.billdingsoftware.com/?piece=uprising"),
+          cue._1 == Status.Gone, song._1 == Status.Gone)
+      }
+    } @@ withDb,
     test("agent follows saved pieces, counts rehearsals and links to the player") {
       val ctx = com.billding.platform.hosting.AppTool.Context("https://dance.example", _ =>
         ZIO.succeed(Prefs(Set(Butte.Uprising)).toJson))

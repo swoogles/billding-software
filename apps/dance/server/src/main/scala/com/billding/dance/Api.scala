@@ -16,7 +16,7 @@ object Api:
   val MaxBody: Int = 64 * 1024
 
   /** `bucket`: where uploaded videos go; without one, adding videos is refused. */
-  def routes(ds: DataSource, bucket: Option[ObjectStore] = None, mixer: SongMixer = SongMixer()): Task[Routes[Any, Response]] =
+  def routes(ds: DataSource, bucket: Option[ObjectStore] = None, mixer: SongMixer = SongMixer(), moved: Boolean = false): Task[Routes[Any, Response]] =
     for
       docs <- UserDocs.open(ds, table = "people")
       lock <- Semaphore.make(1)
@@ -25,7 +25,8 @@ object Api:
       storage = bucket.map(store => store -> VideoJobs(videos, Songs(ds), store, mixer, lock))
     yield
       val leaders = Leaders(ds)
-      val routes = Routes(Method.GET / "" -> handler(DanceApp.web.page))
+      val page = if moved then movedPage else Routes(Method.GET / "" -> handler(DanceApp.web.page))
+      val routes = page
         ++ CalendarFile.routes
         ++ UserDocs.routes(docs, Prefs(), stage = "dance", MaxBody)(check)
         ++ Videos.routes(videos, leaders, storage)
@@ -36,7 +37,13 @@ object Api:
         ++ DanceApp.web.routes
       // Note who signs in, so the admin can pick leaders from a list.
       routes.transform(_.contramapZIO[Any, Response, Request](r =>
-        SignedInUser.email(r).fold(ZIO.unit)(leaders.seen).as(r)))
+        // Old tabs would write a cue sheet without the medley's per-song beats.
+        if moved && r.method == Method.PUT && r.url.path.encode.startsWith("/api/music/") then
+          ZIO.fail(Response.text("Open https://dance.blood.billdingsoftware.com to edit the music.").status(Status.Gone))
+        else SignedInUser.email(r).fold(ZIO.unit)(leaders.seen).as(r)))
+
+  private[dance] val movedPage = Routes(Method.GET / "" -> handler((r: Request) =>
+    Response.redirect(URL.decode("https://dance.blood.billdingsoftware.com/" + r.url.queryParams.encode).toOption.get)))
 
   /** Trim personal to-dos and preserve the piece prompt when only the checklist has changed. */
   private def check(in: Prefs): Either[List[String], Prefs] =
