@@ -61,16 +61,18 @@ object SantaApp extends HostedApp:
                     context.warn("Secret Santa can't send email: AUTH_SMTP_USER/AUTH_SMTP_PASSWORD are not set, so drawing names is off")
                   )
       pool     <- context.database(Schema)
-      routes   <- build(SantaStore(pool), mailer, context.publicUrl, spacing)
+      // Assignment letters are the Blood version's now (`billding jobs run santa`, JOBS.md there). Two
+      // senders must never both run on these tables, so this one sends none.
+      routes   <- build(SantaStore(pool), mailer, context.publicUrl, spacing, letters = false)
     yield routes
 
-  /** The routes, with the letter sender running in the background for as long as the scope. */
-  def build(store: SantaStore, mailer: Option[Mailer], appUrl: String, spacing: SantaConfig.Spacing): ZIO[Scope, Nothing, Routes[Any, Response]] =
+  /** The routes, with the letter sender running in the background for as long as the scope, if `letters`. */
+  def build(store: SantaStore, mailer: Option[Mailer], appUrl: String, spacing: SantaConfig.Spacing, letters: Boolean = true): ZIO[Scope, Nothing, Routes[Any, Response]] =
     for
       _      <- ZIO.succeed { known = Some(store) }
       wake   <- Queue.sliding[Unit](1)
       sender  = mailer.map(Sender(store, _, appUrl, spacing, wake))
-      _      <- ZIO.foreachDiscard(sender)(_.run.forkScoped)
+      _      <- ZIO.foreachDiscard(sender)(_.run.forkScoped).when(letters)
     yield Api(store, mailer, sender, appUrl).routes
 
 

@@ -75,7 +75,6 @@ object DistributedDiscussionApp extends HostedApp:
     ) @@ ZIOAspect.annotated("stage", "dd-audio-move")
 
   /** How often it looks for recordings the Blood version was sent. */
-  private val LookEvery = 10.seconds
 
   /** The page and its API, over a migrated database. */
   def build(pool: javax.sql.DataSource, config: DdConfig, files: FileStore): ZIO[Scope, Throwable, Routes[Any, Response]] =
@@ -88,9 +87,8 @@ object DistributedDiscussionApp extends HostedApp:
                         discussion <- ZIO.foreach(link)(l => env.get[DiscussionRepo].findById(l.discussionId))
                       yield discussion.flatten.exists(d => !Set("closed", "published").contains(d.status))).orElseSucceed(false)
                   }
-      _        <- env.get[EpisodeService].catchUp
-                    .catchAll(e => ZIO.logWarning(s"Looking for recordings failed: ${e.getMessage}") @@ ZIOAspect.annotated("stage", "dd-audio-look"))
-                    .repeat(Schedule.spaced(LookEvery)).forkScoped
+      // Cleaning up recordings and joining episodes is the Blood version's now (server/discuss_making.blood,
+      // DISCUSS_MAKING=on there). Two must never both take the same turn, so this one looks for none.
     yield Api.routes.provideEnvironment(env) ++ web.routes
 
 

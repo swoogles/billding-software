@@ -137,8 +137,9 @@ object Prefs:
       Option.when(p.done.size > 500)("too many to-dos marked done"),
     ).flatten
 
-/** Everything the page shows. Edit here and push: it's the one place the schedule lives.
-  * The Blood version shows it too, once the server has started and written it to the database (SharedSchedule).
+/** Everything this version's page shows. The Blood version owns the schedule now: its `dance/schedule.json`, published
+  * with `billding schedule --apply`, is what's in the database and its calendars. This server no longer writes this one
+  * there, so a date changed here changes only this page: change it in both until this version is retired.
   * Source: the Move the Butte schedule (https://www.movethebutte.com/schedule) and Bill's calendar.
   */
 object Butte:
