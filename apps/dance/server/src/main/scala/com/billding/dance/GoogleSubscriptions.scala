@@ -26,11 +26,9 @@ private[dance] object GoogleSubscriptions:
           lock <- Semaphore.make(1)
           google = GoogleCalendar(cfg, GoogleCalendar.Live)
           publisher = GooglePublisher(ds, google, key, lock)
-          // The host deploys a new schedule with the app. Retry later if Google is unavailable.
-          _ <- publisher.sync.catchAll {
-            case e: GoogleCalendar.Failed => ZIO.logWarning(s"Dance calendar sync failed (Google status ${e.status})")
-            case _ => ZIO.logWarning("Dance calendar sync failed. Check the organizer connection.")
-          }.repeat(Schedule.spaced(1.hour)).forkScoped
+          // Keeping the calendars' events in step with the schedule is the Blood version's now (server/dance_google.blood,
+          // DANCE_GOOGLE_PUBLISH=on there). Two publishers could each make an event the other hadn't seen, so this one
+          // syncs none; connecting the organizer and sharing the calendars stay here.
         yield GoogleSubscriptions(google, publisher).routes
 
 /** Separate OAuth flow from Billding sign-in. No calendar permissions at login. */
